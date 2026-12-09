@@ -1,0 +1,367 @@
+"""Verify a finished continuation against its immutable parent and raw trial timings."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+
+from evolve import ROOT, read, scores, sha, write
+from experiment.stage_recipe import stage_identity
+
+
+def verify_pairs(folder, pairs, expected):
+    if len(pairs) != 4 or [pair["order"] for pair in pairs] != ["BC", "CB", "BC", "CB"]:
+        raise ValueError("Expected four alternating pairs")
+    measured = []
+    for pair in pairs:
+        b, c = [
+            read((folder / pair[key]).with_name("time-accepted.json")) for key in ("b_artifact", "c_artifact")
+        ]
+        for run in (b, c):
+            if not 0 < run["steady_seconds"] < run["e2e_seconds"]:
+                raise ValueError("Invalid timing window")
+        # Same calibrated tolerance as the audit: an exact match would reject every
+        # correct custom kernel whose timing runs legitimately drift from baseline.
+        from experiment import numerics
+
+        numerics.compare_trajectory(b, c)
+        measured.append(
+            {"steady": b["steady_seconds"] / c["steady_seconds"], "e2e": b["e2e_seconds"] / c["e2e_seconds"]}
+        )
+    if scores(measured)["score"] != expected:
+        raise ValueError("Published speedup cannot be reconstructed")
+
+
+def verify_stage(folder):
+    s = read(folder / "campaign.json")
+    stage = s["stage"]
+    # Each stage is audited under the contract it was measured with, never the
+    # ambient environment, so archived T01 stages keep verifying after T02 ships.
+    saved_impl = os.environ.pop("T01_IMPL", None)
+    mode = {"T02": "2", "T03": "3"}.get(stage.get("contract"))
+    if mode:
+        os.environ["T01_IMPL"] = mode
+    # And under the exact contract *version*: if the live contract has since changed
+    # (e.g. an option was withdrawn after measurement), validate with the stage's
+    # own frozen, hash-checked copy so archived results keep verifying as measured.
+    contract = None
+    try:
+        if mode:
+            contract = _contract_for(folder, stage.get("contract"))
+        return _verify_stage(folder, s, stage, contract)
+    finally:
+        os.environ.pop("T01_IMPL", None)
+        if saved_impl is not None:
+            os.environ["T01_IMPL"] = saved_impl
+
+
+def _contract_for(folder, kind):
+    """The live contract module, or the stage's frozen copy if the live one has changed."""
+    import importlib.util
+
+    name = "impl_contract.py" if kind == "T02" else "hooks_contract.py"
+    live = ROOT / "experiment" / name
+    frozen = folder / "code" / name
+    if not frozen.is_file() or sha(frozen) == sha(live):
+        return __import__(f"experiment.{name[:-3]}", fromlist=[name])
+    spec = importlib.util.spec_from_file_location(f"{name[:-3]}_frozen", frozen)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _cid(contract, recipe):
+    """Identity under the given contract (T01 recipes have no T02 contract)."""
+    if contract is None:
+        return stage_identity(recipe)
+    return contract.identity(recipe)
+
+
+def _verify_stage(folder, s, stage, contract=None):
+    source = ROOT / "runs" / stage["source"]
+    prior = read(source / "campaign.json")
+    # Integrity is about the *measured data*: the parent's campaign.json must be
+    # byte-identical. Its report.html is a derived rendering of that data and is
+    # re-generated whenever the dashboard template changes, so it is recorded as
+    # provenance rather than enforced; the campaign hash already pins the content.
+    if sha(source / "campaign.json") != stage["source_sha256"]:
+        raise ValueError("Previous stage snapshot no longer matches")
+    if sha(folder / "controller.py") != s["controller_sha256"] or any(
+        sha(folder / "code" / name) != digest for name, digest in s["code_sha256"].items()
+    ):
+        raise ValueError("Stage worker or proposer changed")
+    old = prior["nodes"]
+    if len(old) != stage["start_round"] + 1:
+        raise ValueError("Previous node count changed")
+    for a, b in zip(old, s["nodes"]):
+        # A T02 stage lifts inherited T01 recipes into the plan schema (optimizer ->
+        # optimizer_impl, same semantics). Accept exactly that migration and nothing
+        # else: compare the parent's recipe after applying the same mapping.
+        expected = dict(a)
+        if stage.get("contract") == "T02" and isinstance(a.get("recipe"), dict):
+            lifted = dict(a["recipe"])
+            if "optimizer" in lifted:
+                lifted["optimizer_impl"] = lifted.pop("optimizer")
+            # Inherited nodes were never re-measured; T02 only fills in defaults.
+            lifted = {**stage["plan_defaults"], **lifted}
+            expected["recipe"] = lifted
+        extra = set(b) - set(expected)
+        if extra and extra != {"origin"}:
+            raise ValueError(f"Inherited node {a['id']} gained unexpected fields {sorted(extra)}")
+        if "origin" in extra and b["origin"] != stage["source"]:
+            raise ValueError(f"Inherited node {a['id']} has a wrong origin")
+        if any(b.get(key) != value for key, value in expected.items()):
+            raise ValueError(f"Modified inherited node {a['id']}")
+    if read(source / "best/identity.json")["node"] != stage["anchor"]:
+        raise ValueError("Wrong continuation anchor")
+    trace = next((folder / "trials/profile-incumbent").rglob("*trace.json"))
+    if sha(trace) != stage["profile"]["trace_sha256"]:
+        raise ValueError("Independent trace digest mismatch")
+    ledger = read(folder / "gpu-ledger.json")
+    if any(j["status"] == "started" for j in ledger.values()):
+        raise ValueError("Unfinished GPU reservations")
+    first = stage["start_round"] + 1
+    extra = stage["arms"]["extension"]
+    if [r["id"] for r in extra] != [f"n{i:02d}" for i in range(first, first + len(extra))]:
+        raise ValueError("Non-contiguous continuation IDs")
+    models = set()
+    prompts = 0
+    debug = []
+    total_pairs = 0
+    for arm, rows in stage["arms"].items():
+        anchor_hash = read(source / "best/identity.json")["recipe_sha256"]
+        seen = {anchor_hash}
+        if arm == "extension":
+            seen.update(n["hash"] for n in old if n.get("hash"))
+        for r in rows:
+            msg = read(folder / f"proposal-{r['id']}.json")
+            if msg["proposal"] is None and not msg["context"]:
+                # A wasted round (model/API turn produced no valid proposal): nothing
+                # was sent to the GPU, so there is no prompt or recipe to audit.
+                if r.get("scout") is not None or r.get("recipe"):
+                    raise ValueError(f"Wasted round {r['id']} unexpectedly has a result")
+                continue
+            encoded = json.dumps(msg["messages"], ensure_ascii=False).encode()
+            ctx = msg["context"]
+            if (
+                hashlib.sha256(encoded).hexdigest() != msg["prompt_sha256"]
+                or len(encoded) != msg["prompt_bytes"]
+            ):
+                raise ValueError("Prompt log mismatch")
+            if not set(ctx) <= {
+                "operation",
+                "parent",
+                "second_parent",
+                "fields_that_differ",
+                "profile_of_start",
+                "reference_id",
+                "two_scout_comparisons_not_verified",
+                "one_failure",
+                "history",  # T03: compact (id, hooks, scout, feedback) rows only
+            }:
+                raise ValueError("Unexpected prompt context")
+            if "history" in ctx:
+                # T03 history must never carry hook source or claims (score/context
+                # leakage into the prompt); only the compact summary fields.
+                for h in ctx["history"]:
+                    if set(h) - {"id", "hooks", "scout", "feedback"}:
+                        raise ValueError("T03 history rows carry unexpected fields")
+            if r["operation"] == "Crossover":
+                # Rejected / duplicate Crossover turns carry no merged plan; the
+                # inheritance rule applies only once a merged plan exists.
+                if r.get("recipe"):
+                    a, b, merged = ctx["parent"]["recipe"], ctx["second_parent"]["recipe"], r["recipe"]
+                    from_a = any(a.get(k) != b.get(k) and merged.get(k) == a.get(k) for k in a)
+                    from_b = any(a.get(k) != b.get(k) and merged.get(k) == b.get(k) for k in b)
+                    if (
+                        ctx["parent"]["id"] == ctx["second_parent"]["id"]
+                        or not from_a
+                        or not from_b
+                        or _cid(contract, r["recipe"]) in (_cid(contract, a), _cid(contract, b))
+                    ):
+                        raise ValueError("Crossover did not merge two distinct parents")
+            # T02 keeps prompts bounded by forbidding a history block; T03 allows
+            # one but caps it at compact summary rows (bounded by the adapter).
+            too_long = len(ctx.get("two_scout_comparisons_not_verified", [])) > 2
+            if "history" in ctx:
+                too_long = too_long or stage.get("contract") != "T03" or len(ctx["history"]) > 12
+            if too_long:
+                raise ValueError("Unbounded model prompt")
+            if arm == "independent":
+                # The invariant: an independent proposal sees no search history and
+                # always starts from the anchor. T02 expresses this as an exact key
+                # set; T03 may carry an (empty) history key, so check the invariant.
+                leaked = (
+                    ctx.get("history")
+                    or ctx.get("two_scout_comparisons_not_verified")
+                    or ctx.get("one_failure")
+                    or ctx.get("second_parent")
+                )
+                allowed = {"operation", "parent", "profile_of_start", "reference_id", "history"}
+                if leaked or set(ctx) - allowed or r["parent"] != stage["anchor"]:
+                    raise ValueError("Independent proposal received extra context")
+            # T02 records parent inside context; T03 records it on the envelope.
+            ctx_parent = (ctx.get("parent") or {}).get("id") or msg.get("parent")
+            if ctx_parent != r["parent"] or r["reference"] != stage["anchor"]:
+                raise ValueError("Incorrect parent or benchmark reference")
+            if r.get("recipe"):
+                key = _cid(contract, r["recipe"])
+                # T02 only: the worker reports the settings it actually installed;
+                # they must equal the plan, so a switch silently ignored is caught.
+                audit_path = folder / "trials" / (r["id"] + "-audit") / "audit.json"
+                if stage.get("contract") == "T03" and audit_path.exists():
+                    # T03: every submitted hook must actually have been invoked by the
+                    # worker; a hook that never ran is a no-op and must not count.
+                    audit = read(audit_path)
+                    installed = set((audit.get("effective") or {}).get("hooks", []))
+                    if installed != set(r["recipe"]["hooks"]):
+                        raise ValueError(f"{r['id']}: installed hooks {sorted(installed)} != planned")
+                    calls = audit.get("hook_calls") or {}
+                    expected_key = {
+                        "loss": "loss_calls",
+                        "transfer_batch": "transfer_calls",
+                        "on_step_end": "step_calls",
+                        "adamw_step": "adamw_calls",
+                    }
+                    for h in installed:
+                        if calls.get(expected_key[h], 0) == 0:
+                            raise ValueError(f"{r['id']}: hook '{h}' was installed but never called")
+                elif stage.get("contract") == "T02" and audit_path.exists():
+                    effective = read(audit_path)["effective"]
+                    for name, value in r["recipe"].items():
+                        if name == "ce":
+                            if effective["ce"] != (
+                                "custom" if value != stage["plan_defaults"]["ce"] else "reference"
+                            ):
+                                raise ValueError(f"{r['id']}: ce was not installed as planned")
+                        elif name == "blas_backend" and value == "default":
+                            # "default" means "leave PyTorch's current backend alone";
+                            # the worker reports whatever that is (cublas on this image).
+                            if effective.get(name) not in ("cublas", "default"):
+                                raise ValueError(f"{r['id']}: default BLAS was not left alone")
+                        elif effective.get(name) != value:
+                            raise ValueError(
+                                f"{r['id']}: {name} planned={value!r} but effective={effective.get(name)!r}"
+                            )
+                duplicate_rejection = (
+                    r["status"] == "rejected"
+                    and r["scout"] is None
+                    and not (folder / "trials" / (r["id"] + "-audit")).exists()
+                )
+                if key != r["hash"] or (key in seen and r["status"] != "reused" and not duplicate_rejection):
+                    raise ValueError("Recipe identity or deduplication error")
+                if r["status"] == "reused":
+                    pool = (
+                        old if arm == "extension" else [next(n for n in old if n["id"] == stage["anchor"])]
+                    ) + rows[: rows.index(r)]
+                    origin = next((n for n in pool if n["id"] == r.get("reused_from")), None)
+                    if (
+                        r["operation"] != "Debug"
+                        or not origin
+                        or origin.get("hash") != key
+                        or origin.get("scout") is None
+                        or r["scout"] is not None
+                        or not r["preflight"]["ok"]
+                        or (folder / "trials" / (r["id"] + "-audit")).exists()
+                    ):
+                        raise ValueError("Incorrectly reused Debug evidence")
+                seen.add(key)
+                if r["recipe"].get("blas_backend") and not stage["profile"]["allow_blas"]:
+                    raise ValueError("Extra switch used without supporting profile")
+            review = r.get("source_review")
+            if review is not None:
+                # Advisory only: the verdict must be well-formed and must never have
+                # influenced the score (score is recomputed from the raw pair above).
+                from experiment.source_review import CRITERIA
+
+                if set(review.get("criteria", {})) - set(CRITERIA):
+                    raise ValueError(f"{r['id']}: review cites an unknown criterion")
+                if review.get("verdict") not in ("accept", "reject", "needs_evidence"):
+                    raise ValueError(f"{r['id']}: malformed review verdict")
+                if review["verdict"] == "accept" and any(
+                    c.get("result") != "pass" for c in review["criteria"].values()
+                ):
+                    raise ValueError(f"{r['id']}: review accepted with a non-pass criterion")
+                if review["verdict"] == "reject" and r["status"] == "verified":
+                    raise ValueError(
+                        f"{r['id']}: a reviewer-rejected candidate was promoted without human review"
+                    )
+            if (
+                r.get("preflight", {}).get("ok") is False
+                and (folder / "trials" / (r["id"] + "-audit")).exists()
+            ):
+                raise ValueError("CPU-rejected submission consumed a GPU audit")
+            if r["operation"] == "Debug":
+                debug.append({"arm": arm, "parent": r["parent"], "child": r["id"], "feedback": r["feedback"]})
+            models.add(msg["model"])
+            prompts += 1
+        repairs = [r["parent"] for r in rows if r["operation"] == "Debug"]
+        if len(set(repairs)) != len(repairs):
+            raise ValueError("Repeated Debug for the same parent")
+        for bucket, budget in stage["budgets"][arm].items():
+            actual = sum(j["seconds"] for j in ledger.values() if j["arm"] == arm and j["bucket"] == bucket)
+            if round(actual, 2) != budget["used"]:
+                raise ValueError("GPU accounting mismatch")
+        for node, check in stage["checks"].get(arm, {}).items():
+            if "pairs" in check:
+                verify_pairs(folder, check["pairs"], check["aggregate"]["score"])
+                total_pairs += 4
+            if check["verified"] and (
+                not check.get("holdout")
+                or not check.get("resume")
+                or check["aggregate"]["score"] <= 1 + s["noise"]
+            ):
+                raise ValueError(f"Unverified promotion {node}")
+    if len(models) != 1:
+        raise ValueError("Arms did not use the same external model")
+    if [b["limit"] for b in stage["budgets"]["evolution"].values()] != [
+        b["limit"] for b in stage["budgets"]["independent"].values()
+    ]:
+        raise ValueError("Comparison budgets differ")
+    direct = stage["control_direct"]
+    caps = stage["control_result"]
+    common = min(arm["gpu_seconds"] for arm in caps.values())
+    if direct["common_gpu_seconds"] != common:
+        raise ValueError("Invalid common GPU time cutoff")
+    for arm in ("evolution", "independent"):
+        admitted = [
+            (cid, c["aggregate"]["score"])
+            for cid, c in stage["checks"].get(arm, {}).items()
+            if c["verified"] and c["gpu_seconds_at_decision"] <= common
+        ]
+        cid, score = max(admitted, key=lambda item: item[1], default=(stage["anchor"], 1.0))
+        if (caps[arm]["winner_at_cutoff"], caps[arm]["score_at_cutoff"]) != (cid, score) or direct[
+            arm
+        ] != cid:
+            raise ValueError("Unequal-time selection in control comparison")
+    if direct["pairs"]:
+        verify_pairs(folder, direct["pairs"], direct["score"])
+        total_pairs += 4
+    # The CE preflight replay exists only for T01/T02 contracts (T03 history is hook
+    # code, which the CE test cannot exercise and the controller records as empty).
+    wrong = (
+        [n["id"] for n in old if n.get("recipe") and not stage["preflight_history"][n["id"]]["ok"]]
+        if stage["preflight_history"]
+        else []
+    )
+    if any(n.get("scout") is not None and n["id"] in wrong for n in old):
+        raise ValueError("Rejected a previously measured valid candidate")
+    return dict(
+        parent_sha256=stage["source_sha256"],
+        profile_sha256=stage["profile"]["trace_sha256"],
+        external_model=next(iter(models)),
+        prompt_envelopes=prompts,
+        debug_nodes=debug,
+        preflight_rejected=wrong,
+        independent_pairs_reconstructed=total_pairs,
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("folder", type=Path)
+    folder = parser.parse_args().folder.resolve()
+    result = verify_stage(folder)
+    write(folder / "acceptance.json", result)
+    print(json.dumps(result, ensure_ascii=False, indent=2))

@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>预训练优化实验台 · GB10</title>
+  <style>
+    :root{color-scheme:light;--ink:#172a35;--muted:#506775;--teal:#007467;--blue:#315eab;--line:#d5e2e4;--paper:#fff;--bg:#f0f5f4}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 system-ui,sans-serif}
+    main{max-width:1180px;margin:auto;padding:28px 22px 50px}
+    header{background:#12333b;color:white;border-radius:18px;padding:26px 30px}
+    header p{color:#bcd8d7;margin:6px 0}.eyebrow{font:600 12px ui-monospace,monospace;letter-spacing:.12em;color:#85dfc9}
+    h1{font-size:clamp(26px,4vw,38px);margin:.2em 0;line-height:1.2}h2{font-size:19px;margin:0 0 4px}h3{font-size:15px;margin:18px 0 6px;color:var(--muted)}
+    .answers{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0 6px}
+    .answer{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+    .answer .q{font-size:12px;color:var(--muted);letter-spacing:.04em}.answer .a{font:650 26px ui-monospace,monospace;color:var(--teal);margin:.15em 0}
+    .answer .d{font-size:13px;color:var(--muted)}
+    .status{display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:#e6efe9;border:1px solid #c5ddd2;border-radius:12px;padding:10px 16px;margin:14px 0;font-size:14px}
+    .dot{width:10px;height:10px;border-radius:50%;background:#1f9d7a;flex:none}.dot.busy{background:#d99000;animation:pulse 1.2s infinite}
+    @keyframes pulse{50%{opacity:.35}}
+    section{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin:14px 0;min-width:0}
+    .note{color:var(--muted);font-size:13px;margin:0 0 10px}
+    .grid{display:grid;grid-template-columns:1.5fr 1fr;gap:14px}@media(max-width:820px){.grid,.answers{grid-template-columns:1fr}}
+    table{border-collapse:collapse;width:100%;font-size:14px;table-layout:auto}th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}
+    #rows td:nth-child(1),#rows td:nth-child(2),#rows td:nth-child(3){white-space:nowrap;width:1%}
+    #rows td:nth-child(4){min-width:360px}#rows td:nth-child(5),#rows td:nth-child(6){white-space:nowrap;text-align:right}
+    th{color:var(--muted);font-size:12px;font-weight:600;white-space:nowrap}td.num{white-space:nowrap;font-family:ui-monospace,monospace}
+    .scroll{overflow-x:auto}
+    .pill{padding:2px 9px;border-radius:12px;font-size:12px;font-weight:600;white-space:nowrap;background:#eaf0f4;color:#465762}
+    .verified{color:#005e43;background:#d9f2df}.scout{color:#284f85;background:#e5effb}.rejected{color:#953920;background:#ffe8dc}
+    .inconclusive,.warn{color:#7a5415;background:#fff0cf}.reused{color:#5a4a8a;background:#ebe5f7}
+    svg{display:block;width:100%;height:auto;max-height:250px}.legend{font-size:13px;display:flex;gap:18px;color:var(--muted);margin-top:4px}
+    .key{color:var(--blue)}.key.win{color:var(--teal)}
+    details{border-top:1px solid var(--line);padding:10px 0}summary{cursor:pointer;font-weight:600}
+    pre{background:#f0f5f5;padding:12px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;max-height:340px;overflow:auto}
+    .hooks code,.pill code{font:12px ui-monospace,monospace}
+    button{border:0;border-radius:8px;background:var(--teal);color:white;padding:9px 18px;cursor:pointer;font-weight:600}
+    button:disabled{opacity:.5;cursor:default}input[type=number]{width:4.5em;padding:5px;border:1px solid var(--line);border-radius:6px}
+    footer{margin-top:18px;color:var(--muted);font-size:13px}a{color:#1b5c99}#error{color:#a22}
+    .flow{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--muted);margin:6px 0 0}
+    .flow b{background:#fff;border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-weight:600;color:var(--ink)}
+    .flow span{color:#9bb0b4}
+  </style>
+</head>
+<body><main>
+  <header><span class="eyebrow">GB10 · 预训练系统优化实验台</span><h1>AI 优化预训练系统，机器验证是否真的更快</h1>
+    <p><span id="model">Qwen3</span> 从随机权重做因果语言建模。AI 提出改动，TorchTitan 在本机单卡真实训练并逐项校验。</p>
+    <div class="flow"><b>AI 提方案</b><span>→</span><b>CPU 小考</b><span>→</span><b>GPU 训练 6 步</b><span>→</span><b>逐步对比原版</b><span>→</span><b>同卡配对测速</b><span>→</span><b>四组复验 + 换数据 + 重启续训</b></div>
+  </header>
+  <p id="error"></p>
+
+  <div class="answers">
+    <div class="answer"><div class="q">目前最快的方案</div><div class="a" id="best">—</div><div class="d" id="winner">—</div></div>
+    <div class="answer"><div class="q">相对最初原版</div><div class="a" id="speed">—</div><div class="d" id="speedd">加载中</div></div>
+    <div class="answer"><div class="q">已经试了多少个方案</div><div class="a" id="rounds">—</div><div class="d" id="device">—</div></div>
+  </div>
+  <div class="status"><span class="dot" id="dot"></span><span id="phase">载入本地实验记录…</span></div>
+
+  <section id="extend-box" hidden><h2>继续优化这个任务</h2>
+    <p class="note" id="extend-info"></p>
+    <label>再试几个新方案 <input id="additional" type="number" min="1" max="30" value="10"></label>
+    <label>对照实验提案数 <input id="controls-count" type="number" min="1" max="10" value="1"></label>
+    <button id="extend" type="button">开始</button><span id="submit-status" role="status"></span>
+  </section>
+
+  <section><h2>每一轮发生了什么</h2><p class="note">按时间倒序。"初测"是单次同卡对比的速度比（1.000 = 和当前最优一样快），"复验"是四组对比后的正式结果。点开一行可看 AI 的想法、提交的代码和审核意见。</p>
+    <div class="scroll"><table><thead><tr><th>方案</th><th>类型</th><th>基于</th><th>AI 想做什么</th><th>初测</th><th>复验</th><th>结论</th></tr></thead><tbody id="rows"></tbody></table></div>
+    <div id="nodes" hidden></div>
+  </section>
+
+  <div class="grid">
+    <section><h2>速度变化趋势</h2><p class="note">每个点是一个方案相对当前最优的速度比。虚线是历史最好水平。</p>
+      <svg id="plot" viewBox="0 0 600 235" role="img" aria-label="逐轮速度比"></svg>
+      <div class="legend"><span class="key">● 初测</span><span>┄ 历史最高</span><span class="key win">◆ 复验通过</span><span>基线 = 1.000</span></div>
+    </section>
+    <section><h2>AI 能改什么、不能改什么</h2><p class="note" id="scope"></p><div id="hooks"></div>
+      <h3>为什么这些改动是可信的</h3><p class="note">每一步的 loss、梯度范数、喂入的数据都要和原版对上；参数更新会用独立公式重算一遍；最终候选还要换一批数据、杀掉进程重启再验一次。</p>
+    </section>
+  </div>
+
+  <section><h2>性能热点：时间花在哪</h2><p class="note" id="profile-note">正在采样</p><div id="hotspots"></div></section>
+
+  <div class="grid">
+    <section><h2>当前最优的四组复验</h2><p class="note">同一张卡上交替跑原版和候选，各四组。</p><div id="pairs"></div></section>
+    <section><h2>测量本身的误差</h2><p class="note">同一份程序自己和自己比，看测速有多准。候选必须超过这个波动才算真的更快。</p><div id="aa"></div><p class="note" id="noise"></p></section>
+  </div>
+
+  <section><h2>评测器自己的测试</h2><p class="note">故意喂给它错误方案，确认能拦住；喂正确方案，确认不会误杀。</p><p id="controls">等待验收。</p>
+    <h3>搜索方式对照</h3><p class="note" id="ablation"></p><p class="note" id="budget"></p><p class="note" id="plateau"></p>
+  </section>
+
+  <section><details><summary>查看历史实验</summary><p id="history"></p></details>
+    <details><summary>技术信息（契约版本、镜像、运行说明）</summary><pre id="provenance"></pre><p class="note">运行方式见 pretrain-infra/README.md。网页只监听本机 127.0.0.1。</p></details>
+  </section>
+  <footer>本页所有数字都来自真实的 GPU 训练记录，可离线复核。</footer>
+</main>
+<!-- EMBEDDED_REPORT -->
+<script>
+const $ = id => document.getElementById(id);
+const ratio = v => Number.isFinite(v) ? v.toFixed(3) + '×' : '—';
+const pct = v => Number.isFinite(v) ? (v >= 1 ? '+' : '') + ((v - 1) * 100).toFixed(2) + '%' : '—';
+const statusText = {baseline:'起点',scout:'初测通过',verified:'复验通过',inconclusive:'差异不显著',rejected:'未通过',reused:'修复·复用'};
+const opText = {Improve:'改进',Debug:'修复',Crossover:'合并',Independent:'独立提案'};
+let lastUpdate = '', current = null;
+const selectedRun = new URLSearchParams(location.search).get('run');
+function element(tag, text, cls) { const el = document.createElement(tag); if (text !== undefined) el.textContent = text; if (cls) el.className = cls; return el; }
+function table(head, rows) { const t = element('table'), tr = t.createTHead().insertRow(), body = t.createTBody(); head.forEach(k => tr.append(element('th', k))); rows.forEach(r => { const x = body.insertRow(); r.forEach(c => x.append(element('td', c))); }); return t; }
+function renderPairs(id, rows, tokens) {
+  const box = $(id); box.replaceChildren();
+  if (!rows.length) { box.append(element('span', '尚无记录', 'note')); return; }
+  box.append(table(['顺序','基准耗时(s)','候选耗时(s)','候选速度(tok/s)','速度比'], rows.map(r => [r.order, r.b_seconds.toFixed(3), r.c_seconds.toFixed(3), Math.round(tokens / r.c_seconds), ratio(r.steady)])));
+}
+function plot(nodes, rounds) {
+  const svg = $('plot'); svg.replaceChildren();
+  const shape = (tag, attrs, text) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); if (text) el.textContent = text; svg.append(el); return el; };
+  const vals = nodes.flatMap(n => [n.scout, n.formal?.score]).filter(Number.isFinite); if (!vals.length) return;
+  const low = Math.min(.97, ...vals) * .985, high = Math.max(1.03, ...vals) * 1.015;
+  const x = i => 58 + i * 505 / Math.max(rounds, 1), y = v => 190 - (v - low) * 165 / (high - low);
+  for (const v of [low, 1, high]) { shape('line', {x1: 48, x2: 581, y1: y(v), y2: y(v), stroke: '#a8bcbf', 'stroke-dasharray': v === 1 ? '5 4' : '1 4'}); shape('text', {x: 3, y: y(v) + 4, fill: '#506775', 'font-size': 12}, v.toFixed(2) + '×'); }
+  let best = 1, trail = [];
+  nodes.forEach((n, i) => {
+    if (rounds <= 14 || i === 0 || i % 2 === 0 || i === rounds) shape('text', {x: x(i), y: 218, 'text-anchor': 'middle', fill: '#506775', 'font-size': 12}, n.id);
+    if (i) trail.push([x(i), y(best)]);
+    if (Number.isFinite(n.scout)) { best = Math.max(best, n.scout); shape('circle', {cx: x(i), cy: y(n.scout), r: 5, fill: '#315eab'}); }
+    if (n.formal && ['verified', 'inconclusive'].includes(n.status)) { const cx = x(i), cy = y(n.formal.score); shape('polygon', {points: `${cx},${cy - 8} ${cx + 8},${cy} ${cx},${cy + 8} ${cx - 8},${cy}`, fill: '#007467'}); }
+    trail.push([x(i), y(best)]);
+  });
+  if (trail.length > 1) shape('polyline', {points: trail.map(p => p.join(',')).join(' '), fill: 'none', stroke: '#59686b', 'stroke-width': 1.6, 'stroke-dasharray': '4 3'});
+}
+function describe(n, stage) {
+  const r = n.recipe || {}; const parts = [];
+  if (r.hooks) { Object.keys(r.hooks).forEach(k => parts.push('写代码：' + k)); if (r.claim) parts.push('AI 声明：' + r.claim); }
+  else { const d = stage?.plan_defaults || {}; Object.keys(r).forEach(k => { if (k !== 'ce' && r[k] !== d[k]) parts.push(`${k}=${r[k]}`); }); if (r.ce && r.ce !== d.ce) parts.push('交叉熵改写'); }
+  return parts.join('，') || (n.operation === 'Debug' ? '修复失败的方案' : '未生成方案');
+}
+function display(s) {
+  current = s;
+  const stage = s.stage, nodes = s.nodes, all = nodes.filter(n => n.status !== 'baseline');
+  const recent = stage ? all.slice(stage.start_round) : all;
+  const verified = recent.filter(n => n.status === 'verified').sort((a, b) => b.formal.score - a.formal.score)[0];
+  const finalist = verified || recent.find(n => n.formal);
+  const anchorFormal = stage ? null : (all.find(n => n.status === 'verified')?.formal || null);
+  const incumbentScore = stage ? 1.0 : (finalist?.formal?.score ?? 1.0);
+  const totalSpeed = stage ? ((all.find(n => n.status === 'verified')?.formal?.score) ?? 1.0) : incumbentScore;
+  const busy = !s.phase.startsWith('已完成');
+  $('dot').className = 'dot' + (busy ? ' busy' : '');
+  $('phase').textContent = s.phase + '　·　更新于 ' + s.updated.replace('T', ' ');
+  $('model').textContent = 'Qwen3-' + (s.model_size || '0.6B');
+  const bestOverall = all.filter(n => n.status === 'verified').sort((a, b) => b.formal.score - a.formal.score)[0];
+  $('best').textContent = bestOverall ? bestOverall.id : (stage ? (stage.anchor || '起点') : '原版');
+  $('winner').textContent = verified ? `${verified.id} 是当前保留的最优方案` : (stage ? `${stage.anchor} 仍是当前最优，尚无方案超过它` : '尚无方案超过原版');
+  $('speed').textContent = bestOverall ? pct(bestOverall.formal.score) : '0.00%';
+  $('speedd').textContent = bestOverall ? `综合加速 ${ratio(bestOverall.formal.score)}（稳态 ${ratio(bestOverall.formal.steady)}，含启动 ${ratio(bestOverall.formal.e2e)}）` : '还没有通过复验的提速';
+  $('rounds').textContent = `${all.length} 个方案`;
+  const timed = recent.filter(n => Number.isFinite(n.scout)).length;
+  $('device').textContent = `${s.device || ''} · ${s.nparams ? (s.nparams / 1e6).toFixed(0) + 'M 参数 · ' : ''}本阶段 ${timed} 个完成测速`;
+  // scope
+  if (stage?.contract === 'T03') {
+    $('scope').textContent = 'AI 可以直接写实现代码（下面这些函数），但不能改模型结构、数据顺序、批量、精度、学习率、更新次数和损失/优化器的数学定义。';
+    $('hooks').replaceChildren(table(['可以写的函数', '作用'], Object.entries(stage.hooks || {}).map(([k, v]) => [k, v])));
+  } else if (stage?.contract === 'T02') {
+    $('scope').textContent = 'AI 可以调整下面这些开关，但不能改模型结构、数据顺序、批量、精度、学习率、更新次数和损失/优化器的数学定义。';
+    $('hooks').replaceChildren(table(['开关', '可选值'], Object.entries(stage.plan_defaults || {}).map(([k, v]) => [k, String(v)])));
+  } else $('scope').textContent = '候选只能修改交叉熵写法、激活重计算和优化器实现。';
+  // rows
+  const rows = $('rows'); rows.replaceChildren(); const nd = $('nodes'); nd.replaceChildren();
+  for (const n of [...recent].reverse()) {
+    const tr = rows.insertRow();
+    const what = n.hypothesis || (n.status === 'rejected' && n.feedback ? `（未生成有效方案）${n.feedback}` : n.feedback || '—');
+    tr.append(element('td', n.id, 'num'), element('td', opText[n.operation] || '—', 'num'), element('td', n.parent || '—', 'num'), element('td', what.length > 120 ? what.slice(0, 118) + '…' : what));
+    tr.append(element('td', ratio(n.scout), 'num'), element('td', ratio(n.formal?.score), 'num'));
+    const c = element('td'); c.append(element('span', statusText[n.status] || n.status, 'pill ' + n.status)); tr.append(c);
+    tr.style.cursor = 'pointer'; tr.title = '点击查看详情';
+    const d = element('details'); d.dataset.id = n.id; d.hidden = true;
+    const sum = element('summary', `${n.id} 详情`); d.append(sum);
+    d.append(element('p', `AI 想做什么：${n.hypothesis || '—'}`));
+    if (n.recipe?.claim) d.append(element('p', `AI 声明为什么不改变训练数学：${n.recipe.claim}`));
+    d.append(element('p', `实际改动：${describe(n, stage)}`));
+    d.append(element('p', `结果：${n.feedback || '—'}`));
+    if (n.numerical_drift_ulp) d.append(element('p', `数值偏离：loss ${n.numerical_drift_ulp.loss} ULP，梯度范数 ${n.numerical_drift_ulp.grad_norm} ULP（0 表示和原版逐位相同）`));
+    if (n.source_review) d.append(element('p', `独立审核意见（仅供参考）：${n.source_review.verdict} — ${n.source_review.notes || ''}`));
+    if (n.model) d.append(element('p', `模型：${n.model} · 消耗 ${n.api_tokens} tokens`, 'note'));
+    if (n.recipe) d.append(element('pre', JSON.stringify(n.recipe, null, 2)));
+    if (stage?.briefs?.[n.id]) d.append(element('pre', '发给 AI 的内容：\n' + JSON.stringify(stage.briefs[n.id], null, 2)));
+    nd.append(d); tr.addEventListener('click', () => { d.hidden = !d.hidden; });
+  }
+  plot(stage ? [{id: stage.anchor, scout: 1}, ...recent] : nodes, stage ? s.rounds - stage.start_round : s.rounds);
+  const measured = (s.steps - s.warmup) * s.batch * s.seq;
+  renderPairs('pairs', finalist?.pairs || [], measured); renderPairs('aa', s.aa || [], measured);
+  $('noise').textContent = Number.isFinite(s.noise) ? `本轮判定门槛：速度比必须超过 ${ratio(1 + s.noise)}（测速自然波动最大 ${(s.noise * 100).toFixed(2)}%）。` : '';
+  // profile
+  const p = stage?.profile; $('profile-note').textContent = p ? `对当前最优单独采样，按显卡计算时间统计（不是整步时间占比）。` : '本实验没有性能采样。';
+  $('hotspots').replaceChildren(); if (p) $('hotspots').append(table(['操作', '累计毫秒', '占比'], p.top_ops.map(x => [x.op, x.ms, x.pct + '%'])));
+  // controls
+  const v = s.verification; $('controls').textContent = v ? `已通过独立验收：数值逐步重算、留出数据、重启续训${v.gpu_negative_control ? '；故意写错的方案被正确拒绝' : ''}。` : (s.phase.startsWith('已完成') ? '等待验收脚本复核。' : '实验进行中，结束后自动验收。');
+  $('ablation').textContent = v?.parent_comparison ? `最优方案相对它的直接父代：${ratio(v.parent_comparison.aggregate.score)}（这一代改动本身的贡献）。` : '';
+  $('budget').textContent = v?.budget_comparison ? `前 5 轮选出的方案 vs 全部轮数选出的方案：${ratio(v.budget_comparison.direct?.score ?? 1)}。` : (stage?.control_direct ? `演化搜索 vs 独立提案（相同预算）：${stage.control_direct.basis}，${ratio(stage.control_direct.score)}。` : '');
+  const pl = stage?.plateau; $('plateau').textContent = pl ? (pl.suggested ? `已连续 ${pl.streak} 轮没有超过当前最优。当前可改范围内可能已接近上限，建议扩大范围而不是继续加轮数。` : `连续 ${pl.streak} 轮未超过当前最优。`) : '';
+  // extend box
+  const paused = stage && s.phase.startsWith('已中断');
+  $('extend-box').hidden = Boolean($('snapshot')) || (!paused && (!v || !s.phase.startsWith('已完成')));
+  if (paused) { $('additional').value = s.rounds - stage.start_round; $('controls-count').value = stage.comparison_rounds; }
+  $('extend').textContent = paused ? '恢复中断的实验' : '开始新一轮';
+  $('extend-info').textContent = paused ? '沿用原预算，从断点继续。' : `保留现有 ${all.length} 个方案的记录，在此基础上让 AI 继续尝试新的实现。需要占用本机显卡和模型 API。`;
+  $('provenance').textContent = JSON.stringify({实验: s.id, 契约: stage?.contract || 'T01', 版本: stage?.contract_version, 任务: s.task, 模型: s.model_size, 数据集哈希: s.dataset_sha256?.slice(0, 16), 评测镜像: s.evaluator?.id?.slice(0, 19), 容差: stage?.tolerance}, null, 2);
+}
+async function refresh() {
+  try {
+    const r = await fetch('./data.json' + (selectedRun ? '?run=' + encodeURIComponent(selectedRun) : ''), {cache: 'no-store'}); if (!r.ok) throw new Error(r.status);
+    const s = await r.json(); const rev = s.updated + '/' + Boolean(s.verification); if (rev !== lastUpdate) { lastUpdate = rev; display(s); } $('error').textContent = '';
+    if (s.phase === '已完成' && s.verification) { setTimeout(refresh, 60000); return; }
+  } catch { $('error').textContent = '暂时读不到实验数据。离线查看请打开导出的 report.html。'; }
+  setTimeout(refresh, 8000);
+}
+$('extend').addEventListener('click', async () => {
+  if (!current) return;
+  const add = Number($('additional').value), control_rounds = Number($('controls-count').value);
+  if (!Number.isInteger(add) || add < 1 || add > 30 || !Number.isInteger(control_rounds) || control_rounds < 1 || control_rounds > 10) { $('submit-status').textContent = '请检查数字范围'; return; }
+  $('extend').disabled = true;
+  try {
+    const r = await fetch('/continue', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Pretrain-Action': 'continue'}, body: JSON.stringify({source: current.phase.startsWith('已中断') ? current.stage.source : current.id, add, control_rounds})});
+    const result = await r.json(); $('submit-status').textContent = r.ok ? result.message : result.error; if (r.ok) location.assign(result.url);
+  } catch { $('submit-status').textContent = '请求未完成，请查看当前实验状态。'; } finally { $('extend').disabled = false; }
+});
+const snapshot = $('snapshot');
+if (snapshot) display(JSON.parse(snapshot.textContent));
+else {
+  refresh();
+  fetch('./history.json', {cache: 'no-store'}).then(r => r.ok ? r.json() : []).then(list => {
+    if (list.length) $('history').append(document.createTextNode('已归档：'));
+    list.sort((a, b) => (a.id < b.id ? 1 : -1)).forEach(row => { const a = element('a', `Qwen3-${row.model_size || '0.6B'} · ${row.id}（${row.valid}/${row.rounds} 个有效）`); a.href = '/?run=' + encodeURIComponent(row.id); a.style.marginRight = '14px'; $('history').append(a); });
+  }).catch(() => {});
+}
+</script></body></html>

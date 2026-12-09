@@ -1,0 +1,32 @@
+name: pretrain-infra
+services:
+  agent:
+    image: pretrain-infra/agent:local
+    pull_policy: never
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ["/tmp:rw,nosuid,nodev,mode=1777,size=1g"]
+    secrets: [model_config]
+  evaluator:
+    image: pretrain-infra/evaluator:local
+    pull_policy: never
+    read_only: true
+    network_mode: none
+    hostname: pretrain-evaluator
+    extra_hosts: ["pretrain-evaluator=127.0.0.1"]
+    devices: ["nvidia.com/gpu=0"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    shm_size: 1g
+    tmpfs: ["/tmp:rw,nosuid,nodev,mode=1777,size=3g"]
+    volumes:
+      - type: bind
+        source: ./runs
+        target: /results
+        bind: {create_host_path: false}
+secrets:
+  model_config:
+    # Your own gateway config (key / 网关 / model), kept outside this repo.
+    # Copy the example in README, or point MODEL_CONFIG_FILE at it.
+    file: ${MODEL_CONFIG_FILE:-../我的ai信息.md}

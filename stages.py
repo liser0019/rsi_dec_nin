@@ -1,0 +1,993 @@
+#!/usr/bin/env python3
+"""Append a versioned search stage without modifying a completed campaign."""
+
+import argparse
+import copy
+import datetime as dt
+import difflib
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from collections import Counter
+from pathlib import Path
+
+from evolve import BASE, Campaign, ROOT, TOKENIZER, read, require_match, scores, sha, write
+from experiment import numerics
+from experiment.stage_recipe import stage_identity, stage_validate
+from verify import adamw_replay
+
+RUNS = ROOT / "runs"
+TEMPLATE = ROOT / "experiment"
+RUNTIME = (
+    "contract.py",
+    "stage_recipe.py",
+    "worker.py",
+    "stage_propose.py",
+    "preflight.py",
+    "impl_contract.py",
+    "source_review.py",
+    "hooks_contract.py",
+)
+
+
+class BudgetExhausted(Exception):
+    pass
+
+
+class CandidateFailure(Exception):
+    pass
+
+
+def profile_summary(trace, result):
+    events = read(trace)["traceEvents"]
+    external = {e.get("args", {}).get("External id"): e["name"] for e in events if e.get("cat") == "cpu_op"}
+    times = Counter()
+    for event in events:
+        if event.get("cat") == "kernel":
+            operator = external.get(event.get("args", {}).get("External id"), "unattributed")
+            times[operator] += event["dur"]
+    if not times or times.total() <= 0:
+        raise ValueError("Profiler recorded no CUDA kernels; no performance advice can be inferred")
+    return {
+        "updates": [5, 6],
+        "kernel_ms": times.total() / 1000,
+        "top_ops": [
+            {"op": op, "ms": round(us / 1000, 2), "pct": round(100 * us / times.total(), 2)}
+            for op, us in times.most_common(8)
+        ],
+        "allow_blas": times["aten::mm"] / times.total() >= 0.05,
+        "peak_gib": result["peak_bytes"] / 2**30,
+        "trace_sha256": sha(trace),
+        "unit": "share of summed CUDA kernel duration, not wall time",
+    }
+
+
+def diagnose_hook_error(error: str, hooks) -> str:
+    """Turn a raw runtime error from a hook into actionable feedback.
+
+    The r95 run showed the model repeating the same shape mistake 5 times because
+    the raw PyTorch message never says what shape the hook receives. Name the
+    shapes and the fix explicitly.
+    """
+    e = error or ""
+    hooks = hooks or {}
+    if "Expected target size" in e and "loss" in hooks:
+        return (
+            f"{e}\n诊断：loss hook 收到 pred[B,S,V]=[2,512,151936] 与 labels[B,S]=[2,512]。"
+            "F.cross_entropy / F.nll_loss 只接受二维输入，请先展平，例如 "
+            "F.cross_entropy(pred.flatten(0, 1).float(), labels.flatten(0, 1), reduction='sum', ignore_index=-100)。"
+        )
+    if "exceeds tolerance" in e and "loss" in hooks:
+        return (
+            f"{e}\n诊断：loss 的数值与基线不一致（本任务基线用 FP32 计算交叉熵）。最常见的原因是没有先把 pred "
+            "转成 FP32：必须在调用 cross_entropy 之前 pred.flatten(0, 1).float()，而不是算完再 .to(float32)。"
+            "基线：F.cross_entropy(pred.flatten(0, 1).float(), labels.flatten(0, 1), reduction='sum', ignore_index=-100)。"
+            "不要用 mean，不要改变归一化方式。"
+        )
+    if "is not defined" in e:
+        m = e.split("name")[-1].split("is not defined")[0].strip(" '")
+        return f"{e}\n诊断：hook 运行环境里没有 {m}。可用 torch、F(torch.nn.functional)、gc、triton、tl 及基础函数（dict/len/range/hasattr…），也可 import torch / triton 的子模块。"
+    if "illegal memory access" in e or "CUDA error" in e:
+        return (
+            f"{e}\n诊断：GPU 内核访问了非法内存。最常见的原因是把 FSDP2 下的参数/梯度/优化器状态（DTensor）"
+            "直接传给 Triton 内核；系统已自动把它们转成本地分片张量，内核里请按一维张量处理，"
+            "边界用 mask（off < n）保护，不要越界读写。"
+        )
+    if "__pow__" in e:
+        return (
+            f"{e}\n诊断：Triton 内核语言不支持张量的 ** 幂运算。标量幂请用 "
+            "triton.language.extra.libdevice.pow(x, y)。"
+        )
+    if "exceeds tolerance" in e and "adamw_step" in hooks:
+        return (
+            f"{e}\n诊断：adamw_step 的数值偏差超出了已知正确实现的范围（loss 相对偏差 >5e-3 或单调发散）。"
+            "公式正确的内核是能通过的；请核对：m=b1*m+(1-b1)*g、v=b2*v+(1-b2)*g*g、"
+            "p-=lr*((m/(1-b1**step))/(sqrt(v/(1-b2**step))+eps)+wd*p)，偏差修正用 "
+            "triton.language.extra.libdevice.pow，四个列表里的张量都必须原地写回。"
+        )
+    if "adamw_step" in hooks and any(
+        k in e
+        for k in (
+            "len() of a 0-d",
+            "not subscriptable",
+            "has no attribute 'numel'",
+            "unsupported operand type(s) for -: 'list'",
+        )
+    ):
+        return (
+            f"{e}\n诊断：adamw_step 现在**每个参数组只调用一次**，四个入参 params/grads/exp_avg/exp_avg_sq 都是"
+            "**列表**（第 i 项是第 i 个张量），step 是整数。请遍历列表或把它们组织成一次 multi-tensor 内核；"
+            "不要再按单个张量写。"
+        )
+    return e
+
+
+def first_difference(ref, actual):
+    for expected, got in zip(ref["metrics"], actual["metrics"]):
+        for key in ("loss", "grad_norm", "tokens"):
+            if expected[key] != got[key]:
+                return f"step {expected['step']}, {key}: reference={expected[key]}, candidate={got[key]}"
+    return None
+
+
+def verified_input(parent):
+    state = read(parent / "campaign.json")
+    if state["id"] != parent.name or state["phase"] != "已完成" or not (parent / "report.html").is_file():
+        raise ValueError("Only a completed, exported campaign can be extended")
+    best = read(parent / "best/identity.json")
+    anchor = next(n for n in state["nodes"] if n["id"] == best["node"])
+    # The parent was measured under its own contract; verify with that exact validator
+    # before any schema migration, so an incumbent can never be silently relabelled.
+    if state.get("stage", {}).get("contract") in ("T02", "T03"):
+        # A T03 stage's anchor is still a T02-measured plan (hooks ride on top), so
+        # both are validated with the T02 contract.
+        from experiment.impl_contract import validate as _validate
+    else:
+        from experiment.stage_recipe import _t01_validate as _validate
+
+    saved_impl = os.environ.pop("T01_IMPL", None)
+    try:
+        parent_hash = hashlib.sha256(
+            json.dumps(_validate(anchor["recipe"]), sort_keys=True).encode()
+        ).hexdigest()
+    finally:
+        if saved_impl is not None:
+            os.environ["T01_IMPL"] = saved_impl
+    if best["recipe_sha256"] != parent_hash or best["evaluator"] != state["evaluator"]["id"]:
+        raise ValueError("Incumbent identity mismatch")
+    for name, digest in state["tokenizer"]["sha256"].items():
+        if sha(TOKENIZER / name) != digest:
+            raise ValueError("Tokenizer changed")
+    for name in ("agent", "evaluator"):
+        subprocess.run(
+            ["docker", "image", "inspect", state[name]["id"]], check=True, stdout=subprocess.DEVNULL
+        )
+    return state, anchor
+
+
+def stage_name(parent, total):
+    return f"t01-stage-{hashlib.sha256(parent.name.encode()).hexdigest()[:12]}-r{total}"
+
+
+class Stage(Campaign):
+    recipe_identity = staticmethod(stage_identity)
+
+    def contract_meta(self):
+        """Describe the implementation contract this stage runs under (surfaced on the dashboard)."""
+        if self.impl_v3:
+            from experiment.hooks_contract import HOOK_SPECS, VERSION as V3
+
+            return {
+                "contract": "T03",
+                "contract_version": V3,
+                "hooks": {k: v[0].splitlines()[0] for k, v in HOOK_SPECS.items()},
+            }
+        if not self.impl_v2:
+            return {}
+        from experiment.impl_contract import DEFAULTS, VERSION
+
+        return {"contract": "T02", "contract_version": VERSION, "plan_defaults": dict(DEFAULTS)}
+
+    @staticmethod
+    def _migrate_plan(recipe):
+        """Lift a T01 three-switch recipe into the T02 plan schema (same semantics)."""
+        plan = dict(recipe)
+        if "optimizer" in plan:
+            plan["optimizer_impl"] = plan.pop("optimizer")
+        return stage_validate(plan)
+
+    def __init__(self, parent, additional, control_rounds):
+        prior, anchor = verified_input(parent)
+        self.impl_v2 = os.environ.get("T01_IMPL") == "2"
+        self.impl_mode = os.environ.get("T01_IMPL", "")  # "", "2", or "3"
+        self.impl_v3 = self.impl_mode == "3"
+        start = len(prior["nodes"]) - 1
+        self.parent = parent
+        self.path = RUNS / stage_name(parent, start + additional)
+        self.code = self.path / "code"
+        self.state_path = self.path / "campaign.json"
+        if not self.path.exists():
+            staging = Path(tempfile.mkdtemp(prefix=".stage-", dir=RUNS))
+            try:
+                code = staging / "code"
+                code.mkdir()
+                for name in RUNTIME:
+                    shutil.copyfile(TEMPLATE / name, code / name)
+                shutil.copyfile(__file__, staging / "controller.py")
+                state = {
+                    key: copy.deepcopy(prior[key])
+                    for key in (
+                        "agent",
+                        "evaluator",
+                        "task",
+                        "tokenizer",
+                        "steps",
+                        "warmup",
+                        "batch",
+                        "seq",
+                        "device",
+                        "nparams",
+                        "reference_curve",
+                        "torch",
+                        "dataset_sha256",
+                        "nodes",
+                        "noise",
+                    )
+                }
+                for n in state["nodes"]:
+                    n.setdefault("origin", parent.name)
+                    if self.impl_v2 and n.get("recipe"):
+                        n["recipe"] = self._migrate_plan(n["recipe"])
+                state.update(
+                    id=self.path.name,
+                    rounds=start + additional,
+                    model_size=prior.get("model_size", "0.6B"),
+                    phase="初始化追加阶段",
+                    aa=[],
+                    stage={
+                        "source": parent.name,
+                        "source_sha256": sha(parent / "campaign.json"),
+                        "source_report_sha256": sha(parent / "report.html"),
+                        "start_round": start,
+                        "anchor": anchor["id"],
+                        "champion": anchor["id"],
+                        "root": prior.get("stage", {}).get("root", parent.name),
+                        "comparison_rounds": control_rounds,
+                        "arms": {"extension": [], "evolution": [], "independent": []},
+                        "checks": {},
+                        "budgets": {},
+                        "hold_seed": 1000 + int(hashlib.sha256(self.path.name.encode()).hexdigest()[:7], 16),
+                        **self.contract_meta(),
+                    },
+                    code_sha256={n: sha(code / n) for n in RUNTIME},
+                    controller_sha256=sha(Path(__file__)),
+                    host_hashes={
+                        n: sha(ROOT / n)
+                        for n in (
+                            "evolve.py",
+                            "verify.py",
+                            "experiment/contract.py",
+                            "experiment/stage_recipe.py",
+                        )
+                    },
+                )
+                write(staging / "campaign.json", state)
+                staging.rename(self.path)
+            finally:
+                if staging.exists():
+                    shutil.rmtree(staging)
+        self.state = read(self.state_path)
+        self.info = self.state["stage"]
+        # The measured data must be byte-identical; the report is a derived
+        # rendering (re-generated when the dashboard template changes) and is
+        # only recorded, not enforced.
+        if self.info["source_sha256"] != sha(parent / "campaign.json"):
+            raise ValueError("Previous snapshot changed")
+        if self.info["comparison_rounds"] != control_rounds or self.state["rounds"] != start + additional:
+            raise ValueError("Resume using the same budgets")
+        self.exported = self.state["phase"] == "已完成" and (self.path / "report.html").is_file()
+        if self.state["controller_sha256"] != sha(self.path / "controller.py") or any(
+            sha(self.code / n) != h for n, h in self.state["code_sha256"].items()
+        ):
+            raise ValueError("Archived stage code has changed")
+        if not self.exported and (
+            self.state["controller_sha256"] != sha(Path(__file__))
+            or any(sha(ROOT / n) != h for n, h in self.state["host_hashes"].items())
+        ):
+            # Only the scheduler/proposer may change mid-stage. The frozen measurement
+            # code inside /lab (worker + contract) must be byte-identical, otherwise
+            # results from two evaluators would be mixed.
+            if any(sha(self.code / n) != h for n, h in self.state["code_sha256"].items()):
+                raise ValueError("Stage measurement code changed; do not mix results")
+            self.info.setdefault("controller_rebinds", []).append(
+                {
+                    "from": self.state["controller_sha256"],
+                    "to": sha(Path(__file__)),
+                    "at": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+                }
+            )
+            self.state["controller_sha256"] = sha(Path(__file__))
+            shutil.copyfile(__file__, self.path / "controller.py")
+            self.state["host_hashes"] = {n: sha(ROOT / n) for n in self.state["host_hashes"]}
+            write(self.state_path, self.state)
+        self.model_size = self.state["model_size"]
+        self.worker_env = (
+            "--label",
+            f"pretrain.stage={self.path.name}",
+            "-e",
+            "T01_STAGE=1",
+            "-e",
+            f"T01_HOLD_SEED={self.info['hold_seed']}",
+        )
+        if self.impl_v3:
+            self.worker_env += ("-e", "T01_IMPL=3")
+            os.environ["T01_IMPL"] = "3"
+            # T03 starts from the incumbent's *effective* T02 settings expressed as
+            # hooks-free defaults; the anchor stays the measured n16 plan, and a
+            # submission that provides no hook for a dimension inherits the default.
+            from experiment.hooks_contract import HOOK_SPECS
+
+            self.base_plan = {
+                "hypothesis": "基线：不安装任何 hook",
+                "claim": "与 T02 默认实现等价",
+                "hooks": {},
+            }
+            self.hook_names = list(HOOK_SPECS)
+        elif self.impl_v2:
+            self.worker_env += ("-e", "T01_IMPL=2")
+            # Host-side validation must use the same contract as the container worker.
+            os.environ["T01_IMPL"] = "2"
+            from experiment.impl_contract import BASELINE as IMPL_BASELINE
+
+            self.base_plan = dict(IMPL_BASELINE)
+        else:
+            self.base_plan = dict(BASE)
+        # Use the migrated (contract-consistent) anchor from state, not the raw T01 copy.
+        self.anchor = next(n for n in self.state["nodes"] if n["id"] == anchor["id"])
+        if self.impl_v3:
+            # The incumbent's T02 plan (the measured n16 settings) is applied by the
+            # worker via base_plan.json. Every pairing in this stage measures "hooks vs
+            # no hooks", so expose the anchor as the hook-free T03 plan.
+            self.anchor_base_plan = dict(self.anchor["recipe"])
+            self.anchor = {
+                **self.anchor,
+                "recipe": {
+                    "hypothesis": "基线：不安装任何 hook",
+                    "claim": "当前最优的 T02 设置",
+                    "hooks": {},
+                },
+            }
+        self.ledger_path = self.path / "gpu-ledger.json"
+        self.ledger = read(self.ledger_path) if self.ledger_path.exists() else {}
+        self.model_file = (ROOT.parent / "我的ai信息.md").resolve(strict=True)
+        self.arm = "shared"
+        self.bucket = "setup"
+
+    def publish(self, phase=None):
+        for arm in ("extension", "evolution", "independent"):
+            self.info["budgets"][arm] = {
+                b: {"used": round(self.spent(arm, b), 2), "limit": self.limit(arm, b)}
+                for b in ("search", "confirmation")
+            }
+        # Plateau: consecutive extension rounds whose best scout did not clear the
+        # noise threshold over the anchor. Purely derived; surfaced on the dashboard.
+        recent = self.info["arms"]["extension"]
+        streak = 0
+        for r in reversed(recent):
+            if r.get("scout") is not None and r["scout"] > 1 + self.state.get("noise", 0.02):
+                break
+            streak += 1
+        self.info["plateau"] = {"streak": streak, "suggested": streak >= 5}
+        super().publish(phase)
+
+    def limit(self, arm, bucket):
+        rounds = (
+            self.state["rounds"] - self.info["start_round"]
+            if arm == "extension"
+            else self.info["comparison_rounds"]
+        )
+        return 1500 if bucket == "confirmation" else 170 * rounds
+
+    def spent(self, arm, bucket):
+        return sum(j["seconds"] for j in self.ledger.values() if j["arm"] == arm and j["bucket"] == bucket)
+
+    def trial(self, name, recipe, mode="time", holdout=False, folder=None):
+        key = f"{folder or name}/{mode}"
+        previous = self.ledger.get(key)
+        if previous and previous["status"] == "failed":
+            raise CandidateFailure(previous["error"])
+        out = self.path / "trials" / (folder or name)
+        cached = out / f"{mode}-accepted.json"
+        if cached.is_file():
+            result = super().trial(name, recipe, mode, holdout, folder)
+            if not previous or previous["status"] != "ok":
+                self.ledger[key] = dict(
+                    arm=self.arm, bucket=self.bucket, status="ok", seconds=result["e2e_seconds"]
+                )
+                write(self.ledger_path, self.ledger)
+            return result
+        if previous and previous["status"] == "started":
+            # An interrupted attempt retains its reserved budget. Retry in a
+            # fresh output directory; a resume trial must retain its input checkpoint.
+            self.ledger[key + "-interrupted-" + str(time.time_ns())] = {**previous, "status": "interrupted"}
+            del self.ledger[key]
+            if mode != "resume" and out.exists():
+                out.rename(out.with_name(out.name + "-interrupted-" + str(time.time_ns())))
+            write(self.ledger_path, self.ledger)
+        remaining = (
+            240
+            if self.arm == "shared"
+            else self.limit(self.arm, self.bucket) - self.spent(self.arm, self.bucket)
+        )
+        if remaining < 5:
+            raise BudgetExhausted(f"{self.arm} {self.bucket} GPU budget exhausted")
+        self.gpu_timeout = min(240, int(remaining))
+        job = dict(arm=self.arm, bucket=self.bucket, status="started", seconds=self.gpu_timeout)
+        self.ledger[key] = job
+        write(self.ledger_path, self.ledger)
+        then = time.monotonic()
+        try:
+            result = super().trial(name, recipe, mode, holdout, folder)
+        except (subprocess.SubprocessError, ValueError) as exc:
+            if isinstance(exc, subprocess.CalledProcessError) and exc.returncode in (125, 126, 127):
+                raise RuntimeError(
+                    f"Docker runtime unavailable for {name}; resume stage after fixing it"
+                ) from exc
+            lines = (
+                (out / f"{mode}.log").read_text(errors="replace").splitlines()
+                if (out / f"{mode}.log").exists()
+                else []
+            )
+            error = next(
+                (line[-350:] for line in reversed(lines) if re.search(r"\w+Error:", line)), type(exc).__name__
+            )
+            job.update(status="failed", error=error)
+            raise CandidateFailure(error) from exc
+        else:
+            job["status"] = "ok"
+            return result
+        finally:
+            job["seconds"] = time.monotonic() - then
+            write(self.ledger_path, self.ledger)
+
+    def cpu_tests(self, recipes):
+        cmd = [
+            "docker",
+            "run",
+            "--rm",
+            "-i",
+            "--network",
+            "none",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
+            "--tmpfs",
+            "/tmp:rw,nosuid,nodev,size=512m",
+            *self.worker_env,
+            "-v",
+            f"{self.code}:/lab:ro",
+            self.state["evaluator"]["id"],
+            "python",
+            "/lab/preflight.py",
+        ]
+        return json.loads(subprocess.check_output(cmd, input=json.dumps(recipes), text=True, timeout=90))
+
+    def prepare(self):
+        self.arm, self.bucket = "shared", "setup"
+        self.publish("独立性能采样与正确性校准")
+        p = self.trial("profile-incumbent", self.anchor["recipe"], "profile")
+        traces = list((self.path / "trials/profile-incumbent/artifacts").rglob("*trace.json"))
+        if len(traces) != 1:
+            raise ValueError("Expected one independent profiler trace")
+        self.info["profile"] = profile_summary(traces[0], p)
+        self.reference = self.trial("baseline-audit", self.base_plan, "audit")
+        root_ref = read(RUNS / self.info["root"] / "trials/baseline-audit/audit.json")
+        require_match(root_ref, self.reference)
+        # Calibrate the optimizer-replay budget from the baseline itself: our CPU
+        # replay and the fused GPU kernel legitimately differ by many ULP.
+        self.baseline_ulp = adamw_replay(self.reference)["max_ulp"]
+        self.info["tolerance"] = {
+            "step1_rel_tol": numerics.STEP1_REL_TOL,
+            "late_loss_rel_max": numerics.LATE_LOSS_REL_MAX,
+            "late_grad_norm_rel_max": numerics.LATE_GRAD_NORM_REL_MAX,
+            "calibration": "3 known-correct PyTorch AdamW kernels (fused/foreach/for-loop), AC=none. Measured max drift vs fused: 6 steps loss 1.3e-3 / gn 0.27; 20 steps loss 1.2e-2 / gn 0.27. Bounds ~2x measured, loss bound scales with step count.",
+            "divergence_factor": numerics.DIVERGENCE_FACTOR,
+            "basis": "calibrated vs two known-correct PyTorch AdamW implementations (fused/foreach); relative + non-divergence",
+            "optimizer_baseline_ulp": self.baseline_ulp,
+            "optimizer_factor": numerics.OPTIMIZER_ULP_FACTOR,
+        }
+        # The CPU preflight checks a single CE expression, a T01/T02 concept. Under
+        # T03 inherited rows are T02 plans and new rows are hook code, so there is
+        # nothing for it to test; inherited rows were already GPU-verified.
+        if "preflight_history" not in self.info and not self.impl_v3:
+            history = self.state["nodes"][: self.info["start_round"] + 1]
+            tested = self.cpu_tests({r["id"]: r["recipe"] for r in history if r.get("recipe")})
+            self.info["preflight_history"] = tested
+            for row in history:
+                test = tested.get(row["id"])
+                if test and not test["ok"] and row.get("scout") is not None:
+                    raise ValueError(f"Preflight falsely rejected {row['id']}")
+        elif self.impl_v3:
+            self.info["preflight_history"] = {}
+        pairs = self.state["aa"]
+        for i in range(len(pairs), 4):
+            pairs.append(self.measure_pair(f"shared-AA-{i+1}", self.anchor, self.anchor, i))
+            self.publish(f"阶段起点 A/A 校准 {i+1}/4")
+        self.state["noise"] = max(0.02, max(abs(scores([p])["score"] - 1) for p in pairs))
+        self.publish()
+
+    def measure_pair(self, name, base, candidate, index):
+        order = "CB" if index % 2 else "BC"
+        outputs = {}
+        for side in order:
+            outputs[side] = self.trial(name + "-" + side, (base if side == "B" else candidate)["recipe"])
+        b, c = outputs["B"], outputs["C"]
+        # Timing runs are checked with the same calibrated tolerance as audits (an
+        # exact match here would reject every correct custom kernel).
+        numerics.compare_trajectory(b, c)
+        return dict(
+            order=order,
+            steady=b["steady_seconds"] / c["steady_seconds"],
+            e2e=b["e2e_seconds"] / c["e2e_seconds"],
+            b_seconds=b["steady_seconds"],
+            c_seconds=c["steady_seconds"],
+            b_e2e=b["e2e_seconds"],
+            c_e2e=c["e2e_seconds"],
+            b_artifact=b["artifact"],
+            c_artifact=c["artifact"],
+            peak_gib=c["peak_bytes"] / 2**30,
+        )
+
+    def dev_row(self, r):
+        old_test = self.info["preflight_history"].get(r["id"], {})
+        error = r.get("development_error") or old_test.get("error")
+        # No post-search verdict, holdout metrics, formal scores or trace paths.
+        return dict(
+            id=r["id"],
+            parent=r.get("parent"),
+            recipe=r.get("recipe"),
+            scout=r.get("scout"),
+            reference=r.get("reference", "baseline"),
+            error=error,
+            hypothesis=str(r.get("hypothesis", ""))[:400],
+        )
+
+    def propose_stage(self, arm, number, identifier):
+        path = self.path / f"proposal-{identifier}.json"
+        if path.exists():
+            return read(path)
+        arm_rows = self.info["arms"][arm]
+        history = self.state["nodes"] if arm == "extension" else arm_rows
+        base = self.dev_row(self.anchor)
+        base["scout"], base["reference"] = 1.0, base["id"]
+        req = dict(
+            index=number,
+            anchor=base,
+            first=not arm_rows,
+            operation="Independent" if arm == "independent" else "Improve",
+            profile={k: self.info["profile"][k] for k in ("top_ops", "unit", "allow_blas", "peak_gib")},
+        )
+        req["history"] = [] if arm == "independent" else [self.dev_row(r) for r in history if r.get("recipe")]
+        req["noise"] = self.state.get("noise", 0.02)
+        if arm != "independent" and arm_rows:
+            already = {r["parent"] for r in history if r.get("operation") == "Debug"}
+            local_repairs = sum(r.get("operation") == "Debug" for r in arm_rows)
+            # Crossover every 4th round once two distinct numerically-valid nodes exist.
+            distinct = {
+                r.get("hash") or self.recipe_identity(r["recipe"])
+                for r in [self.anchor, *history]
+                if r.get("scout") is not None
+            }
+            if number % 4 == 0 and len(distinct) >= 2:
+                req["operation"] = "Crossover"
+            for r in reversed(history):
+                test = r.get("preflight") or self.info["preflight_history"].get(r["id"])
+                if (
+                    req["operation"] == "Improve"
+                    and test
+                    and not test["ok"]
+                    and r["id"] not in already
+                    and local_repairs < max(1, len(arm_rows) // 4)
+                ):
+                    req.update(operation="Debug", repair=r["id"])
+                    break
+        # Inherited rows were measured under their own contract and already carry a
+        # hash; re-validating them here (e.g. T02 plans under the T03 hooks contract)
+        # would fail. Use the stored hash, and only hash rows native to this stage.
+        req["seen"] = [
+            r.get("hash") or self.recipe_identity(r["recipe"])
+            for r in [self.anchor, *history]
+            if r.get("recipe")
+        ]
+        cmd = [
+            "docker",
+            "run",
+            "--rm",
+            "-i",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
+            "--tmpfs",
+            "/tmp:rw,nosuid,nodev,size=1g",
+            "-e",
+            f"T01_MODEL={self.model_size}",
+            *(("-e", f"T01_IMPL={self.impl_mode}") if self.impl_mode else ()),
+            "-v",
+            f"{self.code}:/lab:ro",
+            "-v",
+            f"{self.model_file}:/run/secrets/model_config:ro",
+            self.state["agent"]["id"],
+            "python",
+            "/lab/stage_propose.py",
+        ]
+        try:
+            output = subprocess.check_output(cmd, input=json.dumps(req), text=True, timeout=125)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            # A model/API hiccup costs one round, never the whole campaign.
+            output = json.dumps(
+                dict(
+                    parent=req["anchor"]["id"],
+                    operation=req["operation"],
+                    proposal=None,
+                    error=f"adapter unavailable: {type(exc).__name__}",
+                    context={},
+                    messages=[],
+                    prompt_bytes=0,
+                    prompt_sha256=hashlib.sha256(b"").hexdigest(),
+                    model="unavailable",
+                    api_tokens=0,
+                    api_calls=0,
+                )
+            )
+        msg = json.loads(output.strip().splitlines()[-1])
+        write(path, msg)
+        return msg
+
+    def explore_stage(self, arm, number):
+        rows = self.info["arms"][arm]
+        if len(rows) >= number:
+            return
+        self.arm, self.bucket = arm, "search"
+        if self.spent(arm, "search") >= self.limit(arm, "search") - 5:
+            return
+        index = self.info["start_round"] + number if arm == "extension" else number
+        identifier = {"extension": "n", "evolution": "e", "independent": "d"}[arm] + f"{index:02d}"
+        self.publish(f"{arm} · {identifier} 提案与验证")
+        msg = self.propose_stage(arm, number, identifier)
+        # A gateway/auth outage must not silently burn the whole round budget. Only
+        # genuine transport/auth failures count; a rejected *proposal* (validation
+        # error) is a normal wasted turn, not an outage.
+        err = msg.get("error") or ""
+        is_outage = any(
+            k in err
+            for k in (
+                "APIError",
+                "adapter unavailable",
+                "reviewer unavailable",
+                "HTTP 4",
+                "HTTP 5",
+                "timed out",
+                "Connection",
+            )
+        )
+        if msg["proposal"] is None and msg.get("api_calls", 0) == 0 and is_outage:
+            self.info["api_failures"] = self.info.get("api_failures", 0) + 1
+            if self.info["api_failures"] >= 2:
+                raise RuntimeError(f"外部模型接口连续不可用，已暂停以保留预算：{err[:160]}")
+        else:
+            self.info["api_failures"] = 0
+        row = dict(
+            id=identifier,
+            parent=msg["parent"],
+            operation=msg["operation"],
+            api_tokens=msg["api_tokens"],
+            model=msg["model"],
+            reference=self.anchor["id"],
+            prompt_bytes=msg["prompt_bytes"],
+            status="rejected",
+            scout=None,
+            feedback=msg.get("error") or "",
+        )
+        if msg["proposal"]:
+            recipe = stage_validate(msg["proposal"]["recipe"])
+            row.update(
+                recipe=recipe,
+                hypothesis=msg["proposal"]["hypothesis"],
+                hash=self.recipe_identity(recipe),
+                origin=self.path.name,
+            )
+            parents = [self.anchor] + (self.state["nodes"] if arm == "extension" else rows)
+            parent = next(r for r in parents if r["id"] == row["parent"])
+
+            def lines(x):
+                return (json.dumps(x, sort_keys=True, indent=2) + "\n").splitlines(True)
+
+            row["diff"] = "".join(
+                difflib.unified_diff(
+                    lines(parent["recipe"]), lines(recipe), fromfile=parent["id"], tofile=identifier
+                )
+            )
+            try:
+                if row["operation"] == "Debug" and {**parent["recipe"], "ce": recipe["ce"]} != recipe:
+                    raise CandidateFailure("Debug changed an unrelated setting")
+                if recipe.get("blas_backend") and not self.info["profile"]["allow_blas"]:
+                    raise CandidateFailure("Profile does not justify the extra switch")
+                row["preflight"] = self.cpu_tests({identifier: recipe})[identifier]
+                if not row["preflight"]["ok"]:
+                    raise CandidateFailure(row["preflight"]["error"])
+                matches = [r for r in parents if r.get("hash") == row["hash"]]
+                if matches:
+                    proven = next((r for r in matches if r.get("scout") is not None), None)
+                    if row["operation"] != "Debug" or not proven:
+                        raise CandidateFailure("Duplicate candidate without reusable repair evidence")
+                    row.update(
+                        status="reused",
+                        reused_from=proven["id"],
+                        feedback=f"修复通过 CPU 小考；实现与 {proven['id']} 完全相同，复用其正确性证据，不再计分或占用 GPU",
+                    )
+                else:
+                    actual = self.trial(identifier + "-audit", recipe, "audit")
+                    # Tolerant on floating-point rounding (loss, grad norm, sampled
+                    # tensors); exact on work performed (inputs, token/update counts).
+                    drift = numerics.compare_trajectory(self.reference, actual)
+                    adamw_replay(actual, self.baseline_ulp)
+                    row["audit"] = actual["artifact"]
+                    row["numerical_drift_ulp"] = drift
+                    pair = self.measure_pair(identifier + "-scout", self.anchor, row, index)
+                    row.update(
+                        scout=scores([pair])["score"],
+                        pair=pair,
+                        status="scout",
+                        feedback="开发审计通过；单对相对阶段起点测速",
+                    )
+                    if self.impl_mode:
+                        # Advisory only: a separate model session reviews the diff
+                        # against the four criteria. It never alters the score.
+                        row["source_review"] = self.source_review(row)
+            except (ValueError, CandidateFailure, BudgetExhausted) as exc:
+                message = (
+                    diagnose_hook_error(str(exc), (recipe or {}).get("hooks")) if self.impl_v3 else str(exc)
+                )
+                row.update(development_error=message[:900], feedback=message[:900])
+        rows.append(row)
+        if arm == "extension":
+            self.state["nodes"].append(copy.deepcopy(row))
+        self.publish()
+
+    def source_review(self, row):
+        """Advisory review by a separate model session. Never raises into the search."""
+        if not row.get("recipe"):
+            return None
+        packet = {
+            "plan": row["recipe"],
+            "diff": row.get("diff", ""),
+            "numerical": {"drift_ulp": row.get("numerical_drift_ulp"), "audit": "passed"},
+            "timing": {k: row["pair"][k] for k in ("steady", "e2e")} if row.get("pair") else {},
+        }
+        cmd = [
+            "docker",
+            "run",
+            "--rm",
+            "-i",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
+            "--tmpfs",
+            "/tmp:rw,nosuid,nodev,size=512m",
+            "-e",
+            f"T01_MODEL={self.model_size}",
+            "-e",
+            "T01_IMPL=2",
+            "-v",
+            f"{self.code}:/lab:ro",
+            "-v",
+            f"{self.model_file}:/run/secrets/model_config:ro",
+            self.state["agent"]["id"],
+            "python",
+            "/lab/source_review.py",
+        ]
+        try:
+            out = subprocess.run(cmd, input=json.dumps(packet), text=True, capture_output=True, timeout=120)
+            verdict = (
+                json.loads(out.stdout.strip().splitlines()[-1])
+                if out.returncode == 0 and out.stdout.strip()
+                else None
+            )
+        except (subprocess.SubprocessError, ValueError):
+            verdict = None
+        return verdict or {
+            "verdict": "needs_evidence",
+            "criteria": {},
+            "notes": "reviewer unavailable",
+            "api_tokens": 0,
+            "model": "unavailable",
+            "advisory_only": True,
+        }
+
+    def confirm(self, arm, row):
+        checks = self.info["checks"].setdefault(arm, {})
+        if row["id"] in checks:
+            return
+        self.arm, self.bucket = arm, "confirmation"
+        self.publish(f"{arm} · {row['id']} 对 {self.anchor['id']} 四对直接复验")
+        outcome = dict(verified=False)
+        prefix = f"gate-{row['id']}"
+        try:
+            pairs = [self.measure_pair(f"{prefix}-{i+1}", self.anchor, row, i) for i in range(4)]
+            agg = scores(pairs)
+            outcome.update(aggregate=agg, pairs=pairs)
+            if agg["score"] > 1 + self.state["noise"]:
+                gold = self.trial(prefix + "-hold-base", self.base_plan, "audit", True)
+                actual = self.trial(prefix + "-hold", row["recipe"], "audit", True)
+                numerics.compare_trajectory(gold, actual)
+                adamw_replay(actual, self.baseline_ulp)
+                p1 = self.trial(prefix + "-save", row["recipe"], "save", True, prefix + "-restart")
+                p2 = self.trial(prefix + "-resume", row["recipe"], "resume", True, prefix + "-restart")
+                numerics.compare_trajectory(
+                    gold,
+                    {
+                        **p2,
+                        "metrics": p1["metrics"] + p2["metrics"],
+                        "samples": p1["samples"] + p2["samples"],
+                    },
+                )
+                outcome.update(holdout=True, resume=True)
+                # Promotion requires the advisory review not to reject. A reject or
+                # an unavailable reviewer leaves the candidate numerically correct but
+                # unpromoted pending human review; it never changes the measured score.
+                verdict = (row.get("source_review") or {}).get("verdict", "needs_evidence")
+                outcome["review_verdict"] = verdict
+                outcome["verified"] = verdict == "accept"
+                if verdict != "accept":
+                    outcome["reason"] = f"数值与续训检查通过，但源码审核为 {verdict}，未自动晋升，待人工复核"
+            else:
+                outcome["reason"] = "未超过预设噪声门槛"
+        except (CandidateFailure, BudgetExhausted, ValueError) as exc:
+            outcome["reason"] = str(exc)[:400]
+        outcome["gpu_seconds_at_decision"] = self.spent(arm, "search") + self.spent(arm, "confirmation")
+        outcome["rounds_at_decision"] = len(self.info["arms"][arm])
+        checks[row["id"]] = outcome
+        self.publish()
+
+    def qualifying_first(self, arm):
+        checks = self.info["checks"].get(arm, {})
+        if not checks:
+            first = next(
+                (r for r in self.info["arms"][arm] if (r["scout"] or 0) > 1 + self.state["noise"]), None
+            )
+            if first:
+                self.confirm(arm, first)
+
+    def finish_arm(self, arm):
+        valid = [r for r in self.info["arms"][arm] if r["scout"] is not None]
+        if valid:
+            self.confirm(arm, max(valid, key=lambda r: r["scout"]))
+        checks = self.info["checks"].get(arm, {})
+        promoted = [(k, c) for k, c in checks.items() if c["verified"]]
+        best = max(promoted, key=lambda x: x[1]["aggregate"]["score"]) if promoted else None
+        return {
+            "winner": best[0] if best else self.anchor["id"],
+            "score": best[1]["aggregate"]["score"] if best else 1.0,
+            "rounds": len(self.info["arms"][arm]),
+            "timed": len(valid),
+            "first_verified": min((c["gpu_seconds_at_decision"] for _, c in promoted), default=None),
+            "first_verified_round": min((c["rounds_at_decision"] for _, c in promoted), default=None),
+            "gpu_seconds": self.spent(arm, "search") + self.spent(arm, "confirmation"),
+        }
+
+    def execute(self):
+        self.prepare()
+        for i in range(1, self.state["rounds"] - self.info["start_round"] + 1):
+            self.explore_stage("extension", i)
+            self.qualifying_first("extension")
+        extension = self.finish_arm("extension")
+        self.info["champion"] = extension["winner"]
+        # Independent comparison is a separate, matched experiment: both arms
+        # start cold from the SAME incumbent and profile, neither sees old scores.
+        for i in range(1, self.info["comparison_rounds"] + 1):
+            for arm in (("independent", "evolution") if i % 2 else ("evolution", "independent")):
+                self.explore_stage(arm, i)
+                self.qualifying_first(arm)
+        summary = {arm: self.finish_arm(arm) for arm in ("evolution", "independent")}
+        cutoff = min(r["gpu_seconds"] for r in summary.values())
+        for arm, stats in summary.items():
+            eligible = [
+                (k, c)
+                for k, c in self.info["checks"].get(arm, {}).items()
+                if c["verified"] and c["gpu_seconds_at_decision"] <= cutoff
+            ]
+            at_cutoff = max(eligible, key=lambda item: item[1]["aggregate"]["score"], default=None)
+            stats.update(
+                common_gpu_seconds=cutoff,
+                winner_at_cutoff=at_cutoff[0] if at_cutoff else self.anchor["id"],
+                score_at_cutoff=at_cutoff[1]["aggregate"]["score"] if at_cutoff else 1.0,
+            )
+        self.arm, self.bucket = "shared", "final"
+
+        def winner(arm):
+            return next(
+                (r for r in self.info["arms"][arm] if r["id"] == summary[arm]["winner_at_cutoff"]),
+                self.anchor,
+            )
+
+        left, right = winner("independent"), winner("evolution")
+        if self.recipe_identity(left["recipe"]) == self.recipe_identity(right["recipe"]):
+            contrast = {"basis": "同一实现", "score": 1.0, "pairs": []}
+        else:
+            pairs = [self.measure_pair(f"control-direct-{i+1}", left, right, i) for i in range(4)]
+            contrast = {**scores(pairs), "basis": "四对独立直接测量", "pairs": pairs}
+        contrast.update(independent=left["id"], evolution=right["id"], common_gpu_seconds=cutoff)
+        self.info.update(extension_result=extension, control_result=summary, control_direct=contrast)
+        for row in self.state["nodes"][self.info["start_round"] + 1 :]:
+            check = self.info["checks"].get("extension", {}).get(row["id"], {})
+            if "aggregate" in check:
+                row.update(
+                    formal=check["aggregate"],
+                    pairs=check["pairs"],
+                    holdout=check.get("holdout", False),
+                    resume=check.get("resume", False),
+                    status="verified" if check["verified"] else "inconclusive",
+                    feedback="通过直接复验与留出续训" if check["verified"] else check["reason"],
+                )
+        write(
+            self.path / "verification.json",
+            {
+                "stage_result": extension,
+                "matched_control": summary,
+                "direct": contrast,
+                "baseline_adamw": adamw_replay(self.reference),
+            },
+        )
+        self.publish("已完成")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--from", dest="source", required=True)
+    parser.add_argument("--add", type=int, choices=range(1, 31), default=10)
+    parser.add_argument("--control-rounds", type=int, choices=range(1, 11), default=5)
+    args = parser.parse_args()
+    if not re.fullmatch(r"t01-[a-zA-Z0-9_-]+", args.source):
+        parser.error("Expected a local run ID")
+    lock_path = RUNS / ".campaign.lock"
+    inherited = os.environ.get("PRETRAIN_LOCK_FD")
+    lock_file = os.fdopen(int(inherited), "a") if inherited else lock_path.open("a")
+    with lock_file as lock:
+        if not os.path.samestat(os.fstat(lock.fileno()), lock_path.stat()):
+            raise ValueError("Invalid experiment lock")
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        stage = Stage(RUNS / args.source, args.add, args.control_rounds)
+        if stage.exported:
+            print(f"已完成，保留现有快照：{stage.path / 'report.html'}")
+            return
+        if stage.state["phase"] != "已完成":
+            # A host crash can leave a detached docker run. Only stop workers
+            # bearing this exact stage label, after acquiring the GPU lock.
+            orphans = subprocess.check_output(
+                ["docker", "ps", "-q", "--filter", f"label=pretrain.stage={stage.path.name}"], text=True
+            ).split()
+            if orphans:
+                subprocess.run(["docker", "rm", "-f", *orphans], check=True)
+            try:
+                stage.execute()
+            except BaseException as exc:
+                stage.publish(f"已中断：{type(exc).__name__}")
+                raise
+        subprocess.run([sys.executable, str(ROOT / "export_report.py"), str(stage.state_path)], check=True)
+
+
+if __name__ == "__main__":
+    main()

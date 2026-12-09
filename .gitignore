@@ -1,0 +1,17 @@
+# Measurement output (tens of GB of checkpoints, traces and logs)
+runs/
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# Generated dashboard artifacts (rebuilt by export_report.py from runs/)
+site/data.json
+site/history.json
+site/report.html
+site/archive/
+
+# Local credentials: never commit the model gateway key
+.env
+secrets/
+我的ai信息.md

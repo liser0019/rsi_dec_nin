@@ -1,0 +1,451 @@
+"""Bounded, task-local model input for continuation, Debug and the blind control."""
+
+import hashlib
+import json
+import math
+import os
+import random
+import sys
+from collections import Counter
+from types import SimpleNamespace
+
+from dojo.core.solvers.llm_helpers.backends.lite_llm import LiteLLMClient
+from dojo.solvers.evo.experience import compute_parent_utilities
+from contract import BASELINE
+from stage_recipe import proposal_recipe, stage_identity, stage_validate
+
+
+def brief(request):
+    rows = request["history"]
+    base = request["anchor"]
+    rng = random.Random(request["index"] + 42)
+    op = request["operation"]
+    parent = base
+    second = None
+    if op == "Debug":
+        parent = next(r for r in rows if r["id"] == request["repair"])
+    elif op == "Crossover":
+        # Two numerically-valid ancestors whose plans differ on at least two fields,
+        # so the model has something to take from each. Plans that differ only in
+        # the CE expression cannot be merged (one field), so they are never paired.
+        # Prefer pairs with at least one *untried* merge: a pair whose every
+        # field-wise combination already exists can only produce a duplicate.
+        seen = set(request.get("seen", []))
+        from stage_recipe import stage_identity
+
+        def mergeable(r):
+            diffs = [k for k in r["recipe"] if r["recipe"][k] != base["recipe"].get(k)]
+            return r.get("scout") is not None and len(diffs) >= 1
+
+        valid = [r for r in rows if mergeable(r)]
+        valid = sorted(valid, key=lambda r: -r["scout"])
+        pair = None
+        fallback = None
+        for i, a in enumerate(valid[:6]):
+            for b in valid[i + 1 : 6]:
+                differing = [
+                    k for k in set(a["recipe"]) | set(b["recipe"]) if a["recipe"].get(k) != b["recipe"].get(k)
+                ]
+                if len(differing) < 2:
+                    continue
+                if fallback is None:
+                    fallback = (a, b)
+                # is at least one field-wise mix of a and b not yet measured?
+                untried = False
+                for k in differing:
+                    for take_a in (True, False):
+                        merged = {**a["recipe"]}
+                        merged[k] = a["recipe"].get(k) if take_a else b["recipe"].get(k)
+                        if stage_identity(merged) not in seen:
+                            untried = True
+                if untried:
+                    pair = (a, b)
+                    break
+            if pair:
+                break
+        if pair is None and fallback is not None:
+            pair = fallback
+        if pair is None:
+            op = "Improve"
+        else:
+            parent, second = pair
+    if op == "Improve" and not request["first"]:
+        eligible = [base] + [
+            r for r in rows if r.get("reference") == base["id"] and r.get("scout") is not None
+        ]
+        family = {}
+        for row in eligible:
+            score = 1.0 if row["id"] == base["id"] else row["scout"]
+            family[row["id"]] = SimpleNamespace(
+                id=row["id"],
+                code=row["recipe"]["ce"],
+                metric=SimpleNamespace(value=score),
+                parents=[family[row["parent"]]] if row.get("parent") in family else [],
+            )
+        # Exploration knob: novelty weight is lowered (0.25 -> 0.1) so that proven
+        # high scorers are reused more often; branches that produced children without
+        # any improvement are further down-weighted.
+        stale = Counter(
+            r.get("parent")
+            for r in rows
+            if r.get("scout") is not None and r["scout"] <= 1.0 + request.get("noise", 0.02)
+        )
+        utilities = compute_parent_utilities(
+            list(family.values()), lower_is_better=False, weights={"novelty": 0.1}
+        )
+        for item in utilities:
+            if stale.get(item["node_id"], 0) >= 2:
+                item["utility"] -= 0.3 * min(stale[item["node_id"]] - 1, 3)
+        total = sum(math.exp(u["utility"]) for u in utilities)
+        for item in utilities:
+            item["probability"] = math.exp(item["utility"]) / total
+        selected = rng.choices(
+            [x["node_id"] for x in utilities], weights=[x["probability"] for x in utilities]
+        )[0]
+        parent = next(r for r in eligible if r["id"] == selected)
+    packet = {
+        "operation": op,
+        "parent": {"id": parent["id"], "recipe": parent["recipe"]},
+        "profile_of_start": request["profile"],
+        "reference_id": base["id"],
+    }
+    if second is not None:
+        packet["second_parent"] = {
+            "id": second["id"],
+            "recipe": second["recipe"],
+            "scout": second.get("scout"),
+        }
+        # Tell the model exactly which fields differ, so it takes one side of each
+        # instead of having to diff two full plans (and instead of copying one whole).
+        a, b = parent["recipe"], second["recipe"]
+        packet["fields_that_differ"] = {
+            k: {"parent": a.get(k), "second_parent": b.get(k)}
+            for k in set(a) | set(b)
+            if a.get(k) != b.get(k)
+        }
+    if op != "Independent":
+        peers = [r for r in rows if r["id"] != parent["id"] and r.get("scout") is not None]
+
+        def relevance(row):
+            distance = sum(
+                row["recipe"].get(k) != parent["recipe"].get(k)
+                for k in set(row["recipe"]) | set(parent["recipe"])
+            )
+            return (distance, -row["scout"])
+
+        examples = []
+        for r in sorted(peers, key=relevance)[:2]:
+            delta = {
+                k: r["recipe"].get(k, "default")
+                for k in set(parent["recipe"]) | set(r["recipe"])
+                if parent["recipe"].get(k) != r["recipe"].get(k)
+            }
+            examples.append(
+                dict(
+                    id=r["id"],
+                    changes_from_parent=delta,
+                    scout=r["scout"],
+                    against=r.get("reference", "baseline"),
+                )
+            )
+        packet["two_scout_comparisons_not_verified"] = examples
+        failed = parent if op == "Debug" else next((r for r in reversed(rows) if r.get("error")), None)
+        if failed:
+            packet["one_failure"] = {"id": failed["id"], "error": failed["error"][:400]}
+    return parent, packet
+
+
+def run_hooks(req, parent, packet):
+    """T03: the model writes hook code. Same model client, same envelope shape, so
+    the controller, ledger and dashboard need no special cases."""
+    from hooks_contract import HOOK_SPECS, validate as validate_hooks
+
+    specs = "\n".join(f"- {k}:\n  {v[0]}" for k, v in HOOK_SPECS.items())
+    prompt = (
+        f"在 GB10 优化固定的 Qwen3-{os.environ['T01_MODEL']} 预训练（batch=2, seq=512）。"
+        "你现在可以直接写实现代码，而不是只选开关。你可以实现下面任意一个或多个 hook（函数），"
+        "系统会在训练的固定位置调用它们：\n" + specs + "\n"
+        "硬约束（违反会被拒绝）：可以 import torch、triton 及其子模块和 gc（不能 import 其他库）；"
+        "可用 torch、F(torch.nn.functional)、gc、triton、tl(triton.language) 及基础函数；"
+        "不能访问 trainer 的 optimizers/model_parts/config/dataloader 等内部对象；不能读写文件；"
+        "不能改变模型结构、数据顺序、批量、精度、学习率、更新次数、损失与优化器的数学定义。\n"
+        "你可以写底层 GPU 内核：用 @triton.jit 定义内核函数（内核里只能用 tl.*），再在 hook 里调用。"
+        "Triton 注意事项：内核语言不支持张量的 ** 幂运算，标量幂请用 triton.language.extra.libdevice.pow；"
+        "所有指针按一维张量处理，边界必须用 mask（off < n）保护；FSDP2 下参数/梯度/状态是 DTensor，"
+        "系统已自动转成本地分片张量，直接当一维张量用即可。\n"
+        "adamw_step 是当前最大的耗时热点（约 26% GPU 时间）。它**每个参数组每步只调用一次**："
+        "params/grads/exp_avg/exp_avg_sq 是四个列表，第 i 项是第 i 个参数张量的本地分片（各张量长度可以不同，"
+        "都当一维张量用），step 是整数。请为整个组只启动**一次** multi-tensor 内核：把每个张量的起始 block "
+        "预先算好映射到张量下标，或者传 int64 指针数组 ptrs=torch.tensor([t.data_ptr() for t in params])，"
+        "内核里 p_ptr = tl.load(ptrs + i).to(tl.pointer_type(tl.float32))。"
+        "**不要**对每个张量单独启动一次内核：那样每步有几百次启动和 GPU 同步，实测比原生 fused 还慢。"
+        "必须原地更新这四个列表里的张量，严格实现 "
+        "m=b1*m+(1-b1)*g; v=b2*v+(1-b2)*g*g; p-=lr*((m/(1-b1**step))/(sqrt(v/(1-b2**step))+eps)+wd*p)。"
+        "注意：验证按三个已知正确实现的实测差异校准：loss 相对偏差需 ≤5e-3 且不单调发散，优化器状态由独立重算核对。"
+        "自写内核只要公式正确就能通过（已验证）。"
+        "训练数学固定，所以 loss 与梯度范数必须与基线一致（允许极小浮点差异）。"
+        "只输出 JSON：{hypothesis, claim, hooks}。hypothesis 说明改了什么、为什么可能更快；"
+        "claim 说明为什么认为这不改变训练数学；hooks 是 {hook名: 函数源码}。\n"
+        "已试过的方案见 history（不要重复；feedback 里会说明被拒绝的原因，请据此修正）。"
+        "profile_of_start 给出了当前耗时热点，请优先针对占比最高的操作提出改动，"
+        "而不是重复已经试过的通用做法。\n"
+    )
+    packet = {"operation": "Improve", "reference_id": req["anchor"]["id"]}
+    if req.get("profile"):
+        # Hotspots come straight from the controller's request (brief() is skipped
+        # for T03), so the model sees what to target.
+        packet["profile_of_start"] = req["profile"]
+    packet["history"] = [
+        {
+            "id": r["id"],
+            "hooks": list((r.get("recipe") or {}).get("hooks", {})),
+            "scout": r.get("scout"),
+            "feedback": (r.get("feedback") or "")[:400],
+        }
+        for r in req.get("history", [])
+        if r.get("recipe")
+    ][-12:]
+    messages = [{"role": "user", "content": prompt + json.dumps(packet, ensure_ascii=False)}]
+    client = LiteLLMClient(
+        SimpleNamespace(
+            model_id=os.environ["OPENMLE_MODEL_ID"],
+            base_url=os.environ["SGLANG_BASE_URL"],
+            provider="openai",
+            use_azure_client=False,
+        )
+    )
+    usage_total, candidate, error = 0, None, None
+    seen = set(req.get("seen", []))
+    for attempt in range(2):
+        reply, usage = client.query(
+            messages,
+            max_tokens=2600,
+            response_format={"type": "json_object"},
+            extra_body={"thinking": {"type": "disabled"}},
+        )
+        usage_total += usage["total_tokens"]
+        try:
+            recipe = validate_hooks(reply if isinstance(reply, dict) else json.loads(reply))
+            if stage_identity(recipe) in seen:
+                raise ValueError("提交与既有方案完全相同")
+            candidate, error = {"recipe": recipe, "hypothesis": recipe["hypothesis"]}, None
+            break
+        except (ValueError, TypeError, SyntaxError, KeyError) as exc:
+            error = f"{type(exc).__name__}: {str(exc)[:220]}"
+            if attempt == 0:
+                messages.append(
+                    {"role": "user", "content": f"上一版被拒绝：{error}。请修正后重新输出完整 JSON。"}
+                )
+    envelope = json.dumps(messages, ensure_ascii=False)
+    print(
+        json.dumps(
+            dict(
+                parent=parent["id"],
+                operation="Improve",
+                proposal=candidate,
+                error=error,
+                context=packet,
+                messages=messages,
+                prompt_bytes=len(envelope.encode()),
+                prompt_sha256=hashlib.sha256(envelope.encode()).hexdigest(),
+                model=os.environ["OPENMLE_MODEL_ID"],
+                api_tokens=usage_total,
+                api_calls=attempt + 1,
+            ),
+            ensure_ascii=False,
+        )
+    )
+
+
+def run():
+    req = json.load(sys.stdin)
+    if os.environ.get("T01_IMPL") == "3":
+        # T03 builds its own history packet; the T02 parent-selection tree in
+        # brief() reads recipe["ce"], which hook plans do not have.
+        return run_hooks(req, {"id": req["anchor"]["id"], "recipe": req["anchor"]["recipe"]}, {})
+    parent, packet = brief(req)
+    debug = req["operation"] == "Debug"
+    crossover = req["operation"] == "Crossover"
+    response_contract = (
+        "本次专门修复父代的 CE 错误。只输出两个 JSON 字段：hypothesis（解释错误及修法）和 ce（修复后的表达式）。"
+        "不要返回 recipe，也不要选其他开关。即使修复等于一个已知正确实现也可以，系统会复用证据。"
+        if debug
+        else (
+            "本次是 Crossover：parent 与 second_parent 是两个数值正确但设置不同的方案，fields_that_differ 列出了它们在每个字段上的取值。"
+            "请生成一个新方案：对每个有差异的字段，从 parent 或 second_parent 中选一个取值，必须两边都至少选中一项；"
+            "没有差异的字段保持不变。只输出 JSON: hypothesis(说明选了哪些字段及理由), recipe(完整配置)。"
+            "新方案不能与任何一个父代完全相同。"
+            if crossover
+            else "提出一个未经测试的实现。只输出 JSON: hypothesis(简短中文可检验假设), recipe(完整配置)。"
+            "activation_checkpoint 可为 none/selective/full；optimizer 为 fused/foreach/for-loop。"
+        )
+    )
+    prompt = (
+        f"在 GB10 优化固定的 Qwen3-{os.environ['T01_MODEL']} 预训练，"
+        f"batch=2, seq=512, 数学、精度、数据、更新次数固定。{response_contract}"
+        "ce 为 FP32 summed CE 表达式，输入 pred[B,S,V], labels[B,S], ignore_index=-100，"
+        "仅可用 F.cross_entropy/log_softmax/nll_loss 和 flatten/view/reshape/float/size/contiguous。"
+        "基于 profile 本阶段仅新增一个开关 blas_backend=default 或 cublaslt，不能改变 dtype。"
+        "Debug 必须保留父代其它开关，只修复 CE 表达式。初测不等于正式收益。\n"
+    )
+    messages = [{"role": "user", "content": prompt + json.dumps(packet, ensure_ascii=False)}]
+    client = LiteLLMClient(
+        SimpleNamespace(
+            model_id=os.environ["OPENMLE_MODEL_ID"],
+            base_url=os.environ["SGLANG_BASE_URL"],
+            provider="openai",
+            use_azure_client=False,
+        )
+    )
+    usage_total = 0
+    seen = set(req["seen"])
+    error = None
+    candidate = None
+    max_attempts = 1 if req["operation"] == "Debug" else 2
+    for attempt in range(max_attempts):
+        reply, usage = client.query(
+            messages,
+            max_tokens=1100,
+            response_format={"type": "json_object"},
+            extra_body={"thinking": {"type": "disabled"}},
+        )
+        usage_total += usage["total_tokens"]
+        try:
+            proposed = json.loads(reply)
+            recipe = proposal_recipe(proposed, req["operation"], parent["recipe"])
+            hypothesis = proposed["hypothesis"]
+            if not isinstance(hypothesis, str) or not hypothesis.strip():
+                raise ValueError("需要一句可检验的假设")
+            if stage_identity(recipe) in seen and not debug:
+                raise ValueError("提交与既有方案完全相同")
+            if "blas_backend" in recipe and not req["profile"]["allow_blas"]:
+                raise ValueError("本次采样未支持开放 BLAS 选项")
+            if crossover:
+                a, b = parent["recipe"], packet["second_parent"]["recipe"]
+                differing = [k for k in set(a) | set(b) if a.get(k) != b.get(k)]
+                from_a = [k for k in differing if recipe.get(k) == a.get(k)]
+                from_b = [k for k in differing if recipe.get(k) == b.get(k)]
+                if stage_identity(recipe) in (stage_identity(a), stage_identity(b)):
+                    raise ValueError("Crossover 结果与某个父代完全相同")
+                if not from_a or not from_b:
+                    raise ValueError(
+                        f"Crossover 必须从两个父代各继承至少一项不同的设置（差异数据: {differing}；"
+                        f"本次取自 parent: {from_a}，取自 second_parent: {from_b}）"
+                    )
+            candidate = {"recipe": recipe, "hypothesis": hypothesis[:500]}
+            error = None
+            break
+        except (ValueError, TypeError, SyntaxError, KeyError) as exc:
+            error = str(exc)[:200]
+            if attempt + 1 < max_attempts:
+                # No score/history leakage: only offer unevaluated implementations.
+                # Build options from the active contract's defaults so the schema can
+                # never go stale (T01 recipes vs T02 plans).
+                if os.environ.get("T01_IMPL") == "2":
+                    from impl_contract import DEFAULTS as PLAN_DEFAULTS
+                else:
+                    PLAN_DEFAULTS = {"activation_checkpoint": "selective", "optimizer": "fused"}
+                options = []
+                for ac in ("none", "selective", "full"):
+                    for opt in ("fused", "foreach"):
+                        for blas in (
+                            ("default", "cublaslt") if req["profile"]["allow_blas"] else ("default",)
+                        ):
+                            for ce in [
+                                BASELINE["ce"],
+                                parent["recipe"]["ce"],
+                                "F.cross_entropy(pred.float().reshape(-1,pred.size(-1)),labels.reshape(-1),reduction='sum')",
+                                "F.nll_loss(F.log_softmax(pred.flatten(0,1).float(),dim=-1),labels.flatten(0,1),reduction='sum')",
+                            ]:
+                                candidate_plan = {
+                                    **PLAN_DEFAULTS,
+                                    "activation_checkpoint": ac,
+                                    "ce": ce,
+                                    "blas_backend": blas,
+                                }
+                                candidate_plan[
+                                    "optimizer_impl" if "optimizer_impl" in PLAN_DEFAULTS else "optimizer"
+                                ] = opt
+                                entry = stage_validate(candidate_plan)
+                                if (
+                                    req["operation"] == "Debug"
+                                    and {**parent["recipe"], "ce": entry["ce"]} != entry
+                                ):
+                                    continue
+                                if stage_identity(entry) not in seen and entry not in options:
+                                    options.append(entry)
+                random.Random(req["index"]).shuffle(options)
+                if crossover:
+                    # Offer only genuine field-wise mixes of the two parents that
+                    # have never been measured, so the retry cannot be a duplicate.
+                    a, b = parent["recipe"], packet["second_parent"]["recipe"]
+                    differing = [k for k in set(a) | set(b) if a.get(k) != b.get(k)]
+                    mixes = []
+                    for k_from_a in differing:
+                        merged = dict(b)
+                        merged[k_from_a] = a[k_from_a]
+                        # keep at least one field from b too (b is the base here)
+                        if stage_identity(merged) not in seen and merged not in mixes:
+                            mixes.append(merged)
+                    options = mixes + [o for o in options if o not in mixes]
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            f"{error}。以下是从两个父代各取一部分、且尚未测过的组合，请选择一个或据此写新的合并方案："
+                            if crossover
+                            else f"{error}。可选择以下未测实现或写新的合法表达式："
+                        )
+                        + json.dumps(options[:3], ensure_ascii=False),
+                    }
+                )
+    envelope = json.dumps(messages, ensure_ascii=False)
+    print(
+        json.dumps(
+            dict(
+                parent=parent["id"],
+                operation=req["operation"],
+                proposal=candidate,
+                error=error,
+                context=packet,
+                messages=messages,
+                prompt_bytes=len(envelope.encode()),
+                prompt_sha256=hashlib.sha256(envelope.encode()).hexdigest(),
+                model=os.environ["OPENMLE_MODEL_ID"],
+                api_tokens=usage_total,
+                api_calls=attempt + 1,
+            ),
+            ensure_ascii=False,
+        )
+    )
+
+
+if __name__ == "__main__":
+    try:
+        run()
+    except Exception as exc:
+        # Never abort the campaign on one bad model turn. Emit a valid envelope with
+        # no proposal so the controller records a wasted round and continues.
+        req = {}
+        try:
+            req = json.load(sys.stdin)
+        except Exception:
+            pass
+        print(
+            json.dumps(
+                dict(
+                    parent=(req.get("anchor") or {}).get("id", "unknown"),
+                    operation=req.get("operation", "Improve"),
+                    proposal=None,
+                    error=f"model turn failed: {type(exc).__name__}: {str(exc)[:200]}",
+                    context={},
+                    messages=[],
+                    prompt_bytes=0,
+                    prompt_sha256=hashlib.sha256(b"").hexdigest(),
+                    model=os.environ.get("OPENMLE_MODEL_ID", "unknown"),
+                    api_tokens=0,
+                    api_calls=0,
+                ),
+                ensure_ascii=False,
+            )
+        )
