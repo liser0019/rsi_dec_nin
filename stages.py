@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from evolve import BASE, Campaign, ROOT, TOKENIZER, read, require_match, scores, sha, write
@@ -46,14 +46,42 @@ class CandidateFailure(Exception):
     pass
 
 
+def call_site(event, annotations):
+    """Innermost profiler annotation enclosing a CPU op, e.g. "FSDP::pre_backward".
+
+    The operator name alone ("aten::copy_") does not say WHERE the work happens:
+    the same copy is a host-to-device transfer, a dtype cast or a parameter gather.
+    The enclosing annotation is what lets a reader (or the model) tell them apart.
+    """
+    end = event["ts"] + event.get("dur", 0)
+    best = None
+    for a in annotations:
+        if a["ts"] <= event["ts"] and end <= a["ts"] + a["dur"] and (best is None or a["dur"] < best["dur"]):
+            best = a
+    name = best["name"].split(" (")[0] if best else ""
+    if best is None or name.startswith("ProfilerStep#"):
+        # Outside every module annotation: model forward/backward, loss, clipping.
+        return "step (model forward/backward, loss, clipping)"
+    return name
+    return best["name"].split(" (")[0]
+
+
 def profile_summary(trace, result):
     events = read(trace)["traceEvents"]
-    external = {e.get("args", {}).get("External id"): e["name"] for e in events if e.get("cat") == "cpu_op"}
+    cpu = {}
+    for e in events:
+        if e.get("cat") == "cpu_op":
+            cpu.setdefault(e.get("args", {}).get("External id"), e)
+    annotations = [e for e in events if e.get("cat") == "user_annotation"]
     times = Counter()
+    sites = defaultdict(Counter)
     for event in events:
         if event.get("cat") == "kernel":
-            operator = external.get(event.get("args", {}).get("External id"), "unattributed")
+            external_id = event.get("args", {}).get("External id")
+            operator = cpu.get(external_id, {}).get("name", "unattributed")
             times[operator] += event["dur"]
+            if external_id in cpu:
+                sites[operator][call_site(cpu[external_id], annotations)] += event["dur"]
     if not times or times.total() <= 0:
         raise ValueError("Profiler recorded no CUDA kernels; no performance advice can be inferred")
     return {
@@ -63,6 +91,14 @@ def profile_summary(trace, result):
             {"op": op, "ms": round(us / 1000, 2), "pct": round(100 * us / times.total(), 2)}
             for op, us in times.most_common(8)
         ],
+        # Where each leading operator's kernel time is spent, by call site.
+        "call_sites": {
+            op: [
+                {"site": site, "pct_of_op": round(100 * us / times[op], 1)}
+                for site, us in sites[op].most_common(3)
+            ]
+            for op, _ in times.most_common(6)
+        },
         "allow_blas": times["aten::mm"] / times.total() >= 0.05,
         "peak_gib": result["peak_bytes"] / 2**30,
         "trace_sha256": sha(trace),
@@ -138,6 +174,28 @@ def first_difference(ref, actual):
     return None
 
 
+def _measured_contract(parent):
+    """The T02 contract the parent stage was MEASURED under.
+
+    Usually the live module. When the live contract has since gained a field, the
+    identity of an unchanged plan changes (a new default is part of the hash), so an
+    incumbent would stop matching its own recorded identity. In that case validate
+    with the stage's own frozen, hash-checked copy -- never relabel old results.
+    """
+    import importlib.util
+
+    live = ROOT / "experiment" / "impl_contract.py"
+    frozen = parent / "code" / "impl_contract.py"
+    if frozen.is_file() and sha(frozen) != sha(live):
+        spec = importlib.util.spec_from_file_location("impl_contract_frozen", frozen)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    import experiment.impl_contract as module
+
+    return module
+
+
 def verified_input(parent):
     state = read(parent / "campaign.json")
     if state["id"] != parent.name or state["phase"] != "已完成" or not (parent / "report.html").is_file():
@@ -149,7 +207,7 @@ def verified_input(parent):
     if state.get("stage", {}).get("contract") in ("T02", "T03"):
         # A T03 stage's anchor is still a T02-measured plan (hooks ride on top), so
         # both are validated with the T02 contract.
-        from experiment.impl_contract import validate as _validate
+        _validate = _measured_contract(parent).validate
     else:
         from experiment.stage_recipe import _t01_validate as _validate
 
@@ -582,7 +640,11 @@ class Stage(Campaign):
             anchor=base,
             first=not arm_rows,
             operation="Independent" if arm == "independent" else "Improve",
-            profile={k: self.info["profile"][k] for k in ("top_ops", "unit", "allow_blas", "peak_gib")},
+            profile={
+                k: self.info["profile"][k]
+                for k in ("top_ops", "call_sites", "unit", "allow_blas", "peak_gib")
+                if k in self.info["profile"]
+            },
         )
         if arm == "independent":
             req["history"] = []

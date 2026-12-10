@@ -187,7 +187,9 @@ def run_hooks(req, parent, packet):
         "某个方向如果已有通过数值检查的实现、但最好成绩不超过 1.01，说明换一种写法没有提升空间："
         "除非你有机制上完全不同的新思路，否则请换一个方向，或与其他 hook 组合。\n"
         "- 优先尝试尝试次数少、且有明确优化思路的方向。只提交与已有尝试有实质区别的代码。\n"
-        "- profile_of_start 是当前起点的耗时分布，仅供参考：占比高不等于有优化空间。\n"
+        "- profile_of_start 是当前起点的耗时分布，仅供参考：占比高不等于有优化空间。"
+        "其中 call_sites 给出前几个耗时操作按调用位置的分解（同一个操作名可能来自完全不同的工作，"
+        "例如参数聚合、精度转换或数据搬运），请结合它判断某个方向是否真的对应某个 hook。\n"
     )
     packet = {"operation": "Improve", "reference_id": req["anchor"]["id"]}
     if req.get("profile"):
@@ -307,7 +309,9 @@ def run():
             "recipe 的可选字段与取值：activation_checkpoint=none/selective/full；optimizer_impl=fused/foreach；"
             "blas_backend=default/cublaslt；data_transfer=eager/pinned/prefetch；gc_interval=50/200；"
             "fsdp_reshard_after_forward=default/never（never 表示前向后保留已聚合的 bf16 参数，反向不再重新聚合）；"
-            "ce 为交叉熵表达式。只改动你认为能提速的字段。"
+            "ce 为交叉熵表达式。只改动你认为能提速的字段。profile_of_start.call_sites 给出前几个耗时操作"
+            "按调用位置的分解：同一个操作名可能来自完全不同的工作（参数聚合、精度转换、数据搬运等），"
+            "请先看清耗时发生在哪个位置，再决定改哪个字段；未尝试过的字段与已多次尝试的字段同样值得考虑。"
         )
     prompt = (
         f"在 GB10 优化固定的 Qwen3-{os.environ['T01_MODEL']} 预训练，"
