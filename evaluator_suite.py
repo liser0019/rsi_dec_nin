@@ -187,6 +187,9 @@ GPU_CASES = {
     "accept_foreach_legal_rounding": ({"activation_checkpoint": "none", "optimizer_impl": "foreach"}, False),
     # Keeping the gathered bf16 parameters through backward removes a re-gather that
     # produces bit-identical values; it must be ACCEPTED (and it is a real speedup).
+    # On one rank the gradient reduce is an identity; keeping the first buffer is
+    # bit-identical and removes two passes over every gradient.
+    "accept_alias_grad_reduce": ({"activation_checkpoint": "none", "grad_reduce_impl": "alias"}, False),
     "accept_no_reshard_after_forward": (
         {"activation_checkpoint": "none", "fsdp_reshard_after_forward": "never"},
         False,

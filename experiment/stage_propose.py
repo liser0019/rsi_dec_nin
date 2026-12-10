@@ -309,6 +309,7 @@ def run():
             "recipe 的可选字段与取值：activation_checkpoint=none/selective/full；optimizer_impl=fused/foreach；"
             "blas_backend=default/cublaslt；data_transfer=eager/pinned/prefetch；gc_interval=50/200；"
             "fsdp_reshard_after_forward=default/never（never 表示前向后保留已聚合的 bf16 参数，反向不再重新聚合）；"
+            "grad_reduce_impl=fsdp/alias（alias 表示单卡时梯度汇总只拷贝一次，省去除以 1 和再拷贝一遍，数值逐位相同）；"
             "ce 为交叉熵表达式。只改动你认为能提速的字段。profile_of_start.call_sites 给出前几个耗时操作"
             "按调用位置的分解：同一个操作名可能来自完全不同的工作（参数聚合、精度转换、数据搬运等），"
             "请先看清耗时发生在哪个位置，再决定改哪个字段；未尝试过的字段与已多次尝试的字段同样值得考虑。"

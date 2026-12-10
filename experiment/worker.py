@@ -132,6 +132,15 @@ def run():
         else recipe.get("fsdp_reshard_after_forward", "default")
     )
     config.metrics.log_freq = 1
+    grad_reduce = (
+        base_plan.get("grad_reduce_impl", "fsdp")
+        if (hooks is not None and base_plan)
+        else recipe.get("grad_reduce_impl", "fsdp")
+    )
+    if grad_reduce != "fsdp":
+        from impl_contract import install_grad_reduce
+
+        install_grad_reduce(grad_reduce)
     if args.mode == "profile":
         # Collect updates 5 and 6 after allocator/optimizer initialization.
         config.profiler.enable_profiling = True

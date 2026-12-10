@@ -8,7 +8,7 @@ precision, learning-rate schedule, gradient clipping, number of updates, measure
 import hashlib
 import json
 
-VERSION = "T02-qwen3-1.7b-v3"
+VERSION = "T02-qwen3-1.7b-v4"
 
 # name -> (default, allowed values). Every value is applied by the trusted worker.
 ENUMS = {
@@ -31,6 +31,11 @@ ENUMS = {
     # backward does not all-gather (cast + copy) them again. Measured on the 1.7B
     # model: bit-identical loss / gradient norm, about 2.5 GiB more peak memory.
     "fsdp_reshard_after_forward": ("default", ("default", "never")),
+    # Single-rank gradient reduce. FSDP's default copies the gradients into one
+    # buffer, divides that buffer by the divide factor (1.0 here) into a second
+    # buffer and copies it into a third. "alias" keeps the first buffer as the
+    # result. Measured on the 1.7B model: bit-identical loss / gradient norm.
+    "grad_reduce_impl": ("fsdp", ("fsdp", "alias")),
 }
 CE_METHODS = {"reshape", "view", "flatten", "float", "size", "contiguous"}
 CE_FUNCTIONS = {"cross_entropy", "log_softmax", "nll_loss"}
@@ -115,6 +120,109 @@ def changed(plan):
     return out
 
 
+_GRAD_REDUCE = "fsdp"
+
+
+def grad_reduce_mode():
+    """The gradient-reduce implementation actually installed (read back for the audit)."""
+    return _GRAD_REDUCE
+
+
+def install_grad_reduce(mode):
+    """Install the gradient-reduce implementation. Called once, before the Trainer exists.
+
+    "fsdp" leaves torch untouched. "alias" replaces FSDP's reduce for the case where no
+    reduction can change a value: one rank, no all-reduce group, no divide factor and
+    no dtype change. Every other case still runs torch's own implementation.
+    """
+    global _GRAD_REDUCE
+    import torch
+
+    _GRAD_REDUCE = mode
+    if mode == "fsdp":
+        return
+    from torch.distributed.fsdp._fully_shard import _fsdp_collectives as fc
+    from torch.distributed.fsdp._fully_shard import _fsdp_param_group as pg
+
+    original = pg.foreach_reduce
+
+    def reduce_without_identity_passes(
+        fsdp_params,
+        unsharded_grads,
+        reduce_scatter_group,
+        reduce_scatter_stream,
+        reduce_scatter_comm,
+        orig_dtype,
+        reduce_dtype,
+        device,
+        gradient_divide_factor,
+        all_reduce_group,
+        all_reduce_stream,
+        all_reduce_grads,
+        partial_reduce_output,
+        all_reduce_hook,
+        force_sum_reduction_for_comms=False,
+    ):
+        dtype = unsharded_grads[0].dtype
+        identity = (
+            (reduce_scatter_group is None or reduce_scatter_group.size() == 1)
+            and all_reduce_group is None
+            and all_reduce_hook is None
+            and (reduce_dtype or dtype) == orig_dtype
+            and gradient_divide_factor in (None, 1.0)
+            and not any(p.offload_to_cpu for p in fsdp_params)
+        )
+        arguments = (
+            fsdp_params,
+            unsharded_grads,
+            reduce_scatter_group,
+            reduce_scatter_stream,
+            reduce_scatter_comm,
+            orig_dtype,
+            reduce_dtype,
+            device,
+            gradient_divide_factor,
+            all_reduce_group,
+            all_reduce_stream,
+            all_reduce_grads,
+            partial_reduce_output,
+            all_reduce_hook,
+            force_sum_reduction_for_comms,
+        )
+        if not identity:
+            return original(*arguments)
+        sizes = tuple(fc._get_dim0_padded_size(g.size(), 1) for g in unsharded_grads)
+        buffer = reduce_scatter_comm.allocate(
+            (sum(s.numel() for s in sizes),), dtype=reduce_dtype or dtype, device=device
+        )
+        fc.foreach_reduce_scatter_copy_in(unsharded_grads, buffer, 1)
+        unsharded_grads.clear()
+        handle = fc._get_device_handle(device.type)
+        reduce_scatter_stream.wait_stream(handle.current_stream())
+        with handle.stream(reduce_scatter_stream):
+            reduce_event = reduce_scatter_stream.record_event()
+            offset = 0
+            for padded_size, fsdp_param in zip(sizes, fsdp_params):
+                grad = torch.as_strided(
+                    buffer,
+                    size=fsdp_param.sharded_size,
+                    stride=fsdp_param.contiguous_sharded_stride,
+                    storage_offset=offset,
+                )
+                if fsdp_param.sharded_param.grad is not None:
+                    fsdp_param.sharded_param.grad._local_tensor += grad
+                else:
+                    fsdp_param.sharded_param.grad = fsdp_param.to_sharded_dtensor(grad)
+                hooks = getattr(fsdp_param.sharded_param, "_post_accumulate_grad_hooks", {}) or {}
+                for hook in hooks.values():
+                    hook(fsdp_param.sharded_param)
+                offset += padded_size.numel()
+            post_reduce_event = reduce_scatter_stream.record_event()
+        return buffer, reduce_event, post_reduce_event, None, None, None
+
+    pg.foreach_reduce = reduce_without_identity_passes
+
+
 def apply(plan, *, trainer, config, device):
     """Install a validated plan on a freshly built Trainer. Returns the effective settings
     read back from the live objects, which the audit compares with the plan."""
@@ -131,6 +239,9 @@ def apply(plan, *, trainer, config, device):
     if plan["fsdp_reshard_after_forward"] != config.parallelism.fsdp_reshard_after_forward:
         raise RuntimeError("fsdp_reshard_after_forward 必须在构建 Trainer 之前应用")
     effective["fsdp_reshard_after_forward"] = config.parallelism.fsdp_reshard_after_forward
+    if plan["grad_reduce_impl"] != grad_reduce_mode():
+        raise RuntimeError("grad_reduce_impl 必须在构建 Trainer 之前应用")
+    effective["grad_reduce_impl"] = grad_reduce_mode()
     effective["blas_backend"] = torch.backends.cuda.preferred_blas_library(plan["blas_backend"]).name.lower()
     effective["gc_interval"] = trainer.gc_handler.gc_freq = plan["gc_interval"]
 
