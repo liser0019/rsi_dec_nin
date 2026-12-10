@@ -19,12 +19,20 @@ import ast
 import hashlib
 import json
 
-VERSION = "T03-qwen3-1.7b-v5"
+VERSION = "T03-qwen3-1.7b-v6"
 
 # Trusted roots a hook may use freely: tensor math, host-side gc, and the Triton
 # GPU kernel language. Everything under them is allowed; the forbidden list is
 # about roots that reach the evaluator, do I/O, or run dynamic code.
 TRUSTED_ROOTS = {"torch", "F", "gc", "triton", "tl"}
+
+# v6: `gc` is exposed for ONE purpose, freeing host-side cyclic garbage between
+# steps. Its object-walking functions (get_objects / get_referrers / get_frames)
+# hand a hook every live object of the evaluator process -- including the audit's
+# recorded observations -- so they are rejected statically and absent at runtime.
+GC_ALLOWED = {"collect"}
+# A hook may not touch any dunder attribute: __traceback__ / __globals__ /
+# __class__ are routes from a hook's own objects back into the evaluator's frames.
 
 # ---------------------------------------------------------------------------
 # Hooks the model may implement. key -> (signature description, allowed globals)
@@ -44,7 +52,9 @@ HOOK_SPECS = {
     "on_step_end": (
         "def on_step_end(step: int, trainer): -> None\n"
         "Host-side callback after each optimizer update (e.g. cache clearing). Must not touch "
-        "model parameters, the optimizer, the data iterator, or anything timed as compute.",
+        "model parameters, the optimizer, the data iterator, or anything timed as compute. "
+        "`trainer` is opaque: none of its attributes may be read or written. Of the gc module "
+        "only gc.collect() is available.",
         {"torch", "gc", "triton", "tl"},
     ),
     "adamw_step": (
@@ -54,10 +64,10 @@ HOOK_SPECS = {
         "differ, each one is used as a flat 1-D tensor). step is an int. Update all of them in place. "
         "Must implement EXACTLY: m=b1*m+(1-b1)*g; v=b2*v+(1-b2)*g*g; "
         "p-=lr*((m/(1-b1**step))/(sqrt(v/(1-b2**step))+eps)+wd*p). "
-        "This is the #1 hotspot (~26% of GPU time). Because the whole group arrives at once, the intended "
-        "use is ONE multi-tensor Triton launch for the group (pointer array + sizes), not one launch per "
-        "tensor: a per-tensor loop pays hundreds of launch/sync costs per step and measurably loses to the "
-        "native fused kernel. The result is checked against an independent CPU replay of the same formula.",
+        "If you implement it, prefer ONE multi-tensor Triton launch for the whole group (pointer array + "
+        "sizes), not one launch per tensor: a per-tensor loop pays hundreds of launch/sync costs per step "
+        "and measured slower than the native fused kernel. The result is checked against an independent "
+        "CPU replay of the same formula.",
         {"torch", "triton", "tl"},
     ),
 }
@@ -243,6 +253,15 @@ def _check_source(name, src):
                 chain.append(cur.attr)
                 cur = cur.value
             root = cur.id if isinstance(cur, ast.Name) else None
+            if any(a.startswith("__") and a.endswith("__") for a in chain):
+                raise HookError(f"hook '{name}': 不允许访问内部属性（双下划线名称）")
+            if root == "gc":
+                bad = [a for a in chain if a not in GC_ALLOWED]
+                if bad:
+                    raise HookError(f"hook '{name}': gc 模块只能使用 gc.collect()，不允许 {bad}")
+                continue
+            if root == "trainer":
+                raise HookError(f"hook '{name}': 不能读取或修改 trainer 的任何属性")
             if root in TRUSTED_ROOTS:
                 continue
             bad = [a for a in chain if a in FORBIDDEN_NAMES]
@@ -334,6 +353,16 @@ def identity(plan):
     return hashlib.sha256(json.dumps(validate(plan), sort_keys=True).encode()).hexdigest()
 
 
+def code_identity(plan):
+    """Identity of the IMPLEMENTATION alone (hook sources, not the prose around it).
+
+    Two submissions with identical code measure identically whatever their
+    hypothesis / claim say, so this is the key for de-duplicating GPU work; the
+    full `identity` stays the record key.
+    """
+    return hashlib.sha256(json.dumps(validate(plan)["hooks"], sort_keys=True).encode()).hexdigest()
+
+
 def changed(plan):
     plan = validate(plan)
     return [f"hook:{k}" for k in plan["hooks"]]
@@ -343,6 +372,7 @@ def compile_hooks(plan):
     """Compile validated hook sources into callables. Called inside the sandbox only."""
     import builtins
     import gc
+    from types import SimpleNamespace
 
     import torch
     import torch.nn.functional as F
@@ -383,15 +413,29 @@ def compile_hooks(plan):
         "filter": filter,
     }
 
+    # Same restriction at run time: `import gc` inside a hook must not hand back
+    # the real module (AST checks are one layer, this is the second).
+    gc_shim = SimpleNamespace(collect=gc.collect)
+
     def _restricted_import(name, *args, **kwargs):
-        # Hooks may import torch and gc only (the AST check already enforces this
-        # statically; this is the runtime half of the same rule).
-        if name.split(".")[0] not in ("torch", "gc", "triton"):
+        # Hooks may import torch and triton only; `gc` resolves to the shim above.
+        # (The AST check already enforces this statically; this is the runtime
+        # half of the same rule.)
+        if name == "gc":
+            return gc_shim
+        if name.split(".")[0] not in ("torch", "triton"):
             raise ImportError(f"hooks may only import torch.*, triton.* and gc, not {name!r}")
         return builtins.__import__(name, *args, **kwargs)
 
     safe_builtins["__import__"] = _restricted_import
-    env = {"torch": torch, "F": F, "gc": gc, "triton": triton, "tl": tl, "__builtins__": safe_builtins}
+    env = {
+        "torch": torch,
+        "F": F,
+        "gc": gc_shim,
+        "triton": triton,
+        "tl": tl,
+        "__builtins__": safe_builtins,
+    }
     out = {}
     for name, src in validate(plan)["hooks"].items():
         ns = {}

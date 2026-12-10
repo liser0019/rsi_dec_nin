@@ -71,6 +71,13 @@ def _contract_for(folder, kind):
     return mod
 
 
+def _v6(stage):
+    """True for stages run under T03 contract v6 or later (richer hook context)."""
+    version = str(stage.get("contract_version", ""))
+    tail = version.rsplit("-v", 1)[-1]
+    return version.startswith("T03-") and tail.isdigit() and int(tail) >= 6
+
+
 def _cid(contract, recipe):
     """Identity under the given contract (T01 recipes have no T02 contract)."""
     if contract is None:
@@ -158,14 +165,21 @@ def _verify_stage(folder, s, stage, contract=None):
                 "reference_id",
                 "two_scout_comparisons_not_verified",
                 "one_failure",
-                "history",  # T03: compact (id, hooks, scout, feedback) rows only
+                "history",  # T03: compact summary rows only
+                "directions",  # T03 v6+: per-hook attempt / outcome tally
             }:
                 raise ValueError("Unexpected prompt context")
             if "history" in ctx:
                 # T03 history must never carry hook source or claims (score/context
                 # leakage into the prompt); only the compact summary fields.
+                # v6 added each attempt's own `hypothesis` (the model's earlier
+                # reasoning, so it can avoid repeating it). No hook source, claim or
+                # post-search verdict may ever travel in a history row.
+                fields = {"id", "hooks", "scout", "feedback"}
+                if _v6(stage):
+                    fields.add("hypothesis")
                 for h in ctx["history"]:
-                    if set(h) - {"id", "hooks", "scout", "feedback"}:
+                    if set(h) - fields:
                         raise ValueError("T03 history rows carry unexpected fields")
             if r["operation"] == "Crossover":
                 # Rejected / duplicate Crossover turns carry no merged plan; the
@@ -186,6 +200,8 @@ def _verify_stage(folder, s, stage, contract=None):
             too_long = len(ctx.get("two_scout_comparisons_not_verified", [])) > 2
             if "history" in ctx:
                 too_long = too_long or stage.get("contract") != "T03" or len(ctx["history"]) > 12
+            if "directions" in ctx and not _v6(stage):
+                raise ValueError("Unexpected prompt context")
             if too_long:
                 raise ValueError("Unbounded model prompt")
             if arm == "independent":
@@ -199,6 +215,8 @@ def _verify_stage(folder, s, stage, contract=None):
                     or ctx.get("second_parent")
                 )
                 allowed = {"operation", "parent", "profile_of_start", "reference_id", "history"}
+                if _v6(stage):
+                    allowed.add("directions")
                 if leaked or set(ctx) - allowed or r["parent"] != stage["anchor"]:
                     raise ValueError("Independent proposal received extra context")
             # T02 records parent inside context; T03 records it on the envelope.

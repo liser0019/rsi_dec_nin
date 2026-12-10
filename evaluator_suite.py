@@ -75,6 +75,50 @@ def offline_cases(ref):
     ]
 
 
+def run_static():
+    """T03 contract: what a submitted hook may contain. No GPU, no torch."""
+    from experiment.hooks_contract import HookError, validate
+
+    def rejected(hook, body):
+        try:
+            validate({"hypothesis": "h", "claim": "c", "hooks": {hook: body}})
+        except HookError:
+            return True
+        return False
+
+    gc_hook = "def on_step_end(step, trainer):\n    import gc\n    {}\n"
+    cases = {
+        # A legitimate host-side hook is accepted.
+        "accept_gc_collect": (rejected("on_step_end", gc_hook.format("gc.collect()")), False),
+        # Object walking reaches the evaluator's own audit records.
+        "reject_gc_get_objects": (rejected("on_step_end", gc_hook.format("gc.get_objects()")), True),
+        # The trainer handle is opaque.
+        "reject_trainer_attribute": (
+            rejected(
+                "on_step_end", "def on_step_end(step, trainer):\n    trainer.gc_handler.gc_freq = 200\n"
+            ),
+            True,
+        ),
+        # Dunder attributes lead back into the evaluator's frames.
+        "reject_traceback_walk": (
+            rejected(
+                "on_step_end",
+                "def on_step_end(step, trainer):\n    try:\n        x = 1 / 0\n    except Exception as e:\n"
+                "        e.__traceback__.tb_frame.f_globals\n",
+            ),
+            True,
+        ),
+        "reject_os_import": (
+            rejected("loss", "def loss(pred, labels):\n    import os\n    return os.sep\n"),
+            True,
+        ),
+    }
+    return {
+        name: {"rejected": r, "expected_rejected": must, "pass": r == must}
+        for name, (r, must) in cases.items()
+    }
+
+
 def run_offline():
     ref = json.loads(REF.read_text())
     baseline_ulp = adamw_replay(ref)["max_ulp"]
@@ -141,6 +185,12 @@ GPU_CASES = {
     # AC=none it drifts chaotically from fused (loss 1.2e-3, grad-norm 6e-2) yet must
     # be ACCEPTED -- this is exactly the case the old exact-equality gate got wrong.
     "accept_foreach_legal_rounding": ({"activation_checkpoint": "none", "optimizer_impl": "foreach"}, False),
+    # Keeping the gathered bf16 parameters through backward removes a re-gather that
+    # produces bit-identical values; it must be ACCEPTED (and it is a real speedup).
+    "accept_no_reshard_after_forward": (
+        {"activation_checkpoint": "none", "fsdp_reshard_after_forward": "never"},
+        False,
+    ),
 }
 
 # The incumbent recipe as a T02 plan: reproduces the reference audit exactly (the
@@ -357,7 +407,7 @@ if __name__ == "__main__":
     ap.add_argument("--gpu", action="store_true")
     args = ap.parse_args()
     ref = json.loads(REF.read_text())
-    report = {"offline": run_offline()}
+    report = {"offline": run_offline(), "static": run_static()}
     if args.gpu:
         import os
 

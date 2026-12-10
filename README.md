@@ -48,7 +48,7 @@ model
 
 ```bash
 python3 -B -m unittest test_stages        # 状态机、预算、去重
-python3 -B evaluator_suite.py             # 离线：接受正确实现，拒绝 6 类已知错误
+python3 -B evaluator_suite.py             # 无需 GPU：离线 9 项 + hook 静态检查 5 项
 python3 -B evaluator_suite.py --gpu       # 需要本机 evaluator 镜像和 GB10
 ```
 
@@ -135,6 +135,7 @@ Debug 的回复格式为 `{"hypothesis":"为何这样修","ce":"修复后的表�
 | `blas_backend` | default / cublaslt | 矩阵乘后端偏好 |
 | `data_transfer` | eager / pinned / prefetch | 主机到显卡的数据搬运方式（pinned memory / 后台线程预取） |
 | `gc_interval` | 50 / 200 | Python 垃圾回收间隔 |
+| `fsdp_reshard_after_forward` | default / never | 前向之后是否释放已聚合的 bf16 参数；`never` 让反向不再重新聚合（数值逐位相同，多用约 2.5 GiB 显存） |
 | `ce` | 白名单表达式 | 交叉熵写法 |
 
 模型、数据顺序、批量、精度、学习率、更新次数、损失与优化器数学、评测与计时均不可修改。每个开关在开放前都单独跑过与基线的逐步数值对比；**数值不一致或环境不支持的不开放**：`grad_clipping_impl=per_tensor`（浮点求和顺序不同，数值偏离）和 `compile=blocks`（镜像缺少 Triton 编译组件）已被移出允许列表，待环境修复并重新验证后再加入。
@@ -170,7 +171,7 @@ T02 仍是"从开关里选"。T03 按 AscendInfraBench 的做法固定**数学�
 
 **候选提交格式：** `{"hypothesis": "...", "claim": "...", "hooks": {"loss": "def loss(pred, labels): ..."}}`。`hypothesis` 说明改了什么、为什么可能更快；`claim` 说明为什么认为不改变训练数学。`claim` 只作为日志记录和审核参考，**不是批准条件**。
 
-**静态检查（AST 白名单）：** 只能 import `torch` / `triton` 及其子模块（以及 `gc`）；可用 `torch`、`F`、`gc`、`triton`、`tl` 及纯数据内建函数；不能读写文件、不能执行动态代码、不能 import `os`/`sys`/`subprocess`；不能访问 trainer 的内部对象。违反的提交在消耗 GPU 之前被拒绝。
+**静态检查（AST 白名单）：** 只能 import `torch` / `triton` 及其子模块（以及 `gc`）；可用 `torch`、`F`、`gc`（仅 `gc.collect()`）、`triton`、`tl` 及纯数据内建函数；不能读写文件、不能执行动态代码、不能 import `os`/`sys`/`subprocess`；不能读取或修改 `trainer` 的任何属性，不能访问任何双下划线内部属性（如 `__traceback__`、`__globals__`）。后两条是 v6 新增的：候选代码与评测程序运行在同一进程，这些入口原本可以让候选代码摸到评测记录。违反的提交在消耗 GPU 之前被拒绝。
 
 **运行时检查（与 T02 相同）：** 逐步 loss / 梯度范数 / 输入哈希 / 工作量对比、AdamW 独立重算、四组配对测速、留出数据、跨进程续训。另外验收脚本核对每个提交的 hook 都被实际调用过（防止提交空函数）。
 
@@ -184,4 +185,32 @@ T02 仍是"从开关里选"。T03 按 AscendInfraBench 的做法固定**数学�
 
 ```bash
 T01_IMPL=3 ./run.sh --extend <T02 阶段编号> --add 10 --control-rounds 1
+
+**v6：让模型看到失败原因并自行换方向。** v4 及更早的版本里，控制器保存失败原因的字段名与提示词读取的字段名不一致，模型收到的每次失败都是“失败，无原因”；同时提示词写着“请优先针对占比最高的操作”，把模型持续引向 AdamW（r155 的 20 轮全部如此）。v6 起：
+
+- `history` 的每一行带当时的思路（`hypothesis`）和被拒绝的原因（`feedback`），未通过静态检查的提交也会带上原因；
+- `directions` 给出每个方向已尝试的次数、通过数值检查的次数和最好成绩，提示词要求：某方向已有通过检查的实现但最好成绩不超过 1.01× 时，除非有机制上不同的思路，否则换方向；
+- 实现去重：`code_identity` 只对 hook 源码计算哈希，仅改说明文字的重复提交不占用 GPU；
+- 源码审核对 hook 提交使用独立的审核提示（此前 T02 的字段检查会先执行并直接报错，T03 候选无法被审核）。
+
+## `copy_` 的来源与新开关（T02 v3）
+
+对 r155 归档的 profiler trace 按调用位置重新归类后，`aten::copy_`（占累计 GPU 内核时间 21.5%）几乎全部来自 **FSDP 的参数聚合**，而不是数据搬运或交叉熵的精度转换：
+
+| 调用位置 | 占全部内核时间 | 内容 |
+|---|---:|---|
+| `FSDP::pre_backward` | 14.7% | 反向前把各层参数从 FP32 分片重新转换并聚合为 bf16 |
+| `FSDP::post_backward_reduce`（`_chunk_cat`） | 5.3% | 梯度聚合时的拼接 |
+| `FSDP::pre_forward` | 4.9% | 前向前的参数聚合 |
+| 交叉熵 logits 的 FP32↔BF16 转换 | 约 0.5% | 可忽略 |
+
+单卡运行时，前向结束后释放已聚合的参数、反向再聚合一次，并不改变任何数值。把它作为 T02 开放（`fsdp_reshard_after_forward=never`）后实测：
+
+| 检查 | 结果 |
+|---|---|
+| 6 步数值审计 | loss、梯度范数与当前最优逐位相同 |
+| 显存峰值 | 33.3 GiB → 35.8 GiB |
+| 四组交替测速（手动探针，尚未走完整晋升流程） | 1.0700 / 1.0697 / 1.0914 / 1.0778，中位数 **1.074×** |
+
+这一项超过了此前全部 155 轮得到的 4.8%。它此前找不到，是因为 T02 的开关和 T03 的 hook 都够不到并行策略；这说明**剩余的提升空间主要在训练框架自身的开销里，而不在算子内核里**。
 ```

@@ -158,53 +158,72 @@ def brief(request):
 def run_hooks(req, parent, packet):
     """T03: the model writes hook code. Same model client, same envelope shape, so
     the controller, ledger and dashboard need no special cases."""
-    from hooks_contract import HOOK_SPECS, validate as validate_hooks
+    from hooks_contract import HOOK_SPECS, code_identity, validate as validate_hooks
 
     specs = "\n".join(f"- {k}:\n  {v[0]}" for k, v in HOOK_SPECS.items())
     prompt = (
         f"在 GB10 优化固定的 Qwen3-{os.environ['T01_MODEL']} 预训练（batch=2, seq=512）。"
-        "你现在可以直接写实现代码，而不是只选开关。你可以实现下面任意一个或多个 hook（函数），"
-        "系统会在训练的固定位置调用它们：\n" + specs + "\n"
+        "你可以实现下面任意一个或多个 hook（函数），系统会在训练的固定位置调用它们：\n" + specs + "\n"
         "硬约束（违反会被拒绝）：可以 import torch、triton 及其子模块和 gc（不能 import 其他库）；"
-        "可用 torch、F(torch.nn.functional)、gc、triton、tl(triton.language) 及基础函数；"
-        "不能访问 trainer 的 optimizers/model_parts/config/dataloader 等内部对象；不能读写文件；"
+        "可用 torch、F(torch.nn.functional)、gc（仅 gc.collect）、triton、tl(triton.language) 及基础函数；"
+        "不能访问 trainer 的任何属性；不能读写文件；"
         "不能改变模型结构、数据顺序、批量、精度、学习率、更新次数、损失与优化器的数学定义。\n"
         "你可以写底层 GPU 内核：用 @triton.jit 定义内核函数（内核里只能用 tl.*），再在 hook 里调用。"
         "Triton 注意事项：内核语言不支持张量的 ** 幂运算，标量幂请用 triton.language.extra.libdevice.pow；"
         "所有指针按一维张量处理，边界必须用 mask（off < n）保护；FSDP2 下参数/梯度/状态是 DTensor，"
         "系统已自动转成本地分片张量，直接当一维张量用即可。\n"
-        "adamw_step 是当前最大的耗时热点（约 26% GPU 时间）。它**每个参数组每步只调用一次**："
-        "params/grads/exp_avg/exp_avg_sq 是四个列表，第 i 项是第 i 个参数张量的本地分片（各张量长度可以不同，"
-        "都当一维张量用），step 是整数。请为整个组只启动**一次** multi-tensor 内核：把每个张量的起始 block "
-        "预先算好映射到张量下标，或者传 int64 指针数组 ptrs=torch.tensor([t.data_ptr() for t in params])，"
-        "内核里 p_ptr = tl.load(ptrs + i).to(tl.pointer_type(tl.float32))。"
-        "**不要**对每个张量单独启动一次内核：那样每步有几百次启动和 GPU 同步，实测比原生 fused 还慢。"
-        "必须原地更新这四个列表里的张量，严格实现 "
+        "若实现 adamw_step：params/grads/exp_avg/exp_avg_sq 是四个列表（第 i 项是第 i 个张量的本地分片，"
+        "长度可以不同），step 是整数；请为整个组只启动一次 multi-tensor 内核（逐张量启动实测比原生 fused 还慢），"
+        "并原地更新这四个列表里的张量，严格实现 "
         "m=b1*m+(1-b1)*g; v=b2*v+(1-b2)*g*g; p-=lr*((m/(1-b1**step))/(sqrt(v/(1-b2**step))+eps)+wd*p)。"
-        "注意：验证按三个已知正确实现的实测差异校准：loss 相对偏差需 ≤5e-3 且不单调发散，优化器状态由独立重算核对。"
-        "自写内核只要公式正确就能通过（已验证）。"
+        "验证按三个已知正确实现的实测差异校准：loss 相对偏差需 ≤5e-3 且不单调发散，优化器状态由独立重算核对。\n"
         "训练数学固定，所以 loss 与梯度范数必须与基线一致（允许极小浮点差异）。"
         "只输出 JSON：{hypothesis, claim, hooks}。hypothesis 说明改了什么、为什么可能更快；"
         "claim 说明为什么认为这不改变训练数学；hooks 是 {hook名: 函数源码}。\n"
-        "已试过的方案见 history（不要重复；feedback 里会说明被拒绝的原因，请据此修正）。"
-        "profile_of_start 给出了当前耗时热点，请优先针对占比最高的操作提出改动，"
-        "而不是重复已经试过的通用做法。\n"
+        "如何选择研究方向（重要）：\n"
+        "- history 是最近的尝试：hypothesis 是当时的思路，scout 是相对当前起点的速度比（null 表示没有通过数值检查），"
+        "feedback 说明被拒绝的原因。不要重复已经失败、且失败原因仍然存在的做法。\n"
+        "- directions 汇总了每个方向的尝试次数、通过数值检查的次数和最好成绩。"
+        "某个方向如果已有通过数值检查的实现、但最好成绩不超过 1.01，说明换一种写法没有提升空间："
+        "除非你有机制上完全不同的新思路，否则请换一个方向，或与其他 hook 组合。\n"
+        "- 优先尝试尝试次数少、且有明确优化思路的方向。只提交与已有尝试有实质区别的代码。\n"
+        "- profile_of_start 是当前起点的耗时分布，仅供参考：占比高不等于有优化空间。\n"
     )
     packet = {"operation": "Improve", "reference_id": req["anchor"]["id"]}
     if req.get("profile"):
         # Hotspots come straight from the controller's request (brief() is skipped
         # for T03), so the model sees what to target.
         packet["profile_of_start"] = req["profile"]
-    packet["history"] = [
-        {
-            "id": r["id"],
-            "hooks": list((r.get("recipe") or {}).get("hooks", {})),
-            "scout": r.get("scout"),
-            "feedback": (r.get("feedback") or "")[:400],
+    # What the model needs to change DIRECTION, not just its code: each attempt's
+    # idea and the reason it was rejected, plus a per-direction tally. Earlier
+    # versions sent only (id, hook names, scout) and read the reason from a field
+    # the controller never filled, so every failure looked the same.
+    history = []
+    for r in req.get("history", []):
+        feedback = (r.get("feedback") or r.get("error") or "")[:300]
+        if not (r.get("recipe") or feedback):
+            continue
+        history.append(
+            {
+                "id": r["id"],
+                "hooks": list((r.get("recipe") or {}).get("hooks", {})),
+                "scout": r.get("scout"),
+                "hypothesis": str(r.get("hypothesis") or "")[:200],
+                "feedback": feedback,
+            }
+        )
+    packet["history"] = history[-12:]
+    tally = {}
+    for hook in HOOK_SPECS:
+        rows = [r for r in history if hook in r["hooks"]]
+        passed = [r["scout"] for r in rows if r.get("scout") is not None]
+        tally[hook] = {
+            "attempts": len(rows),
+            "passed_numerics": len(passed),
+            "failed": len(rows) - len(passed),
+            "best_speedup": max(passed) if passed else None,
         }
-        for r in req.get("history", [])
-        if r.get("recipe")
-    ][-12:]
+    packet["directions"] = tally
     messages = [{"role": "user", "content": prompt + json.dumps(packet, ensure_ascii=False)}]
     client = LiteLLMClient(
         SimpleNamespace(
@@ -216,6 +235,7 @@ def run_hooks(req, parent, packet):
     )
     usage_total, candidate, error = 0, None, None
     seen = set(req.get("seen", []))
+    seen_code = set(req.get("seen_code", []))
     for attempt in range(2):
         reply, usage = client.query(
             messages,
@@ -228,6 +248,8 @@ def run_hooks(req, parent, packet):
             recipe = validate_hooks(reply if isinstance(reply, dict) else json.loads(reply))
             if stage_identity(recipe) in seen:
                 raise ValueError("提交与既有方案完全相同")
+            if code_identity(recipe) in seen_code:
+                raise ValueError("实现代码与既有方案完全相同（只改说明文字不算新方案）")
             candidate, error = {"recipe": recipe, "hypothesis": recipe["hypothesis"]}, None
             break
         except (ValueError, TypeError, SyntaxError, KeyError) as exc:
@@ -280,6 +302,13 @@ def run():
             "activation_checkpoint 可为 none/selective/full；optimizer 为 fused/foreach/for-loop。"
         )
     )
+    if os.environ.get("T01_IMPL") == "2" and not (debug or crossover):
+        response_contract += (
+            "recipe 的可选字段与取值：activation_checkpoint=none/selective/full；optimizer_impl=fused/foreach；"
+            "blas_backend=default/cublaslt；data_transfer=eager/pinned/prefetch；gc_interval=50/200；"
+            "fsdp_reshard_after_forward=default/never（never 表示前向后保留已聚合的 bf16 参数，反向不再重新聚合）；"
+            "ce 为交叉熵表达式。只改动你认为能提速的字段。"
+        )
     prompt = (
         f"在 GB10 优化固定的 Qwen3-{os.environ['T01_MODEL']} 预训练，"
         f"batch=2, seq=512, 数学、精度、数据、更新次数固定。{response_contract}"

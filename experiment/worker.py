@@ -124,6 +124,13 @@ def run():
         if hooks is not None
         else (recipe["optimizer"] if impl is None else recipe["optimizer_impl"])
     )
+    # Parameter-gather policy (T02 switch; inherited from the incumbent plan under
+    # T03). Must be set before the Trainer builds the FSDP modules.
+    config.parallelism.fsdp_reshard_after_forward = (
+        base_plan.get("fsdp_reshard_after_forward", "default")
+        if (hooks is not None and base_plan)
+        else recipe.get("fsdp_reshard_after_forward", "default")
+    )
     config.metrics.log_freq = 1
     if args.mode == "profile":
         # Collect updates 5 and 6 after allocator/optimizer initialization.

@@ -20,6 +20,7 @@ from pathlib import Path
 
 from evolve import BASE, Campaign, ROOT, TOKENIZER, read, require_match, scores, sha, write
 from experiment import numerics
+from experiment.hooks_contract import code_identity
 from experiment.stage_recipe import stage_identity, stage_validate
 from verify import adamw_replay
 
@@ -558,6 +559,13 @@ class Stage(Campaign):
             scout=r.get("scout"),
             reference=r.get("reference", "baseline"),
             error=error,
+            # Development-stage reasons only. For a measured candidate that is the
+            # audit / runtime error; for a submission that never became a recipe it
+            # is the validation error. A measured row's later `feedback` holds
+            # post-search verdicts (holdout, formal result) and must not leak.
+            # (The hook prompt reads this key. It used to read it while only
+            # `error` was filled, so every rejection reached the model reasonless.)
+            feedback=((error or "") if r.get("recipe") else str(r.get("feedback") or ""))[:600],
             hypothesis=str(r.get("hypothesis", ""))[:400],
         )
 
@@ -576,7 +584,14 @@ class Stage(Campaign):
             operation="Independent" if arm == "independent" else "Improve",
             profile={k: self.info["profile"][k] for k in ("top_ops", "unit", "allow_blas", "peak_gib")},
         )
-        req["history"] = [] if arm == "independent" else [self.dev_row(r) for r in history if r.get("recipe")]
+        if arm == "independent":
+            req["history"] = []
+        elif self.impl_v3:
+            # A hook submission that failed static validation carries no recipe but
+            # does carry the reason; the model needs that reason not to repeat it.
+            req["history"] = [d for d in map(self.dev_row, history) if d.get("recipe") or d.get("feedback")]
+        else:
+            req["history"] = [self.dev_row(r) for r in history if r.get("recipe")]
         req["noise"] = self.state.get("noise", 0.02)
         if arm != "independent" and arm_rows:
             already = {r["parent"] for r in history if r.get("operation") == "Debug"}
@@ -608,6 +623,14 @@ class Stage(Campaign):
             for r in [self.anchor, *history]
             if r.get("recipe")
         ]
+        if self.impl_v3:
+            # The implementation alone: identical hook sources measure identically
+            # however the hypothesis is worded.
+            req["seen_code"] = [
+                code_identity(r["recipe"])
+                for r in [self.anchor, *history]
+                if (r.get("recipe") or {}).get("hooks")
+            ]
         cmd = [
             "docker",
             "run",
@@ -727,6 +750,18 @@ class Stage(Campaign):
                 if not row["preflight"]["ok"]:
                     raise CandidateFailure(row["preflight"]["error"])
                 matches = [r for r in parents if r.get("hash") == row["hash"]]
+                if self.impl_v3 and recipe.get("hooks"):
+                    # Backstop for the proposer's own check: same code, new wording.
+                    code = code_identity(recipe)
+                    matches += [
+                        r
+                        for r in parents
+                        if r not in matches
+                        and (r.get("recipe") or {}).get("hooks")
+                        and code_identity(r["recipe"]) == code
+                    ]
+                    if len(matches) > 1 or (matches and matches[0].get("hash") != row["hash"]):
+                        raise CandidateFailure(f"实现代码与 {matches[0]['id']} 完全相同，不重复占用 GPU")
                 if matches:
                     proven = next((r for r in matches if r.get("scout") is not None), None)
                     if row["operation"] != "Debug" or not proven:

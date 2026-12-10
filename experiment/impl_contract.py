@@ -8,7 +8,7 @@ precision, learning-rate schedule, gradient clipping, number of updates, measure
 import hashlib
 import json
 
-VERSION = "T02-qwen3-1.7b-v2"
+VERSION = "T02-qwen3-1.7b-v3"
 
 # name -> (default, allowed values). Every value is applied by the trusted worker.
 ENUMS = {
@@ -26,6 +26,11 @@ ENUMS = {
     "compile": ("off", ("off",)),
     "grad_clipping_impl": ("foreach", ("foreach",)),
     "gc_interval": (50, (50, 200)),
+    # Memory-for-time trade of the parameter gather, like activation checkpointing.
+    # "never" keeps each layer's bf16 parameters unsharded after the forward pass, so
+    # backward does not all-gather (cast + copy) them again. Measured on the 1.7B
+    # model: bit-identical loss / gradient norm, about 2.5 GiB more peak memory.
+    "fsdp_reshard_after_forward": ("default", ("default", "never")),
 }
 CE_METHODS = {"reshape", "view", "flatten", "float", "size", "contiguous"}
 CE_FUNCTIONS = {"cross_entropy", "log_softmax", "nll_loss"}
@@ -123,6 +128,9 @@ def apply(plan, *, trainer, config, device):
     if plan["optimizer_impl"] != config.optimizer.implementation:
         raise RuntimeError("optimizer_impl 必须在构建 Trainer 之前应用")
     effective["optimizer_impl"] = config.optimizer.implementation
+    if plan["fsdp_reshard_after_forward"] != config.parallelism.fsdp_reshard_after_forward:
+        raise RuntimeError("fsdp_reshard_after_forward 必须在构建 Trainer 之前应用")
+    effective["fsdp_reshard_after_forward"] = config.parallelism.fsdp_reshard_after_forward
     effective["blas_backend"] = torch.backends.cuda.preferred_blas_library(plan["blas_backend"]).name.lower()
     effective["gc_interval"] = trainer.gc_handler.gc_freq = plan["gc_interval"]
 

@@ -1,6 +1,7 @@
 """Regression tests for append-only stage state and GPU budget accounting; no GPU/API."""
 
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -96,6 +97,61 @@ class StageTests(unittest.TestCase):
         ref = {"metrics": [{"step": 1, "loss": 2.0, "grad_norm": 0.5, "tokens": 512}]}
         actual = {"metrics": [dict(ref["metrics"][0], grad_norm=0.7)]}
         self.assertEqual(first_difference(ref, actual), "step 1, grad_norm: reference=0.5, candidate=0.7")
+
+
+class HookSandboxTests(unittest.TestCase):
+    """T03 v6: what a submitted hook may reach, and how implementations are de-duplicated."""
+
+    def submit(self, hook, source):
+        from experiment.hooks_contract import HookError, validate
+
+        try:
+            validate({"hypothesis": "h", "claim": "c", "hooks": {hook: source}})
+        except HookError:
+            return False
+        return True
+
+    def test_gc_is_limited_to_collect(self):
+        body = "def on_step_end(step, trainer):\n    import gc\n    {}\n"
+        self.assertTrue(self.submit("on_step_end", body.format("gc.collect()")))
+        # Walking live objects would expose the evaluator's own audit records.
+        self.assertFalse(self.submit("on_step_end", body.format("objects = gc.get_objects()")))
+
+    def test_no_dunder_or_trainer_access(self):
+        self.assertFalse(
+            self.submit(
+                "on_step_end", "def on_step_end(step, trainer):\n    trainer.gc_handler.gc_freq = 200\n"
+            )
+        )
+        self.assertFalse(
+            self.submit(
+                "on_step_end",
+                "def on_step_end(step, trainer):\n    try:\n        x = 1 / 0\n    except Exception as e:\n"
+                "        e.__traceback__.tb_frame.f_globals\n",
+            )
+        )
+
+    def test_identical_code_is_one_implementation(self):
+        from experiment.hooks_contract import code_identity, identity
+
+        source = "def loss(pred, labels):\n    return pred.sum()\n"
+        a = {"hypothesis": "first wording", "claim": "c", "hooks": {"loss": source}}
+        b = {"hypothesis": "another wording", "claim": "d", "hooks": {"loss": source}}
+        self.assertEqual(code_identity(a), code_identity(b))
+        self.assertNotEqual(identity(a), identity(b))
+
+    def test_review_evidence_covers_hook_submissions(self):
+        # The T02 helper `changed()` rejects hook plans; the review used to call it
+        # before branching on the contract, so no T03 candidate could be reviewed.
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "experiment"))
+        self.addCleanup(sys.path.pop, 0)
+        import source_review
+
+        plan = {"hypothesis": "h", "claim": "c", "hooks": {"loss": "def loss(pred, labels):\n    return 1\n"}}
+        evidence, prompt = source_review.evidence_for({"plan": plan, "numerical": {}, "timing": {}})
+        self.assertEqual(evidence["contract_version"], "T03")
+        self.assertIn("candidate_hooks", evidence)
+        self.assertIn("candidate_hooks", prompt)
 
 
 if __name__ == "__main__":
