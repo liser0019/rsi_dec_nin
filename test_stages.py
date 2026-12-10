@@ -154,5 +154,34 @@ class HookSandboxTests(unittest.TestCase):
         self.assertIn("candidate_hooks", prompt)
 
 
+class EvaluatorOutcomeTests(unittest.TestCase):
+    """A self-test must not pass because a trial produced nothing."""
+
+    def outcome(self, log=None, audit=False):
+        import evaluator_suite
+
+        with tempfile.TemporaryDirectory() as out:
+            out = Path(out)
+            if audit:
+                (out / "audit.json").write_text("{}")
+            if log is not None:
+                (out / "audit.log").write_text(log)
+            return evaluator_suite.run_outcome(out, 0)
+
+    def test_audit_is_the_only_path_to_the_numerical_gate(self):
+        self.assertEqual(self.outcome(audit=True), "audited")
+
+    def test_candidate_traceback_is_a_rejection(self):
+        log = "[rank0]: Traceback (most recent call last):\n[rank0]: RuntimeError: shape mismatch\n"
+        self.assertEqual(self.outcome(log=log), "candidate_error")
+
+    def test_missing_audit_without_a_candidate_error_proves_nothing(self):
+        # docker failing to start, an empty log, or a container killed outright
+        self.assertEqual(self.outcome(), "infrastructure_error")
+        self.assertEqual(
+            self.outcome(log="docker: Error response from daemon: no such image\n"), "infrastructure_error"
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

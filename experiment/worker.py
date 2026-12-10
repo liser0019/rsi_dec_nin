@@ -211,14 +211,23 @@ def run():
                 return result
 
             trainer.train_step = stepping
-        if "adamw_step" in callables:
+        fused_clip = "clipped_adamw_step" in callables
+        if "adamw_step" in callables or fused_clip:
             # Replace the optimizer's update math with the hook's implementation.
             # The AdamW *definition* is fixed; only the kernel changes. The hook is
-            # called per parameter with that parameter's real optimizer state, so
-            # the independent AdamW replay still verifies every sampled coordinate.
-            user_adamw = callables["adamw_step"]
+            # called once per parameter group with that group's real optimizer state,
+            # so the independent AdamW replay still verifies every sampled coordinate.
+            #
+            # With clipped_adamw_step the trusted trainer still computes (and reports)
+            # the gradient norm but stops scaling the gradients itself: the hook gets
+            # the clipping coefficient and applies g * clip_coef first, which removes
+            # a full read+write pass over every gradient. The first update always
+            # runs the native clip and the native optimizer step, which creates the
+            # AdamW state the hook then takes over from.
+            user_adamw = callables["clipped_adamw_step" if fused_clip else "adamw_step"]
             native_optim_step = trainer.optimizers.step
             hook_log["adamw_calls"] = 0
+            coefficient = {"value": 1.0}
 
             def stepped(closure=None):
                 assert closure is None
@@ -272,7 +281,7 @@ def run():
                                 st["step"].add_(1)
                             else:
                                 st["step"] = step
-                        user_adamw(
+                        arguments = (
                             [local(p) for p in params],
                             [local(g) for g in grads],
                             [local(m) for m in firsts],
@@ -284,9 +293,55 @@ def run():
                             eps,
                             wd,
                         )
+                        if fused_clip:
+                            user_adamw(*arguments, coefficient["value"])
+                        else:
+                            user_adamw(*arguments)
                         hook_log["adamw_calls"] += 1
 
             trainer.optimizers.step = stepped
+            if fused_clip:
+                real_clip = dist_utils.clip_grad_norm_
+
+                def clip_without_scaling(
+                    parameters,
+                    max_norm,
+                    norm_type=2.0,
+                    error_if_nonfinite=False,
+                    foreach=None,
+                    pp_mesh=None,
+                    **keywords,
+                ):
+                    """The gradient norm exactly as the trainer computes it; scaling is the hook's job."""
+                    parameters = list(parameters)
+                    # The trainer always passes ep_enabled (False here); only a setting this
+                    # fast path does not cover sends it back to the native implementation.
+                    extra = dict(keywords, ep_enabled=keywords.get("ep_enabled", False))
+                    unsupported = bool(extra["ep_enabled"]) or bool(set(extra) - {"ep_enabled"})
+                    if (
+                        not getattr(trainer.optimizers, "_hook_adamw_ready", False)
+                        or pp_mesh is not None
+                        or unsupported
+                    ):
+                        # Native path: the first update, or a setup this fast path does not
+                        # cover. The gradients arrive already clipped, so the coefficient is 1.
+                        coefficient["value"] = 1.0
+                        return real_clip(
+                            parameters, max_norm, norm_type, error_if_nonfinite, foreach, pp_mesh, **extra
+                        )
+                    with torch.no_grad():
+                        grads = [q.grad for q in parameters if q.grad is not None]
+                        total_norm = torch.nn.utils.get_total_norm(
+                            grads, norm_type, error_if_nonfinite, foreach
+                        )
+                        if hasattr(total_norm, "full_tensor"):
+                            total_norm = total_norm.full_tensor()
+                        coefficient["value"] = float(
+                            torch.clamp(max_norm / (total_norm + 1e-6), max=1.0).item()
+                        )
+                    return total_norm
+
+                dist_utils.clip_grad_norm_ = clip_without_scaling
         effective = {"hooks": sorted(callables)}
     elif impl is not None:
         from impl_contract import apply as apply_impl

@@ -16,6 +16,7 @@ Run:  python3 evaluator_suite.py            (offline only)
 import argparse
 import copy
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -279,11 +280,46 @@ def _adamw_src(mhat="(m / bc1)", vhat="(v / bc2)"):
     return ADAMW_TEMPLATE.replace("MHAT", mhat).replace("VHAT", vhat)
 
 
+def _clipped_src(scale=True):
+    """The reference kernel with the clipping folded in (T03-v7 calling convention).
+
+    `scale=False` still reads clip_coef, so it passes the static check, but never
+    applies it: the negative case for the fused hook.
+    """
+    src = _adamw_src()
+    pairs = [
+        ("b2, eps, wd, BLOCK: tl.constexpr):", "b2, eps, wd, clip_coef, BLOCK: tl.constexpr):"),
+        (
+            "def adamw_step(params, grads, exp_avg, exp_avg_sq, step, lr, beta1, beta2, eps, weight_decay):",
+            "def clipped_adamw_step(params, grads, exp_avg, exp_avg_sq, step, lr, beta1, beta2, eps, weight_decay, clip_coef):",
+        ),
+        ("float(weight_decay), BLOCK=BLOCK,", "float(weight_decay), float(clip_coef), BLOCK=BLOCK,"),
+    ]
+    if scale:
+        pairs.append(
+            ("    m = b1 * m + (1.0 - b1) * g\n", "    g = g * clip_coef\n    m = b1 * m + (1.0 - b1) * g\n")
+        )
+    else:
+        pairs.append(
+            ("    dev = params[0].device\n", "    assert clip_coef > 0.0\n    dev = params[0].device\n")
+        )
+    for old, new in pairs:
+        assert src.count(old) == 1, old
+        src = src.replace(old, new)
+    return src
+
+
 HOOK_CASES = {
-    # The correct multi-tensor kernel must be ACCEPTED: this is what the v5 batched
+    # name -> (hook, source, must_be_rejected)
+    # The correct multi-tensor kernel must be ACCEPTED: this is what the batched
     # calling convention exists for. A missing bias correction must be REJECTED.
-    "accept_multitensor_adamw": (_adamw_src(), False),
-    "reject_adamw_no_bias_correction": (_adamw_src(mhat="m", vhat="v"), True),
+    "accept_multitensor_adamw": ("adamw_step", _adamw_src(), False),
+    "reject_adamw_no_bias_correction": ("adamw_step", _adamw_src(mhat="m", vhat="v"), True),
+    # The fused hook: the trainer hands over the clipping coefficient instead of
+    # scaling the gradients, so a kernel that applies it is ACCEPTED and one that
+    # ignores it (unclipped gradients) is REJECTED by the numerical gate.
+    "accept_clipped_adamw": ("clipped_adamw_step", _clipped_src(), False),
+    "reject_clipped_adamw_ignores_coefficient": ("clipped_adamw_step", _clipped_src(scale=False), True),
 }
 
 
@@ -332,6 +368,25 @@ def _docker_trial(out, image, tokenizer, recipe, mode, impl, base_plan=None):
         return subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, timeout=600).returncode
 
 
+def run_outcome(out, code):
+    """What a trial proved, judged before any numerical gate.
+
+    'audited'              - the run completed and left an audit for the gate.
+    'candidate_error'      - no audit, and the worker log shows the candidate raised.
+    'infrastructure_error' - no audit and no candidate traceback (docker, image,
+                            a container killed outright): this proves nothing, so a
+                            self-test must FAIL on it rather than count it as a
+                            rejection -- or, worse, as an acceptance.
+    """
+    if (out / "audit.json").exists():
+        return "audited"
+    log = out / "audit.log"
+    text = log.read_text(errors="replace") if log.exists() else ""
+    if re.search(r"\[rank\d+\]: Traceback", text):
+        return "candidate_error"
+    return "infrastructure_error"
+
+
 def run_gpu(ref, image, tokenizer):
     import os
 
@@ -353,11 +408,14 @@ def run_gpu(ref, image, tokenizer):
         with tempfile.TemporaryDirectory(prefix="evsuite-", dir="/tmp/opencode") as out:
             out = Path(out)
             code = _docker_trial(out, image, tokenizer, plan, "audit", 2)
-            if code != 0 and must_reject:
-                results[name] = {"pass": True, "how": "runtime error before audit"}
-                continue
-            if not (out / "audit.json").exists():
-                results[name] = {"pass": not must_reject, "how": "no audit produced"}
+            outcome = run_outcome(out, code)
+            if outcome != "audited":
+                # A crash rejects the candidate; anything else is not evidence.
+                results[name] = {
+                    "pass": outcome == "candidate_error" and must_reject,
+                    "how": outcome,
+                    "rejected": outcome == "candidate_error",
+                }
                 continue
             actual = json.loads((out / "audit.json").read_text())
             rejected = False
@@ -376,20 +434,22 @@ def run_hooks(ref, image, tokenizer):
     """T03: the batched calling convention must accept a correct multi-tensor kernel."""
     results = {}
     baseline_ulp = adamw_replay(ref)["max_ulp"]
-    for name, (src, must_reject) in HOOK_CASES.items():
+    for name, (hook, src, must_reject) in HOOK_CASES.items():
         plan = {
             "hypothesis": "multi-tensor AdamW reference kernel",
             "claim": "same AdamW recurrence, in place, one launch per parameter group",
-            "hooks": {"adamw_step": src},
+            "hooks": {hook: src},
         }
         with tempfile.TemporaryDirectory(prefix="evsuite-hook-", dir="/tmp/opencode") as out:
             out = Path(out)
             code = _docker_trial(out, image, tokenizer, plan, "audit", 3, base_plan=N16_PLAN)
-            if code != 0:
-                results[name] = {"pass": must_reject, "how": "runtime error before audit"}
-                continue
-            if not (out / "audit.json").exists():
-                results[name] = {"pass": not must_reject, "how": "no audit produced"}
+            outcome = run_outcome(out, code)
+            if outcome != "audited":
+                results[name] = {
+                    "pass": outcome == "candidate_error" and must_reject,
+                    "how": outcome,
+                    "rejected": outcome == "candidate_error",
+                }
                 continue
             actual = json.loads((out / "audit.json").read_text())
             rejected = False

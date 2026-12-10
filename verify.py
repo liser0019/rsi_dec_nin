@@ -59,7 +59,15 @@ def adamw_replay(audit, baseline_ulp=None):
     # No absolute threshold without a calibrated budget: the CPU-scalar replay
     # itself differs from the fused GPU kernel by ~1e11 ULP (operation order /
     # FMA), so only the baseline-calibrated budget above is meaningful.
-    return {"checked": checked, "max_ulp": {k: round(v, 1) for k, v in worst.items()}}
+    # The audit samples are float32 values read into Python floats, so the counts
+    # above are double-precision ULPs. One float32 ULP is 2**29 of them; report both
+    # so the numbers are not read as thousands of times tighter than they are. The
+    # gate itself is a ratio against the calibrated baseline and is unit-invariant.
+    return {
+        "checked": checked,
+        "max_ulp": {k: round(v, 1) for k, v in worst.items()},
+        "max_fp32_ulp": {k: round(v / 2**29, 1) for k, v in worst.items()},
+    }
 
 
 def check_rejections(ref):

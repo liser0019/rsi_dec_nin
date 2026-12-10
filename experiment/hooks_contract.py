@@ -19,7 +19,7 @@ import ast
 import hashlib
 import json
 
-VERSION = "T03-qwen3-1.7b-v6"
+VERSION = "T03-qwen3-1.7b-v7"
 
 # Trusted roots a hook may use freely: tensor math, host-side gc, and the Triton
 # GPU kernel language. Everything under them is allowed; the forbidden list is
@@ -68,6 +68,20 @@ HOOK_SPECS = {
         "sizes), not one launch per tensor: a per-tensor loop pays hundreds of launch/sync costs per step "
         "and measured slower than the native fused kernel. The result is checked against an independent "
         "CPU replay of the same formula.",
+        {"torch", "triton", "tl"},
+    ),
+    "clipped_adamw_step": (
+        "def clipped_adamw_step(params, grads, exp_avg, exp_avg_sq, step, lr, beta1, beta2, eps, weight_decay, "
+        "clip_coef): -> None\n"
+        "Same as adamw_step, with the gradient clipping folded in. grads are the UNCLIPPED "
+        "gradients and clip_coef is the clipping coefficient the trainer would have multiplied "
+        "them by (a float in (0, 1]). The trainer still computes the gradient norm but no longer "
+        "scales the gradients, so you must use g = g * clip_coef (in FP32, before anything else) "
+        "in place of g in the AdamW formula. Mutually exclusive with adamw_step. Checked against "
+        "an independent CPU replay of clip-then-AdamW. A reference multi-tensor "
+        "implementation of this hook measured about 1.11x on this machine (numerically "
+        "accepted); designs that search for the tensor inside the kernel or launch per "
+        "tensor measured far slower.",
         {"torch", "triton", "tl"},
     ),
 }
@@ -303,9 +317,29 @@ def _check_source(name, src):
             "eps",
             "weight_decay",
         ],
+        "clipped_adamw_step": [
+            "params",
+            "grads",
+            "exp_avg",
+            "exp_avg_sq",
+            "step",
+            "lr",
+            "beta1",
+            "beta2",
+            "eps",
+            "weight_decay",
+            "clip_coef",
+        ],
     }[name]
     if params != expected:
         raise HookError(f"hook '{name}': 参数必须为 {expected}，收到 {params}")
+    if name == "clipped_adamw_step" and not any(
+        isinstance(n, ast.Name) and n.id == "clip_coef" and isinstance(n.ctx, ast.Load)
+        for n in ast.walk(tree)
+    ):
+        # The trainer has already given up scaling the gradients; a hook that ignores
+        # the coefficient would train on unclipped gradients.
+        raise HookError("hook 'clipped_adamw_step': 必须使用 clip_coef（先计算 g = g * clip_coef）")
     if name == "transfer_batch":
         # labels must be returned untouched: the trainer counts tokens on CPU.
         rets = [n for n in ast.walk(tree) if isinstance(n, ast.Return) and n.value]
@@ -336,6 +370,8 @@ def validate(plan):
     # An explicitly empty plan is the measured baseline ("no hooks installed").
     # Model submissions must still bring at least one hook; only the controller
     # creates an empty plan, and it carries hypothesis="基线".
+    if {"adamw_step", "clipped_adamw_step"} <= set(hooks):
+        raise HookError("adamw_step 与 clipped_adamw_step 只能实现其中一个")
     if not hooks and not str(plan.get("hypothesis", "")).startswith("基线"):
         raise HookError("必须至少提供一个 hook")
     if not isinstance(plan.get("hypothesis"), str) or not plan["hypothesis"].strip():

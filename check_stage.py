@@ -241,6 +241,7 @@ def _verify_stage(folder, s, stage, contract=None):
                         "transfer_batch": "transfer_calls",
                         "on_step_end": "step_calls",
                         "adamw_step": "adamw_calls",
+                        "clipped_adamw_step": "adamw_calls",
                     }
                     for h in installed:
                         if calls.get(expected_key[h], 0) == 0:

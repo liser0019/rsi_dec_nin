@@ -142,6 +142,13 @@ def diagnose_hook_error(error: str, hooks) -> str:
             f"{e}\n诊断：Triton 内核语言不支持张量的 ** 幂运算。标量幂请用 "
             "triton.language.extra.libdevice.pow(x, y)。"
         )
+    if "CompilationError" in e or "triton.compiler" in e:
+        return (
+            f"{e}\n诊断：Triton 内核编译失败。最常见的原因是在内核里用 for i in range(n) 遍历或查找张量"
+            "（n 是运行期才能确定的值，Triton 不支持）。请在 hook 里（host 端）预先算好 block 到张量的映射"
+            "（owner / starts 数组），内核里只用 tl.load(owner + pid) 取张量下标；"
+            "并删除所有用不到的内核函数。"
+        )
     if "exceeds tolerance" in e and "adamw_step" in hooks:
         return (
             f"{e}\n诊断：adamw_step 的数值偏差超出了已知正确实现的范围（loss 相对偏差 >5e-3 或单调发散）。"
@@ -204,9 +211,12 @@ def verified_input(parent):
     anchor = next(n for n in state["nodes"] if n["id"] == best["node"])
     # The parent was measured under its own contract; verify with that exact validator
     # before any schema migration, so an incumbent can never be silently relabelled.
-    if state.get("stage", {}).get("contract") in ("T02", "T03"):
-        # A T03 stage's anchor is still a T02-measured plan (hooks ride on top), so
-        # both are validated with the T02 contract.
+    if "hooks" in anchor["recipe"]:
+        # A promoted hook submission: validated with the stage's own hook contract.
+        from experiment.hooks_contract import validate as _validate
+    elif state.get("stage", {}).get("contract") in ("T02", "T03"):
+        # A T03 stage's anchor may still be a T02-measured plan (hooks ride on top),
+        # in which case it is validated with the T02 contract.
         _validate = _measured_contract(parent).validate
     else:
         from experiment.stage_recipe import _t01_validate as _validate
@@ -410,6 +420,10 @@ class Stage(Campaign):
             self.base_plan = dict(BASE)
         # Use the migrated (contract-consistent) anchor from state, not the raw T01 copy.
         self.anchor = next(n for n in self.state["nodes"] if n["id"] == anchor["id"])
+        if self.impl_v3 and "hooks" in self.anchor["recipe"]:
+            # Continuing from a promoted hook submission means iterating on its code,
+            # which needs parent-code injection that this stage format does not have.
+            raise ValueError("该阶段的最优是 hook 方案，暂不支持以它为起点继续；请从更早的 T02 阶段继续")
         if self.impl_v3:
             # The incumbent's T02 plan (the measured n16 settings) is applied by the
             # worker via base_plan.json. Every pairing in this stage measures "hooks vs

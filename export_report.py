@@ -56,9 +56,13 @@ if data["phase"] == "已完成":
     import os
 
     contract = data.get("stage", {}).get("contract", "")
-    # The incumbent of a T03 stage is a T02-measured plan (the worker applies it via
-    # base_plan.json); hash it under the contract it was measured with.
-    os.environ["T01_IMPL"] = "2" if contract == "T03" else {"T02": "2"}.get(contract, "")
+    # The incumbent of a T03 stage is the hook-free anchor (a T02 plan the worker
+    # applies via base_plan.json) until a hook submission is promoted; afterwards it
+    # is a hook plan. Hash it under the contract it was measured with.
+    if "hooks" in best["recipe"]:
+        os.environ["T01_IMPL"] = "3"
+    else:
+        os.environ["T01_IMPL"] = "2" if contract == "T03" else {"T02": "2"}.get(contract, "")
     from experiment.stage_recipe import stage_identity
 
     incumbent_hash = stage_identity(best["recipe"])
