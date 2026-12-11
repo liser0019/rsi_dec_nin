@@ -31,7 +31,12 @@ ABLATION = [
     ("tools offered, not required", "t01-stage-fc9eff2810ad-r121"),
     ("at least one investigation required", "t01-stage-d845663aa805-r121"),
 ]
-RETAINED = ["n16", "n87", "n92", "n93", "n111"]
+RETAINED = ["n16", "n87", "n92", "n93", "n111", "n06"]
+# The same new workload (Qwen3-0.6B) with and without the experience base.
+TRANSFER = [
+    ("no experience", "t01-stage-47b828a0822a-r15"),
+    ("experience base", "t01-stage-abda7a75ed92-r15"),
+]
 
 
 def stage_dirs():
@@ -182,6 +187,31 @@ def export(gpu_report=None):
                     "end_to_end": stage["baseline_direct"]["e2e"],
                 }
             )
+    transfer = []
+    for label, name in TRANSFER:
+        if name not in campaigns:
+            continue
+        rows = [r for arm in campaigns[name]["stage"]["arms"].values() for r in arm]
+        ledger = read(RUNS / name / "gpu-ledger.json")
+        transfer.append(
+            {
+                "condition": label,
+                "stage": name,
+                "proposals": len(rows),
+                "numerically_correct": sum(1 for r in rows if r.get("scout") is not None),
+                "attempts_on_the_fused_optimizer_kernel": sum(
+                    1
+                    for r in rows
+                    if "clipped_adamw_step"
+                    in (r.get("changed_hooks") or (r.get("recipe") or {}).get("hooks") or {})
+                ),
+                "best_scout": max((r["scout"] for r in rows if r.get("scout") is not None), default=None),
+                "new_verified_improvement": campaigns[name]["stage"]["champion"]
+                != campaigns[name]["stage"]["anchor"],
+                "model_tokens": sum(r.get("api_tokens") or 0 for r in rows),
+                "gpu_seconds": round(sum(job["seconds"] for job in ledger.values())),
+            }
+        )
     for label, name in ABLATION:
         if name not in campaigns:
             continue
@@ -222,6 +252,7 @@ def export(gpu_report=None):
     write(OUT / "candidates.json", candidates)
     write(OUT / "profiles.json", profiles)
     write(OUT / "ablation" / "investigation-tools.json", ablation)
+    write(OUT / "ablation" / "experience-transfer.json", transfer)
     for node_id, implementation in implementations.items():
         write(OUT / "implementations" / f"{node_id}.json", implementation)
     for directory in stage_dirs():
@@ -280,6 +311,7 @@ README = """# 实验证据包
 | `candidates.json` | 全部候选方案的摘要：改了什么、结果如何、为什么被拒绝 |
 | `profiles.json` | 各阶段起点的性能热点和按调用位置的分解 |
 | `ablation/investigation-tools.json` | 调查工具对照实验的汇总 |
+| `ablation/experience-transfer.json` | 在新任务（Qwen3-0.6B）上“有经验库”与“无经验库”的对照实验汇总 |
 | `acceptance/` | 每个阶段的验收记录 |
 | `evaluator/` | 评测器自检的结果 |
 | `validation/` | 更长训练与启动开销的验证结果，由 `validate_long_run.py` 生成（需要显卡） |

@@ -249,14 +249,19 @@ def _verify_stage(folder, s, stage, contract=None):
                 # node's: its recorded hooks, not some other or edited source.
                 shown = ctx["parent_implementation"]
                 node = next((n for n in s["nodes"] if n["id"] == shown.get("id")), None)
-                if node is None or shown.get("hooks") != (node.get("recipe") or {}).get("hooks"):
+                # The hook-free anchor is the stored T02 plan with an empty hook set.
+                if node is None or (shown.get("hooks") or {}) != (
+                    (node.get("recipe") or {}).get("hooks") or {}
+                ):
                     raise ValueError("Parent implementation shown to the model differs from the record")
                 if shown.get("base_plan") != stage.get("anchor_base_plan"):
                     raise ValueError("Parent base plan shown to the model differs from the record")
             if "second_parent_implementation" in ctx:
                 shown = ctx["second_parent_implementation"]
                 node = next((n for n in s["nodes"] if n["id"] == shown.get("id")), None)
-                if node is None or shown.get("hooks") != (node.get("recipe") or {}).get("hooks"):
+                if node is None or (shown.get("hooks") or {}) != (
+                    (node.get("recipe") or {}).get("hooks") or {}
+                ):
                     raise ValueError("Second parent implementation differs from the record")
             if too_long:
                 raise ValueError("Unbounded model prompt")
@@ -276,6 +281,10 @@ def _verify_stage(folder, s, stage, contract=None):
                 if _v8(stage):
                     # The anchor's own implementation is the starting point, not history.
                     allowed.add("parent_implementation")
+                if stage.get("experience"):
+                    # The experience base is part of the research capability under test,
+                    # not this stage's search history; the independent arm gets it too.
+                    allowed.add("experience")
                 if leaked or set(ctx) - allowed or r["parent"] != stage["anchor"]:
                     raise ValueError("Independent proposal received extra context")
             # T02 records parent inside context; T03 records it on the envelope.

@@ -13,6 +13,7 @@
 | `candidates.json` | 全部候选方案的摘要：改了什么、结果如何、为什么被拒绝 |
 | `profiles.json` | 各阶段起点的性能热点和按调用位置的分解 |
 | `ablation/investigation-tools.json` | 调查工具对照实验的汇总 |
+| `ablation/experience-transfer.json` | 在新任务（Qwen3-0.6B）上“有经验库”与“无经验库”的对照实验汇总 |
 | `acceptance/` | 每个阶段的验收记录 |
 | `evaluator/` | 评测器自检的结果 |
 | `validation/` | 更长训练与启动开销的验证结果，由 `validate_long_run.py` 生成（需要显卡） |

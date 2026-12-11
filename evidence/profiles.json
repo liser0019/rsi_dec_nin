@@ -1,5 +1,280 @@
 [
   {
+    "stage": "t01-stage-da5c3d99f806-r9",
+    "of_implementation": "n02",
+    "top_ops": [
+      {
+        "op": "aten::_fused_adamw_",
+        "ms": 198.77,
+        "pct": 22.33
+      },
+      {
+        "op": "aten::copy_",
+        "ms": 147.76,
+        "pct": 16.6
+      },
+      {
+        "op": "aten::mm",
+        "ms": 131.45,
+        "pct": 14.77
+      },
+      {
+        "op": "aten::_foreach_mul_",
+        "ms": 62.58,
+        "pct": 7.03
+      },
+      {
+        "op": "aten::div",
+        "ms": 57.24,
+        "pct": 6.43
+      },
+      {
+        "op": "aten::_chunk_cat",
+        "ms": 40.59,
+        "pct": 4.56
+      },
+      {
+        "op": "aten::mul",
+        "ms": 33.11,
+        "pct": 3.72
+      },
+      {
+        "op": "aten::_foreach_norm",
+        "ms": 30.17,
+        "pct": 3.39
+      }
+    ],
+    "call_sites": {
+      "aten::_fused_adamw_": [
+        {
+          "site": "Optimizer.step#AdamW.step",
+          "pct_of_op": 100.0
+        }
+      ],
+      "aten::copy_": [
+        {
+          "site": "FSDP::pre_backward",
+          "pct_of_op": 45.5
+        },
+        {
+          "site": "step (model forward/backward, loss, clipping)",
+          "pct_of_op": 27.9
+        },
+        {
+          "site": "FSDP::pre_forward",
+          "pct_of_op": 26.6
+        }
+      ],
+      "aten::mm": [
+        {
+          "site": "step (model forward/backward, loss, clipping)",
+          "pct_of_op": 100.0
+        }
+      ],
+      "aten::_foreach_mul_": [
+        {
+          "site": "step (model forward/backward, loss, clipping)",
+          "pct_of_op": 100.0
+        }
+      ],
+      "aten::div": [
+        {
+          "site": "FSDP::post_backward_reduce",
+          "pct_of_op": 100.0
+        },
+        {
+          "site": "step (model forward/backward, loss, clipping)",
+          "pct_of_op": 0.0
+        }
+      ],
+      "aten::_chunk_cat": [
+        {
+          "site": "FSDP::post_backward_reduce",
+          "pct_of_op": 100.0
+        }
+      ]
+    },
+    "unit": "share of summed CUDA kernel duration, not wall time"
+  },
+  {
+    "stage": "t01-stage-47b828a0822a-r15",
+    "of_implementation": "n06",
+    "top_ops": [
+      {
+        "op": "aten::_fused_adamw_",
+        "ms": 198.8,
+        "pct": 27.53
+      },
+      {
+        "op": "aten::mm",
+        "ms": 117.99,
+        "pct": 16.34
+      },
+      {
+        "op": "aten::copy_",
+        "ms": 82.1,
+        "pct": 11.37
+      },
+      {
+        "op": "aten::_foreach_mul_",
+        "ms": 60.26,
+        "pct": 8.34
+      },
+      {
+        "op": "aten::_chunk_cat",
+        "ms": 32.12,
+        "pct": 4.45
+      },
+      {
+        "op": "aten::mul",
+        "ms": 31.15,
+        "pct": 4.31
+      },
+      {
+        "op": "aten::_log_softmax_backward_data",
+        "ms": 29.99,
+        "pct": 4.15
+      },
+      {
+        "op": "aten::_log_softmax",
+        "ms": 28.93,
+        "pct": 4.01
+      }
+    ],
+    "call_sites": {
+      "aten::_fused_adamw_": [
+        {
+          "site": "Optimizer.step#AdamW.step",
+          "pct_of_op": 100.0
+        }
+      ],
+      "aten::mm": [
+        {
+          "site": "step (model forward/backward, loss, clipping)",
+          "pct_of_op": 100.0
+        }
+      ],
+      "aten::copy_": [
+        {
+          "site": "FSDP::pre_forward",
+          "pct_of_op": 52.0
+        },
+        {
+          "site": "step (model forward/backward, loss, clipping)",
+          "pct_of_op": 48.0
+        }
+      ],
+      "aten::_foreach_mul_": [
+        {
+          "site": "step (model forward/backward, loss, clipping)",
+          "pct_of_op": 100.0
+        }
+      ],
+      "aten::_chunk_cat": [
+        {
+          "site": "FSDP::post_backward_reduce",
+          "pct_of_op": 100.0
+        }
+      ],
+      "aten::mul": [
+        {
+          "site": "step (model forward/backward, loss, clipping)",
+          "pct_of_op": 100.0
+        }
+      ]
+    },
+    "unit": "share of summed CUDA kernel duration, not wall time"
+  },
+  {
+    "stage": "t01-stage-abda7a75ed92-r15",
+    "of_implementation": "n06",
+    "top_ops": [
+      {
+        "op": "aten::_fused_adamw_",
+        "ms": 197.16,
+        "pct": 27.8
+      },
+      {
+        "op": "aten::mm",
+        "ms": 114.52,
+        "pct": 16.14
+      },
+      {
+        "op": "aten::copy_",
+        "ms": 78.55,
+        "pct": 11.07
+      },
+      {
+        "op": "aten::_foreach_mul_",
+        "ms": 55.11,
+        "pct": 7.77
+      },
+      {
+        "op": "aten::mul",
+        "ms": 34.27,
+        "pct": 4.83
+      },
+      {
+        "op": "aten::_chunk_cat",
+        "ms": 31.16,
+        "pct": 4.39
+      },
+      {
+        "op": "aten::_foreach_norm",
+        "ms": 30.11,
+        "pct": 4.24
+      },
+      {
+        "op": "aten::_log_softmax",
+        "ms": 28.39,
+        "pct": 4.0
+      }
+    ],
+    "call_sites": {
+      "aten::_fused_adamw_": [
+        {
+          "site": "Optimizer.step#AdamW.step",
+          "pct_of_op": 100.0
+        }
+      ],
+      "aten::mm": [
+        {
+          "site": "step (model forward/backward, loss, clipping)",
+          "pct_of_op": 100.0
+        }
+      ],
+      "aten::copy_": [
+        {
+          "site": "step (model forward/backward, loss, clipping)",
+          "pct_of_op": 52.4
+        },
+        {
+          "site": "FSDP::pre_forward",
+          "pct_of_op": 47.6
+        }
+      ],
+      "aten::_foreach_mul_": [
+        {
+          "site": "step (model forward/backward, loss, clipping)",
+          "pct_of_op": 100.0
+        }
+      ],
+      "aten::mul": [
+        {
+          "site": "step (model forward/backward, loss, clipping)",
+          "pct_of_op": 100.0
+        }
+      ],
+      "aten::_chunk_cat": [
+        {
+          "site": "FSDP::post_backward_reduce",
+          "pct_of_op": 100.0
+        }
+      ]
+    },
+    "unit": "share of summed CUDA kernel duration, not wall time"
+  },
+  {
     "stage": "t01-stage-678e2209c223-r30",
     "of_implementation": "n16",
     "top_ops": [

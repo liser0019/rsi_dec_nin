@@ -1,0 +1,24 @@
+[
+  {
+    "condition": "no experience",
+    "stage": "t01-stage-47b828a0822a-r15",
+    "proposals": 8,
+    "numerically_correct": 3,
+    "attempts_on_the_fused_optimizer_kernel": 1,
+    "best_scout": 1.0118065414825828,
+    "new_verified_improvement": false,
+    "model_tokens": 64667,
+    "gpu_seconds": 847
+  },
+  {
+    "condition": "experience base",
+    "stage": "t01-stage-abda7a75ed92-r15",
+    "proposals": 8,
+    "numerically_correct": 2,
+    "attempts_on_the_fused_optimizer_kernel": 1,
+    "best_scout": 0.941179925235213,
+    "new_verified_improvement": false,
+    "model_tokens": 141102,
+    "gpu_seconds": 614
+  }
+]

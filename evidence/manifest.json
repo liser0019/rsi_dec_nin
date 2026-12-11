@@ -32,6 +32,36 @@
       "investigation_tools": "none"
     },
     {
+      "stage": "t01-stage-da5c3d99f806-r9",
+      "campaign_sha256": "73ce1b1741029fa4933812b03491f22774bfff019a5fe1fd7f9801d1ace92147",
+      "model": "0.6B",
+      "contract": "T02-qwen3-1.7b-v4",
+      "anchor": "n02",
+      "champion": "n06",
+      "rounds_in_stage": 4,
+      "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-47b828a0822a-r15",
+      "campaign_sha256": "f65b355403f0f44befa97ccdbd08c9ca8dae3d4d562bdd804ed26797f242d2b3",
+      "model": "0.6B",
+      "contract": "T03-qwen3-1.7b-v9",
+      "anchor": "n06",
+      "champion": "n06",
+      "rounds_in_stage": 6,
+      "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-abda7a75ed92-r15",
+      "campaign_sha256": "e67d14a5f813a5b52aece34367a96e696242b23762f00873e2343bf01173639e",
+      "model": "0.6B",
+      "contract": "T03-qwen3-1.7b-v9",
+      "anchor": "n06",
+      "champion": "n06",
+      "rounds_in_stage": 6,
+      "investigation_tools": "experience"
+    },
+    {
       "stage": "t01-stage-678e2209c223-r30",
       "campaign_sha256": "cd160b0791b15a29d5edbe5936c35273aa5be249fbaabb9c19374b88be666e57",
       "model": "1.7B",
