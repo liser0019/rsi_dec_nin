@@ -1,0 +1,29 @@
+[
+  {
+    "condition": "no tools",
+    "stage": "t01-stage-6f2f0e5391ae-r121",
+    "proposals": 8,
+    "numerically_correct": 4,
+    "source_investigations": 0,
+    "best_scout": 1.0328231582985712,
+    "new_verified_improvement": false
+  },
+  {
+    "condition": "tools offered, not required",
+    "stage": "t01-stage-fc9eff2810ad-r121",
+    "proposals": 8,
+    "numerically_correct": 5,
+    "source_investigations": 0,
+    "best_scout": 1.0072078780116116,
+    "new_verified_improvement": false
+  },
+  {
+    "condition": "at least one investigation required",
+    "stage": "t01-stage-d845663aa805-r121",
+    "proposals": 8,
+    "numerically_correct": 7,
+    "source_investigations": 34,
+    "best_scout": 1.009870230067866,
+    "new_verified_improvement": false
+  }
+]

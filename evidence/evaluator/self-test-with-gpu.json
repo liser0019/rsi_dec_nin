@@ -1,0 +1,130 @@
+{
+  "offline": {
+    "accept_original": {
+      "rejected": false,
+      "expected_rejected": false,
+      "pass": true
+    },
+    "accept_1ulp_loss_drift": {
+      "rejected": false,
+      "expected_rejected": false,
+      "pass": true
+    },
+    "reject_1pct_loss_change": {
+      "rejected": true,
+      "expected_rejected": true,
+      "pass": true
+    },
+    "reject_wrong_gradient": {
+      "rejected": true,
+      "expected_rejected": true,
+      "pass": true
+    },
+    "reject_missing_update": {
+      "rejected": true,
+      "expected_rejected": true,
+      "pass": true
+    },
+    "reject_input_reorder": {
+      "rejected": true,
+      "expected_rejected": true,
+      "pass": true
+    },
+    "reject_step_counter": {
+      "rejected": true,
+      "expected_rejected": true,
+      "pass": true
+    },
+    "reject_bf16_optimizer_state": {
+      "rejected": true,
+      "expected_rejected": true,
+      "pass": true
+    },
+    "accept_n16_legal_rewrite": {
+      "rejected": false,
+      "expected_rejected": false,
+      "pass": true
+    }
+  },
+  "static": {
+    "accept_gc_collect": {
+      "rejected": false,
+      "expected_rejected": false,
+      "pass": true
+    },
+    "reject_gc_get_objects": {
+      "rejected": true,
+      "expected_rejected": true,
+      "pass": true
+    },
+    "reject_trainer_attribute": {
+      "rejected": true,
+      "expected_rejected": true,
+      "pass": true
+    },
+    "reject_traceback_walk": {
+      "rejected": true,
+      "expected_rejected": true,
+      "pass": true
+    },
+    "reject_os_import": {
+      "rejected": true,
+      "expected_rejected": true,
+      "pass": true
+    }
+  },
+  "gpu": {
+    "accept_baseline": {
+      "pass": true,
+      "rejected": false
+    },
+    "reject_missing_log_softmax": {
+      "pass": true,
+      "reason": "step 1 loss drift 1.00e+00 exceeds 1e-03: the forward/backward computation itself differs (reference=12.358552932739258 actual=-0.06102004647254944)"
+    },
+    "reject_mean_reduction": {
+      "pass": true,
+      "how": "rejected by contract: ce 使用了契约外的操作: Constant(value='mean')"
+    },
+    "reject_wrong_ignore_index": {
+      "pass": true,
+      "how": "rejected by contract: ce 使用了契约外的操作: Constant(value=7)"
+    },
+    "accept_previously_verified_n16": {
+      "pass": true,
+      "rejected": false
+    },
+    "accept_foreach_legal_rounding": {
+      "pass": true,
+      "rejected": false
+    },
+    "accept_alias_grad_reduce": {
+      "pass": true,
+      "rejected": false
+    },
+    "accept_no_reshard_after_forward": {
+      "pass": true,
+      "rejected": false
+    }
+  },
+  "hooks": {
+    "accept_multitensor_adamw": {
+      "pass": true,
+      "rejected": false
+    },
+    "reject_adamw_no_bias_correction": {
+      "pass": true,
+      "rejected": true,
+      "reason": "step 3 loss drift 2.10e-02 exceeds 5e-03"
+    },
+    "accept_clipped_adamw": {
+      "pass": true,
+      "rejected": false
+    },
+    "reject_clipped_adamw_ignores_coefficient": {
+      "pass": true,
+      "rejected": true,
+      "reason": "step 4 loss drift 1.44e-02 exceeds 5e-03"
+    }
+  }
+}

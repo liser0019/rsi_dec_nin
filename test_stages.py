@@ -251,6 +251,7 @@ class EvolutionTests(unittest.TestCase):
             return {
                 "id": identifier,
                 "parent": parent,
+                "reference": "a",  # every score here is against the anchor "a"
                 "scout": scout,
                 "recipe": {"hypothesis": "h", "claim": "c", "hooks": hooks},
             }
@@ -298,6 +299,83 @@ class EvolutionTests(unittest.TestCase):
         inconsistent = dict(good, verdict="reject")
         with self.assertRaises(ValueError):
             source_review._verdict(json.dumps(inconsistent), {"total_tokens": 1})
+
+
+class ExperienceTests(unittest.TestCase):
+    """v9: experience is derived from the record and says what each score is relative to."""
+
+    def node(self, identifier, **fields):
+        base = {"id": identifier, "recipe": {"hypothesis": "h", "claim": "c", "hooks": {"loss": "x"}}}
+        return {**base, **fields}
+
+    def test_record_separates_improvements_dead_ends_and_failures(self):
+        from experiment.experience import build_record
+
+        nodes = [
+            self.node(
+                "a",
+                status="verified",
+                formal={"score": 1.2, "steady": 1.21},
+                reference="base",
+                holdout=True,
+                resume=True,
+            ),
+            self.node("b", scout=1.005, changed_hooks=["loss"]),
+            self.node("c", scout=1.01, changed_hooks=["loss"]),
+            self.node("d", scout=0.99, changed_hooks=["loss"]),
+            # Inherited hook only: not an attempt on that direction.
+            self.node("e", scout=1.3, changed_hooks=["on_step_end"]),
+            self.node(
+                "f", development_error="step 4 loss drift 1.4e-02 exceeds 5e-03", changed_hooks=["loss"]
+            ),
+            self.node(
+                "g", development_error="step 9 loss drift 7.7e-02 exceeds 5e-03", changed_hooks=["loss"]
+            ),
+        ]
+        record = build_record(nodes)
+        self.assertEqual([e["node"] for e in record["verified_improvements"]], ["a"])
+        self.assertEqual(record["verified_improvements"][0]["speedup"], 1.2)
+        dead = {e["direction"]: e for e in record["directions_without_gain"]}
+        self.assertEqual(set(dead), {"loss"})  # "loss" has three valid attempts and no gain
+        self.assertEqual(dead["loss"]["numerically_valid_attempts"], 3)
+        self.assertEqual(
+            record["recurring_rejection_reasons"][0]["attempts"], 2
+        )  # same signature, different digits
+
+    def test_lessons_are_checked_and_carry_evidence(self):
+        from experiment.experience import load_lessons
+
+        lessons = load_lessons()
+        self.assertGreaterEqual(len(lessons), 2)
+        self.assertTrue(all(lesson["evidence"] and lesson["insight"] for lesson in lessons))
+
+    def test_only_scores_against_the_current_anchor_rank_parents(self):
+        from stages import Stage
+
+        stage = object.__new__(Stage)
+        stage.anchor = {
+            "id": "now",
+            "recipe": {
+                "hypothesis": "h",
+                "claim": "c",
+                "hooks": {"loss": "def loss(pred, labels):\n    return 1\n"},
+            },
+        }
+        stage.state = {"noise": 0.02}
+        fast = {
+            "id": "old",
+            "parent": "x",
+            "reference": "previous-anchor",  # measured against an earlier anchor
+            "scout": 1.5,
+            "recipe": {
+                "hypothesis": "h",
+                "claim": "c",
+                "hooks": {"loss": "def loss(pred, labels):\n    return 2\n"},
+            },
+        }
+        self.assertEqual(stage.select_hook_parents([fast], 1, "extension"), (stage.anchor, None))
+        fast["reference"] = "now"
+        self.assertEqual(stage.select_hook_parents([fast], 1, "extension"), (fast, None))
 
 
 if __name__ == "__main__":

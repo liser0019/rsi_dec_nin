@@ -1,0 +1,76 @@
+{
+  "offline": {
+    "accept_original": {
+      "rejected": false,
+      "expected_rejected": false,
+      "pass": true
+    },
+    "accept_1ulp_loss_drift": {
+      "rejected": false,
+      "expected_rejected": false,
+      "pass": true
+    },
+    "reject_1pct_loss_change": {
+      "rejected": true,
+      "expected_rejected": true,
+      "pass": true
+    },
+    "reject_wrong_gradient": {
+      "rejected": true,
+      "expected_rejected": true,
+      "pass": true
+    },
+    "reject_missing_update": {
+      "rejected": true,
+      "expected_rejected": true,
+      "pass": true
+    },
+    "reject_input_reorder": {
+      "rejected": true,
+      "expected_rejected": true,
+      "pass": true
+    },
+    "reject_step_counter": {
+      "rejected": true,
+      "expected_rejected": true,
+      "pass": true
+    },
+    "reject_bf16_optimizer_state": {
+      "rejected": true,
+      "expected_rejected": true,
+      "pass": true
+    },
+    "accept_n16_legal_rewrite": {
+      "rejected": false,
+      "expected_rejected": false,
+      "pass": true
+    }
+  },
+  "static": {
+    "accept_gc_collect": {
+      "rejected": false,
+      "expected_rejected": false,
+      "pass": true
+    },
+    "reject_gc_get_objects": {
+      "rejected": true,
+      "expected_rejected": true,
+      "pass": true
+    },
+    "reject_trainer_attribute": {
+      "rejected": true,
+      "expected_rejected": true,
+      "pass": true
+    },
+    "reject_traceback_walk": {
+      "rejected": true,
+      "expected_rejected": true,
+      "pass": true
+    },
+    "reject_os_import": {
+      "rejected": true,
+      "expected_rejected": true,
+      "pass": true
+    }
+  }
+}

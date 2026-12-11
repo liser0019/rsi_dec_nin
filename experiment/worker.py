@@ -96,8 +96,13 @@ def run():
     config.loss = CrossEntropyLoss.Config()
     config.training.global_batch_size = config.training.local_batch_size = BATCH
     config.training.seq_len = SEQ
-    config.training.steps = STEPS if args.mode == "time" else (3 if args.mode == "save" else 6)
-    config.lr_scheduler.total_steps = STEPS
+    # Validation only, never part of the search contract: T01_VALIDATION_STEPS runs a
+    # longer schedule (same warm-up, learning-rate plan stretched to the new length)
+    # to check that an implementation stays correct and fast beyond the 20-step task.
+    longer = int(os.environ["T01_VALIDATION_STEPS"]) if os.environ.get("T01_VALIDATION_STEPS") else None
+    steps = longer or (STEPS if args.mode == "time" else (3 if args.mode == "save" else 6))
+    config.training.steps = steps
+    config.lr_scheduler.total_steps = longer or STEPS
     config.debug.seed = int(os.getenv("T01_HOLD_SEED", "73")) if args.holdout else 42
     config.debug.deterministic = True
     config.debug.enable_structured_logging = False
@@ -405,7 +410,7 @@ def run():
             ]
             current["optimizer_steps"] = [int(optimizer.state[p]["step"].item()) for _, p in selected]
             globals()["data_hash"] = hashlib.sha256()
-        elif trainer.step == STEPS:
+        elif trainer.step == steps:
             torch.cuda.synchronize()
             elapsed = perf_counter() - start
 

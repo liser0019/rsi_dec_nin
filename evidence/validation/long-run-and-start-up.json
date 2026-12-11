@@ -1,0 +1,60 @@
+{
+  "schedule": {
+    "updates": 100,
+    "note": "validation only; not the 20-step search task"
+  },
+  "speed": {
+    "pairs_original_over_candidate": [
+      1.4423,
+      1.4491
+    ],
+    "median": 1.4457
+  },
+  "loss_relative_difference": {
+    "max_over_all_updates": 0.010859,
+    "at_updates": {
+      "6": 0.000352,
+      "20": 0.000402,
+      "50": 0.000664,
+      "100": 0.000264
+    }
+  },
+  "gradient_norm_relative_difference_max": 2.975,
+  "trajectory_check": "outside the search task's bounds: step 6 grad_norm drift 2.97e+00 exceeds 1e+00",
+  "optimizer_replay": {
+    "original": {
+      "max_fp32_ulp": {
+        "weight": 1.1,
+        "first_moment": 930.6,
+        "second_moment": 6.0
+      },
+      "against_the_6_step_budget": "pass"
+    },
+    "candidate": {
+      "max_fp32_ulp": {
+        "weight": 0.5,
+        "first_moment": 2091.1,
+        "second_moment": 6.0
+      },
+      "against_the_6_step_budget": "fail: Independent AdamW replay failed for first_moment at update 86: 1122670110208 ULP > 900807497736 (baseline 112600937216 U",
+      "against_a_budget_calibrated_at_the_same_length": "pass"
+    }
+  },
+  "start_up": {
+    "start-original": {
+      "container_wall_seconds": 37.9,
+      "steady_seconds_20_steps": 18.21,
+      "seconds_outside_the_timed_window": 19.7
+    },
+    "start-cold": {
+      "container_wall_seconds": 32.1,
+      "steady_seconds_20_steps": 12.61,
+      "seconds_outside_the_timed_window": 19.5
+    },
+    "start-warm": {
+      "container_wall_seconds": 32.0,
+      "steady_seconds_20_steps": 12.61,
+      "seconds_outside_the_timed_window": 19.4
+    }
+  }
+}

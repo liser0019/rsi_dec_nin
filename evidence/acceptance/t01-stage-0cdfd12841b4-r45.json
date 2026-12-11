@@ -1,0 +1,28 @@
+{
+  "parent_sha256": "eb09cdb9b3e4a6c5ef19cd4eacf4bd71545c61065f4809adf3d36302f3189c06",
+  "profile_sha256": "2555316b820f553e5ff0677de47b2d9978f063692427834bd5ef3451ff555c85",
+  "external_model": "volcengine/deepseek-v4.1-flash",
+  "prompt_envelopes": 14,
+  "debug_nodes": [
+    {
+      "arm": "extension",
+      "parent": "n08",
+      "child": "n37",
+      "feedback": "开发审计通过；单对相对阶段起点测速"
+    },
+    {
+      "arm": "extension",
+      "parent": "n06",
+      "child": "n44",
+      "feedback": "Debug 只接受 hypothesis 和 ce；其他配置由系统从父代继承"
+    }
+  ],
+  "preflight_rejected": [
+    "n06",
+    "n08",
+    "n10",
+    "n15",
+    "n18"
+  ],
+  "independent_pairs_reconstructed": 12
+}

@@ -323,6 +323,8 @@ class Stage(Campaign):
         # T03_SOURCE_TOOLS=1 offers the read-only investigation tools; =2 also insists
         # on at least one investigation before a proposal.
         variant = {"1": "tools", "2": "tools-require"}.get(os.environ.get("T03_SOURCE_TOOLS"), "")
+        if os.environ.get("T03_EXPERIENCE") == "1":
+            variant = (variant + "-" if variant else "") + "experience"
         self.path = RUNS / stage_name(parent, start + additional, variant)
         self.code = self.path / "code"
         self.state_path = self.path / "campaign.json"
@@ -379,6 +381,9 @@ class Stage(Campaign):
                         "hold_seed": 1000 + int(hashlib.sha256(self.path.name.encode()).hexdigest()[:7], 16),
                         # A stage run with source-reading tools is a separate lineage.
                         "tools": variant or False,
+                        # Whether the model was given the curated lessons and the
+                        # record-derived summary (T03_EXPERIENCE=1).
+                        "experience": os.environ.get("T03_EXPERIENCE") == "1",
                         **self.contract_meta(),
                     },
                     code_sha256={n: sha(code / n) for n in RUNTIME},
@@ -702,6 +707,7 @@ class Stage(Campaign):
             # `error` was filled, so every rejection reached the model reasonless.)
             feedback=((error or "") if r.get("recipe") else str(r.get("feedback") or ""))[:600],
             hypothesis=str(r.get("hypothesis", ""))[:400],
+            changed_hooks=r.get("changed_hooks"),
         )
 
     def select_hook_parents(self, history, number, arm):
@@ -716,7 +722,10 @@ class Stage(Campaign):
         """
         eligible = {self.anchor["id"]: self.anchor}
         for r in history:
-            if (r.get("recipe") or {}).get("hooks") and r.get("scout") is not None:
+            # A scout is relative to the anchor of the stage that measured it. Only
+            # scores against THIS stage's anchor can be ranked against the anchor.
+            comparable = r.get("reference") == self.anchor["id"]
+            if (r.get("recipe") or {}).get("hooks") and r.get("scout") is not None and comparable:
                 eligible.setdefault(r["id"], r)
         if arm == "independent":
             return self.anchor, None
@@ -781,6 +790,11 @@ class Stage(Campaign):
             req["tools"] = (
                 "require" if self.info.get("tools") == "tools-require" else bool(self.info.get("tools"))
             )
+            if self.info.get("experience"):
+                from experiment.experience import build as build_experience
+                from experiment.experience import load_lessons
+
+                req["experience"] = build_experience(self.state["nodes"], load_lessons())
         if arm != "independent" and arm_rows and not self.impl_v3:
             already = {r["parent"] for r in history if r.get("operation") == "Debug"}
             local_repairs = sum(r.get("operation") == "Debug" for r in arm_rows)

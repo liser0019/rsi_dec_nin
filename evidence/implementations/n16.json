@@ -1,0 +1,8 @@
+{
+  "recipe": {
+    "activation_checkpoint": "none",
+    "optimizer": "fused",
+    "ce": "F.nll_loss(F.log_softmax(pred.float(), dim=-1).flatten(0, 1), labels.flatten(0, 1), reduction='sum')"
+  },
+  "base_plan": null
+}

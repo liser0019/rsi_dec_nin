@@ -19,7 +19,7 @@ import ast
 import hashlib
 import json
 
-VERSION = "T03-qwen3-1.7b-v8"
+VERSION = "T03-qwen3-1.7b-v9"
 
 # Trusted roots a hook may use freely: tensor math, host-side gc, and the Triton
 # GPU kernel language. Everything under them is allowed; the forbidden list is
@@ -78,10 +78,7 @@ HOOK_SPECS = {
         "them by (a float in (0, 1]). The trainer still computes the gradient norm but no longer "
         "scales the gradients, so you must use g = g * clip_coef (in FP32, before anything else) "
         "in place of g in the AdamW formula. Mutually exclusive with adamw_step. Checked against "
-        "an independent CPU replay of clip-then-AdamW. A reference multi-tensor "
-        "implementation of this hook measured about 1.11x on this machine (numerically "
-        "accepted); designs that search for the tensor inside the kernel or launch per "
-        "tensor measured far slower.",
+        "an independent CPU replay of clip-then-AdamW.",
         {"torch", "triton", "tl"},
     ),
 }

@@ -1,0 +1,22 @@
+{
+  "parent_sha256": "cd160b0791b15a29d5edbe5936c35273aa5be249fbaabb9c19374b88be666e57",
+  "profile_sha256": "200b27d8b8ccaa96253169ee1ededd999ddc559b90f10465481cd4b7a466619c",
+  "external_model": "volcengine/deepseek-v4.1-flash",
+  "prompt_envelopes": 9,
+  "debug_nodes": [
+    {
+      "arm": "extension",
+      "parent": "n10",
+      "child": "n32",
+      "feedback": "开发审计通过；单对相对阶段起点测速"
+    }
+  ],
+  "preflight_rejected": [
+    "n06",
+    "n08",
+    "n10",
+    "n15",
+    "n18"
+  ],
+  "independent_pairs_reconstructed": 12
+}

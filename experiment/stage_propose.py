@@ -332,15 +332,10 @@ def run_hooks(req, parent, packet):
         "所有指针按一维张量处理，边界必须用 mask（off < n）保护；FSDP2 下参数/梯度/状态是 DTensor，"
         "系统已自动转成本地分片张量，直接当一维张量用即可。\n"
         "若实现 adamw_step 或 clipped_adamw_step：params/grads/exp_avg/exp_avg_sq 是四个列表（第 i 项是第 i 个张量的本地分片，"
-        "长度可以不同），step 是整数；请为整个组只启动一次 multi-tensor 内核（逐张量启动实测比原生 fused 还慢），"
-        "并原地更新这四个列表里的张量，严格实现 m=b1*m+(1-b1)*g; v=b2*v+(1-b2)*g*g; "
+        "长度可以不同），step 是整数；必须原地更新这四个列表里的张量，严格实现 m=b1*m+(1-b1)*g; v=b2*v+(1-b2)*g*g; "
         "p-=lr*((m/(1-b1**step))/(sqrt(v/(1-b2**step))+eps)+wd*p)。"
         "使用 clipped_adamw_step 时 grads 是未缩放的梯度，必须先计算 g = g * clip_coef（FP32）；它与 adamw_step 不能同时提交。"
         "验证按三个已知正确实现的实测差异校准：loss 相对偏差需 ≤5e-3 且不单调发散，优化器状态由独立重算核对。\n"
-        "multi-tensor 内核的可靠写法：不要在内核里用 for 循环查找或遍历张量。在 hook 里（host 端）预先算好每个 block "
-        "属于哪个张量：counts=[(n+BLOCK-1)//BLOCK for n in sizes]；"
-        "owner=torch.repeat_interleave(torch.arange(len(sizes),device=dev),torch.tensor(counts,device=dev)).to(torch.int32)；"
-        "starts 为 counts 的累计和（首项为 0）；启动网格用 grid=(owner.numel(),)。只定义一个 @triton.jit 内核和 hook 函数本身。\n"
         "训练数学固定，所以 loss 与梯度范数必须与基线一致（允许极小浮点差异）。\n"
         "研发方式（重要）：\n"
         "- parent_implementation 是当前父代的完整实现：base_plan 是它依赖的配置（你不能修改），hooks 是它的全部 hook 源码。"
@@ -352,12 +347,15 @@ def run_hooks(req, parent, packet):
             if crossover
             else ""
         )
-        + "- history 是最近的尝试：hypothesis 是当时的思路，scout 是相对当前起点的速度比（null 表示没有通过数值检查），"
+        + "- history 是最近的尝试：hypothesis 是当时的思路，changed_hooks 是它实际新增或改写的 hook（其余为继承），"
+        "scout 是速度比（null 表示没有通过数值检查），reference 是该成绩的对比基准：只有 reference 等于当前起点的成绩才能直接比较。"
         "feedback 说明被拒绝的原因。不要重复已经失败、且失败原因仍然存在的做法。\n"
-        "- directions 汇总了每个方向的尝试次数、通过数值检查的次数和最好成绩。某个方向如果已有至少 5 个通过数值检查的实现、"
+        "- directions 按每个方案实际改动的 hook 统计了尝试次数、通过数值检查的次数和最好成绩。某个方向如果已有至少 5 个通过数值检查的实现、"
         "但最好成绩都不超过 1.01，除非你有机制上完全不同的新思路，否则请换一个方向。\n"
         "- profile_of_start 是当前起点的耗时分布，仅供参考：占比高不等于有优化空间。其中 call_sites 给出前几个耗时操作按"
         "调用位置的分解，请结合它判断耗时发生在哪一步。\n"
+        "- 如果提供了 experience：lessons 是过往实验沉淀的经验（每条都附有证据），record 是从实验记录自动统计的已确认改进、"
+        "没有收益的方向和反复出现的失败原因。请先阅读它们再决定方向；它们描述的是当时的条件，是否适用于当前实现仍需你判断。\n"
         "只输出 JSON：{hypothesis, claim, hooks}。hypothesis 说明改了什么、为什么可能更快；"
         "claim 说明为什么认为这不改变训练数学；hooks 是 {hook名: 函数源码}，只包含你新增或改写的 hook。\n"
     )
@@ -373,6 +371,8 @@ def run_hooks(req, parent, packet):
             "scout": 1.0 if node["id"] == req["anchor"]["id"] else node.get("scout"),
         }
 
+    if req.get("experience"):
+        packet["experience"] = req["experience"]
     packet["parent_implementation"] = implementation(parent)
     if crossover:
         packet["second_parent_implementation"] = implementation(second)
@@ -387,6 +387,9 @@ def run_hooks(req, parent, packet):
             {
                 "id": r["id"],
                 "hooks": list((r.get("recipe") or {}).get("hooks", {})),
+                # Hooks this attempt added or rewrote; the rest were inherited.
+                "changed_hooks": r.get("changed_hooks") or list((r.get("recipe") or {}).get("hooks", {})),
+                "reference": r.get("reference"),
                 "scout": r.get("scout"),
                 "hypothesis": str(r.get("hypothesis") or "")[:200],
                 "feedback": feedback,
@@ -395,7 +398,7 @@ def run_hooks(req, parent, packet):
     packet["history"] = history[-12:]
     tally = {}
     for hook in HOOK_SPECS:
-        rows = [r for r in history if hook in r["hooks"]]
+        rows = [r for r in history if hook in r["changed_hooks"]]
         passed = [r["scout"] for r in rows if r.get("scout") is not None]
         tally[hook] = {
             "attempts": len(rows),

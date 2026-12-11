@@ -9,7 +9,7 @@ from evolve import BASE, Campaign, ROOT, read, require_match, scores, write
 from experiment.contract import STEPS
 
 
-def adamw_replay(audit, baseline_ulp=None):
+def adamw_replay(audit, baseline_ulp=None, total_steps=STEPS):
     """Recompute sampled AdamW transitions from pre-clipping gradients on CPU.
 
     Returns the worst ULP distance per quantity. With ``baseline_ulp`` given, the
@@ -39,7 +39,10 @@ def adamw_replay(audit, baseline_ulp=None):
     for metric, current in zip(audit["metrics"], audit["samples"], strict=True):
         step = metric["step"]
         clip = min(1.0, 1.0 / (metric["grad_norm"] + 1e-6))
-        factor = step / 2 if step <= 2 else 1.0 if step == 3 else 1 - (step - 3) / (STEPS - 2)
+        # The trainer's learning-rate plan: two warm-up steps, then linear decay that
+        # reaches zero at the last step (``total_steps`` is the 20-step task unless a
+        # longer validation schedule was run).
+        factor = step / 2 if step <= 2 else 1.0 if step == 3 else 1 - (step - 3) / (total_steps - 2)
         lr = 3e-4 * factor
         for i, gradients in enumerate(current["grads"]):
             if current["optimizer_steps"][i] != step:

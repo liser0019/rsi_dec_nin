@@ -1,0 +1,195 @@
+{
+  "generated_by": "export_evidence.py",
+  "stages": [
+    {
+      "stage": "t01-GNQlWmAv",
+      "campaign_sha256": "2058764d4cbde830352cab3d8638a02c4b62631b4feb2e3c96086d4cf7702409",
+      "model": null,
+      "contract": "T01",
+      "anchor": "baseline",
+      "champion": null,
+      "rounds_in_stage": 0,
+      "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-n853plb7",
+      "campaign_sha256": "7cd024d8e30484fb55f0d624c51e17c5566d9000aa52c6f5576c42794ce09f59",
+      "model": null,
+      "contract": "T01",
+      "anchor": "baseline",
+      "champion": null,
+      "rounds_in_stage": 0,
+      "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-qwen17-20-7U0oFhtE",
+      "campaign_sha256": "c084e98402309ef505ed34295768b4acb93eae9c0002c6e9f48b31af0c7e0907",
+      "model": "1.7B",
+      "contract": "T01",
+      "anchor": "baseline",
+      "champion": null,
+      "rounds_in_stage": 0,
+      "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-678e2209c223-r30",
+      "campaign_sha256": "cd160b0791b15a29d5edbe5936c35273aa5be249fbaabb9c19374b88be666e57",
+      "model": "1.7B",
+      "contract": "T01",
+      "anchor": "n16",
+      "champion": "n16",
+      "rounds_in_stage": 10,
+      "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-39fe6e729482-r35",
+      "campaign_sha256": "eb09cdb9b3e4a6c5ef19cd4eacf4bd71545c61065f4809adf3d36302f3189c06",
+      "model": "1.7B",
+      "contract": "T01",
+      "anchor": "n16",
+      "champion": "n16",
+      "rounds_in_stage": 5,
+      "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-0cdfd12841b4-r45",
+      "campaign_sha256": "fd2c7c915cbffb64c23903c9543514a9a864e918af53b61eccde6bd2b09e1b34",
+      "model": "1.7B",
+      "contract": "T02-qwen3-1.7b-v2",
+      "anchor": "n16",
+      "champion": "n16",
+      "rounds_in_stage": 10,
+      "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-308a5bcaf8f6-r75",
+      "campaign_sha256": "93e765cc74542b039ca4931c4ff40bfe05af92bf60721d890565200bd3a6a661",
+      "model": "1.7B",
+      "contract": "T02-qwen3-1.7b-v2",
+      "anchor": "n16",
+      "champion": "n16",
+      "rounds_in_stage": 30,
+      "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-5bbbbf318fcc-r81",
+      "campaign_sha256": "92f3d265a29fb04a712089254094f2ba856c955f85868fff8f3d46980afd7ba1",
+      "model": "1.7B",
+      "contract": "T02-qwen3-1.7b-v3",
+      "anchor": "n16",
+      "champion": "n16",
+      "rounds_in_stage": 6,
+      "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-5bbbbf318fcc-r95",
+      "campaign_sha256": "41ed1b6a8be1d8a6efa1b55d55703b1590237e89108002831b305589887e6eda",
+      "model": "1.7B",
+      "contract": "T03-qwen3-1.7b-v3",
+      "anchor": "n16",
+      "champion": "n16",
+      "rounds_in_stage": 20,
+      "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-acd39983b1d6-r91",
+      "campaign_sha256": "9835301829a0e37392b0b9b2fcb092acef707ee53cfcb9c04276cf105df4ae90",
+      "model": "1.7B",
+      "contract": "T02-qwen3-1.7b-v3",
+      "anchor": "n16",
+      "champion": "n87",
+      "rounds_in_stage": 10,
+      "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-0f5f5d069dcd-r97",
+      "campaign_sha256": "81c9931557d2baad65668a15d02617c3805e46f6220022873bc91ad6d3447594",
+      "model": "1.7B",
+      "contract": "T02-qwen3-1.7b-v4",
+      "anchor": "n87",
+      "champion": "n93",
+      "rounds_in_stage": 6,
+      "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-773ecc5195a6-r115",
+      "campaign_sha256": "29658828ada4b45276b429286ea102d39ccef5c7dbe3cebacd87422baec7f072",
+      "model": "1.7B",
+      "contract": "T03-qwen3-1.7b-v3",
+      "anchor": "n16",
+      "champion": "n16",
+      "rounds_in_stage": 20,
+      "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-809641de127c-r105",
+      "campaign_sha256": "d767b9ef275cf07e79b53c2c760c4dc08af81efc55da0eff8f5a89208034858d",
+      "model": "1.7B",
+      "contract": "T03-qwen3-1.7b-v7",
+      "anchor": "n93",
+      "champion": "n93",
+      "rounds_in_stage": 8,
+      "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-dd48a12b3a4e-r115",
+      "campaign_sha256": "c44dff18e829626350872d7a588538f2d8038f5dadd2c9551df86516f5d11e11",
+      "model": "1.7B",
+      "contract": "T03-qwen3-1.7b-v7",
+      "anchor": "n93",
+      "champion": "n111",
+      "rounds_in_stage": 10,
+      "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-6f2f0e5391ae-r121",
+      "campaign_sha256": "4419da1ac06d3c6a883ada130d78ed51b477094d40222677d419c1e62ae3b8a2",
+      "model": "1.7B",
+      "contract": "T03-qwen3-1.7b-v8",
+      "anchor": "n111",
+      "champion": "n111",
+      "rounds_in_stage": 6,
+      "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-d845663aa805-r121",
+      "campaign_sha256": "e88db0c4183e22e8f50069c5aab65df510b92ac42e772dbafab09086b506f5cf",
+      "model": "1.7B",
+      "contract": "T03-qwen3-1.7b-v8",
+      "anchor": "n111",
+      "champion": "n111",
+      "rounds_in_stage": 6,
+      "investigation_tools": "tools-require"
+    },
+    {
+      "stage": "t01-stage-e58c4d7e2928-r135",
+      "campaign_sha256": "a1ffdff3572de94b7dd56fde7e13b95ed3635459f7e0eb4024eafb9f1fd1b93e",
+      "model": "1.7B",
+      "contract": "T03-qwen3-1.7b-v4",
+      "anchor": "n16",
+      "champion": "n16",
+      "rounds_in_stage": 20,
+      "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-fc9eff2810ad-r121",
+      "campaign_sha256": "d8e5fba0642d85f87bb25ee4018b1bac0d4691124602741083e8fb1f13396f7f",
+      "model": "1.7B",
+      "contract": "T03-qwen3-1.7b-v8",
+      "anchor": "n111",
+      "champion": "n111",
+      "rounds_in_stage": 6,
+      "investigation_tools": true
+    },
+    {
+      "stage": "t01-stage-56ca3a4cd307-r155",
+      "campaign_sha256": "36a6f8f3c17f468ad77f76ad0b4b749e0a4f5f4c8c43fc24cd12ae5614812a90",
+      "model": "1.7B",
+      "contract": "T03-qwen3-1.7b-v4",
+      "anchor": "n16",
+      "champion": "n16",
+      "rounds_in_stage": 20,
+      "investigation_tools": "none"
+    }
+  ]
+}

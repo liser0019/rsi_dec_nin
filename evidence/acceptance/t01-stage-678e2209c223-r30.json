@@ -1,0 +1,28 @@
+{
+  "parent_sha256": "c084e98402309ef505ed34295768b4acb93eae9c0002c6e9f48b31af0c7e0907",
+  "profile_sha256": "abed6b131a8aa33d5cc1fd361e2a2f84f41e6b596d68c8e76f954c8e683113ee",
+  "external_model": "volcengine/deepseek-v4.1-flash",
+  "prompt_envelopes": 20,
+  "debug_nodes": [
+    {
+      "arm": "extension",
+      "parent": "n18",
+      "child": "n22",
+      "feedback": "Debug 只能修改 CE"
+    },
+    {
+      "arm": "extension",
+      "parent": "n15",
+      "child": "n29",
+      "feedback": "Debug 只能修改 CE"
+    }
+  ],
+  "preflight_rejected": [
+    "n06",
+    "n08",
+    "n10",
+    "n15",
+    "n18"
+  ],
+  "independent_pairs_reconstructed": 12
+}

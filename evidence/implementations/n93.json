@@ -1,0 +1,15 @@
+{
+  "recipe": {
+    "activation_checkpoint": "none",
+    "optimizer_impl": "fused",
+    "blas_backend": "default",
+    "data_transfer": "eager",
+    "compile": "off",
+    "grad_clipping_impl": "foreach",
+    "gc_interval": 50,
+    "fsdp_reshard_after_forward": "never",
+    "grad_reduce_impl": "alias",
+    "ce": "F.cross_entropy(pred.reshape(-1, pred.size(-1)).float().contiguous(), labels.reshape(-1), ignore_index=-100, reduction='sum')"
+  },
+  "base_plan": null
+}

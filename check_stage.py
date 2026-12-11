@@ -177,6 +177,7 @@ def _verify_stage(folder, s, stage, contract=None):
                 "directions",  # T03 v6+: per-hook attempt / outcome tally
                 "parent_implementation",  # T03 v8+: the parent's base plan + hook sources
                 "second_parent_implementation",  # T03 v8+ crossovers
+                "experience",  # T03 v9+ stages run with T03_EXPERIENCE=1
             }:
                 raise ValueError("Unexpected prompt context")
             if "history" in ctx:
@@ -188,6 +189,9 @@ def _verify_stage(folder, s, stage, contract=None):
                 fields = {"id", "hooks", "scout", "feedback"}
                 if _v6(stage):
                     fields.add("hypothesis")
+                if _v8(stage):
+                    # What the attempt itself changed, and what its score is relative to.
+                    fields |= {"changed_hooks", "reference"}
                 for h in ctx["history"]:
                     if set(h) - fields:
                         raise ValueError("T03 history rows carry unexpected fields")
@@ -224,6 +228,22 @@ def _verify_stage(folder, s, stage, contract=None):
             for key in ("parent_implementation", "second_parent_implementation"):
                 if key in ctx and not _v8(stage):
                     raise ValueError("Unexpected prompt context")
+            if "experience" in ctx:
+                from experiment.experience import load_lessons
+
+                if not stage.get("experience"):
+                    raise ValueError("Unexpected prompt context")
+                # The lessons shown must be the repository's own, and every node the
+                # record cites must exist in this experiment with the reported result.
+                if ctx["experience"].get("lessons") != load_lessons():
+                    raise ValueError("Experience lessons differ from the repository's")
+                by_id = {n["id"]: n for n in s["nodes"]}
+                for entry in ctx["experience"].get("record", {}).get("verified_improvements", []):
+                    node = by_id.get(entry["node"])
+                    if not node or not node.get("formal") or node["status"] != "verified":
+                        raise ValueError("Experience cites a node that is not a verified improvement")
+                    if entry["speedup"] != round(node["formal"]["score"], 4):
+                        raise ValueError("Experience misreports a verified speedup")
             if "parent_implementation" in ctx:
                 # The implementation shown to the model must be exactly the parent
                 # node's: its recorded hooks, not some other or edited source.
