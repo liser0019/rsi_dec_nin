@@ -8,6 +8,7 @@ import difflib
 import fcntl
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -241,8 +242,48 @@ def verified_input(parent):
     return state, anchor
 
 
-def stage_name(parent, total):
-    return f"t01-stage-{hashlib.sha256(parent.name.encode()).hexdigest()[:12]}-r{total}"
+def stage_name(parent, total, variant=""):
+    """Stage directory for continuing `parent` to `total` rounds. A `variant` (e.g. a
+    different research strategy under test) gets its own lineage; the default keeps
+    every archived name stable."""
+    key = parent.name.encode() + (b"#" + variant.encode() if variant else b"")
+    return f"t01-stage-{hashlib.sha256(key).hexdigest()[:12]}-r{total}"
+
+
+def merge_hooks(parent_hooks, submitted):
+    """The hooks of a child submission.
+
+    A submission carries only the hooks it adds or rewrites; every other hook of the
+    parent is inherited unchanged, so an earlier gain cannot be lost by a candidate
+    that happens to work on something else.
+    """
+    return {**(parent_hooks or {}), **(submitted or {})}
+
+
+def lost_hooks(parent_recipe, recipe, changed):
+    """Parent hooks a candidate dropped or altered without declaring them changed."""
+    parent_hooks = (parent_recipe or {}).get("hooks") or {}
+    return sorted(
+        k for k, v in parent_hooks.items() if k not in set(changed) and recipe.get("hooks", {}).get(k) != v
+    )
+
+
+def resolve_base_plan(saved, parent_dir, anchor):
+    """The T02 plan a T03 lineage layers its hooks on.
+
+    Saved in the stage record since v8. Older stages that promoted a hook submission
+    did not save it: the worker wrote it next to every trial as base_plan.json, and the
+    reference audit's copy is the one every pairing in that stage used. A hook-free
+    anchor is itself the plan.
+    """
+    if saved:
+        return dict(saved)
+    if "hooks" not in anchor["recipe"]:
+        return dict(anchor["recipe"])
+    recorded = parent_dir / "trials" / "baseline-audit" / "base_plan.json"
+    if not recorded.is_file():
+        raise ValueError("无法确定该阶段 hook 所依托的基础配置（缺少 base_plan 记录）")
+    return json.loads(recorded.read_text())
 
 
 class Stage(Campaign):
@@ -279,7 +320,10 @@ class Stage(Campaign):
         self.impl_v3 = self.impl_mode == "3"
         start = len(prior["nodes"]) - 1
         self.parent = parent
-        self.path = RUNS / stage_name(parent, start + additional)
+        # T03_SOURCE_TOOLS=1 offers the read-only investigation tools; =2 also insists
+        # on at least one investigation before a proposal.
+        variant = {"1": "tools", "2": "tools-require"}.get(os.environ.get("T03_SOURCE_TOOLS"), "")
+        self.path = RUNS / stage_name(parent, start + additional, variant)
         self.code = self.path / "code"
         self.state_path = self.path / "campaign.json"
         if not self.path.exists():
@@ -333,6 +377,8 @@ class Stage(Campaign):
                         "checks": {},
                         "budgets": {},
                         "hold_seed": 1000 + int(hashlib.sha256(self.path.name.encode()).hexdigest()[:7], 16),
+                        # A stage run with source-reading tools is a separate lineage.
+                        "tools": variant or False,
                         **self.contract_meta(),
                     },
                     code_sha256={n: sha(code / n) for n in RUNTIME},
@@ -420,23 +466,25 @@ class Stage(Campaign):
             self.base_plan = dict(BASE)
         # Use the migrated (contract-consistent) anchor from state, not the raw T01 copy.
         self.anchor = next(n for n in self.state["nodes"] if n["id"] == anchor["id"])
-        if self.impl_v3 and "hooks" in self.anchor["recipe"]:
-            # Continuing from a promoted hook submission means iterating on its code,
-            # which needs parent-code injection that this stage format does not have.
-            raise ValueError("该阶段的最优是 hook 方案，暂不支持以它为起点继续；请从更早的 T02 阶段继续")
         if self.impl_v3:
-            # The incumbent's T02 plan (the measured n16 settings) is applied by the
-            # worker via base_plan.json. Every pairing in this stage measures "hooks vs
-            # no hooks", so expose the anchor as the hook-free T03 plan.
-            self.anchor_base_plan = dict(self.anchor["recipe"])
-            self.anchor = {
-                **self.anchor,
-                "recipe": {
-                    "hypothesis": "基线：不安装任何 hook",
-                    "claim": "当前最优的 T02 设置",
-                    "hooks": {},
-                },
-            }
+            # Hooks always ride on one T02 plan per lineage, applied by the worker via
+            # base_plan.json. Until a hook submission is promoted the anchor is that
+            # plan and is exposed to pairings as the hook-free T03 plan ("hooks vs no
+            # hooks"). Once a hook submission is the incumbent, the anchor keeps its
+            # hooks and pairings measure "candidate hooks vs incumbent hooks".
+            self.anchor_base_plan = resolve_base_plan(self.info.get("anchor_base_plan"), parent, self.anchor)
+            if "anchor_base_plan" not in self.info:
+                self.info["anchor_base_plan"] = self.anchor_base_plan
+                write(self.state_path, self.state)
+            if "hooks" not in self.anchor["recipe"]:
+                self.anchor = {
+                    **self.anchor,
+                    "recipe": {
+                        "hypothesis": "基线：不安装任何 hook",
+                        "claim": "当前最优的 T02 设置",
+                        "hooks": {},
+                    },
+                }
         self.ledger_path = self.path / "gpu-ledger.json"
         self.ledger = read(self.ledger_path) if self.ledger_path.exists() else {}
         self.model_file = (ROOT.parent / "我的ai信息.md").resolve(strict=True)
@@ -471,7 +519,18 @@ class Stage(Campaign):
     def spent(self, arm, bucket):
         return sum(j["seconds"] for j in self.ledger.values() if j["arm"] == arm and j["bucket"] == bucket)
 
-    def trial(self, name, recipe, mode="time", holdout=False, folder=None):
+    def trial(self, name, recipe, mode="time", holdout=False, folder=None, base_plan=None):
+        """One worker run. `base_plan` overrides the lineage's T02 plan for this run
+        only (used to measure against the original configuration)."""
+        saved = getattr(self, "anchor_base_plan", None)
+        if base_plan is not None:
+            self.anchor_base_plan = dict(base_plan)
+        try:
+            return self._trial(name, recipe, mode, holdout, folder)
+        finally:
+            self.anchor_base_plan = saved
+
+    def _trial(self, name, recipe, mode="time", holdout=False, folder=None):
         key = f"{folder or name}/{mode}"
         previous = self.ledger.get(key)
         if previous and previous["status"] == "failed":
@@ -598,11 +657,15 @@ class Stage(Campaign):
         self.state["noise"] = max(0.02, max(abs(scores([p])["score"] - 1) for p in pairs))
         self.publish()
 
-    def measure_pair(self, name, base, candidate, index):
+    def measure_pair(self, name, base, candidate, index, base_plan=None):
         order = "CB" if index % 2 else "BC"
         outputs = {}
         for side in order:
-            outputs[side] = self.trial(name + "-" + side, (base if side == "B" else candidate)["recipe"])
+            outputs[side] = self.trial(
+                name + "-" + side,
+                (base if side == "B" else candidate)["recipe"],
+                base_plan=base_plan if side == "B" else None,
+            )
         b, c = outputs["B"], outputs["C"]
         # Timing runs are checked with the same calibrated tolerance as audits (an
         # exact match here would reject every correct custom kernel).
@@ -641,6 +704,48 @@ class Stage(Campaign):
             hypothesis=str(r.get("hypothesis", ""))[:400],
         )
 
+    def select_hook_parents(self, history, number, arm):
+        """(parent, second parent or None) for a hook round.
+
+        Any numerically valid hook implementation in the lineage can be a parent,
+        not only the stage's starting point. They are ranked by measured speed, and
+        a parent whose children have twice failed to beat the noise threshold is
+        deprioritised (each further such child: 4x). Every fourth round the two best
+        distinct implementations are offered for a crossover. The independent arm
+        always starts from the anchor, as before.
+        """
+        eligible = {self.anchor["id"]: self.anchor}
+        for r in history:
+            if (r.get("recipe") or {}).get("hooks") and r.get("scout") is not None:
+                eligible.setdefault(r["id"], r)
+        if arm == "independent":
+            return self.anchor, None
+        noise = self.state.get("noise", 0.02)
+        stalled = Counter(
+            r.get("parent") for r in history if r.get("scout") is not None and r["scout"] <= 1 + noise
+        )
+
+        threshold = 1 + noise
+
+        def weight(r):
+            if r["id"] == self.anchor["id"]:
+                score = 1.0
+            elif r["scout"] > threshold:
+                score = r["scout"]  # measured faster than the anchor itself
+            else:
+                # Not a proven improvement over the anchor: the verified champion comes first.
+                score = min(r["scout"], 1.0) - 1e-6
+            return math.exp((score - 1.0) / 0.01) * 0.25 ** max(0, stalled[r["id"]] - 1)
+
+        ranked = sorted(eligible.values(), key=weight, reverse=True)
+        if number % 4 == 0 and len(ranked) >= 2:
+            first, second = (r["recipe"].get("hooks") or {} for r in ranked[:2])
+            # Hooks merge whole, so a crossover needs two hooks the parents differ on.
+            differing = [k for k in set(first) | set(second) if first.get(k) != second.get(k)]
+            if len(differing) >= 2:
+                return ranked[0], ranked[1]
+        return ranked[0], None
+
     def propose_stage(self, arm, number, identifier):
         path = self.path / f"proposal-{identifier}.json"
         if path.exists():
@@ -669,7 +774,14 @@ class Stage(Campaign):
         else:
             req["history"] = [self.dev_row(r) for r in history if r.get("recipe")]
         req["noise"] = self.state.get("noise", 0.02)
-        if arm != "independent" and arm_rows:
+        if self.impl_v3:
+            # The lineage's T02 plan (shown to the model as the part it cannot change)
+            # and whether this stage runs with the read-only source tools.
+            req["base_plan"] = self.anchor_base_plan
+            req["tools"] = (
+                "require" if self.info.get("tools") == "tools-require" else bool(self.info.get("tools"))
+            )
+        if arm != "independent" and arm_rows and not self.impl_v3:
             already = {r["parent"] for r in history if r.get("operation") == "Debug"}
             local_repairs = sum(r.get("operation") == "Debug" for r in arm_rows)
             # Crossover every 4th round once two distinct numerically-valid nodes exist.
@@ -694,6 +806,12 @@ class Stage(Campaign):
         # Inherited rows were measured under their own contract and already carry a
         # hash; re-validating them here (e.g. T02 plans under the T03 hooks contract)
         # would fail. Use the stored hash, and only hash rows native to this stage.
+        if self.impl_v3:
+            parent, second = self.select_hook_parents(history, number, arm)
+            req["parent"] = self.dev_row(parent)
+            req["operation"] = "Crossover" if second is not None else req["operation"]
+            if second is not None:
+                req["second_parent"] = self.dev_row(second)
         req["seen"] = [
             r.get("hash") or self.recipe_identity(r["recipe"])
             for r in [self.anchor, *history]
@@ -730,8 +848,28 @@ class Stage(Campaign):
             "python",
             "/lab/stage_propose.py",
         ]
+        if self.impl_v3 and req.get("tools"):
+            # Read-only source for the investigation tools. Missing directories simply
+            # leave the corresponding tool root unavailable.
+            titan = ROOT.parent / "learn_torchtitan" / "torchtitan" / "torchtitan"
+            torch_src = Path(
+                os.environ.get(
+                    "T03_TORCH_SRC",
+                    Path.home() / "miniconda3/envs/torchtitan/lib/python3.12/site-packages/torch",
+                )
+            )
+            for source, target in [(titan, "torchtitan")] + [
+                (torch_src / part, f"torch/{part}")
+                for part in ("distributed/fsdp", "distributed/tensor", "optim", "nn/utils")
+            ]:
+                if source.is_dir():
+                    # Options must precede the image: anything after it is passed to
+                    # the container as its command.
+                    cmd[-3:-3] = ["-v", f"{source}:/src/{target}:ro"]
         try:
-            output = subprocess.check_output(cmd, input=json.dumps(req), text=True, timeout=125)
+            output = subprocess.check_output(
+                cmd, input=json.dumps(req), text=True, timeout=420 if req.get("tools") else 125
+            )
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
             # A model/API hiccup costs one round, never the whole campaign.
             output = json.dumps(
@@ -797,6 +935,8 @@ class Stage(Campaign):
             status="rejected",
             scout=None,
             feedback=msg.get("error") or "",
+            # Read-only source investigations the model made before proposing (v8 tools).
+            tool_calls=[call["tool"] for call in msg.get("tool_calls") or []],
         )
         if msg["proposal"]:
             recipe = stage_validate(msg["proposal"]["recipe"])
@@ -807,17 +947,30 @@ class Stage(Campaign):
                 origin=self.path.name,
             )
             parents = [self.anchor] + (self.state["nodes"] if arm == "extension" else rows)
-            parent = next(r for r in parents if r["id"] == row["parent"])
+            parent = next((r for r in parents if r["id"] == row["parent"]), None)
+            changed = msg["proposal"].get("changed_hooks")
+            if changed is not None:
+                row["changed_hooks"] = sorted(changed)
 
             def lines(x):
                 return (json.dumps(x, sort_keys=True, indent=2) + "\n").splitlines(True)
 
             row["diff"] = "".join(
                 difflib.unified_diff(
-                    lines(parent["recipe"]), lines(recipe), fromfile=parent["id"], tofile=identifier
+                    lines(parent["recipe"] if parent else {}),
+                    lines(recipe),
+                    fromfile=parent["id"],
+                    tofile=identifier,
                 )
             )
             try:
+                if parent is None:
+                    raise CandidateFailure(f"未知父代 {row['parent']}")
+                if self.impl_v3:
+                    # A child inherits every parent hook it did not declare as changed.
+                    lost = lost_hooks(parent["recipe"], recipe, changed if changed is not None else [])
+                    if lost:
+                        raise CandidateFailure(f"候选丢失或改动了未提交的父代 hook: {lost}")
                 if row["operation"] == "Debug" and {**parent["recipe"], "ce": recipe["ce"]} != recipe:
                     raise CandidateFailure("Debug changed an unrelated setting")
                 if recipe.get("blas_backend") and not self.info["profile"]["allow_blas"]:
@@ -999,6 +1152,45 @@ class Stage(Campaign):
             "gpu_seconds": self.spent(arm, "search") + self.spent(arm, "confirmation"),
         }
 
+    def measure_against_original(self, champion):
+        """Four alternating pairs of the champion against the ORIGINAL configuration.
+
+        Every promotion is measured against the previous incumbent; this is the one
+        direct measurement of the accumulated result, so it is never a product of
+        per-stage ratios. Only run when the stage actually changed the incumbent.
+        """
+        if not self.impl_v3:
+            return None
+        nodes = {n["id"]: n for n in self.state["nodes"]}
+        if champion not in nodes or "hooks" not in nodes[champion]["recipe"]:
+            return None
+        previous = read(RUNS / self.info["source"] / "campaign.json").get("stage", {}).get("baseline_direct")
+        if champion == self.anchor["id"] and previous and previous.get("candidate") == champion:
+            # Inherited unchanged: the parent stage already measured this implementation.
+            return None
+        from experiment.impl_contract import BASELINE as ORIGINAL_PLAN
+
+        original = {
+            "id": "original",
+            "recipe": {
+                "hypothesis": "基线：最初原版（TorchTitan 默认配置）",
+                "claim": "最初原版",
+                "hooks": {},
+            },
+        }
+        self.arm, self.bucket = "shared", "final"
+        self.publish(f"{champion} 对最初原版四对直接测速")
+        pairs = [
+            self.measure_pair(f"original-direct-{i+1}", original, nodes[champion], i, ORIGINAL_PLAN)
+            for i in range(4)
+        ]
+        return {
+            **scores(pairs),
+            "candidate": champion,
+            "basis": "四对独立直接测量（相对最初原版）",
+            "pairs": pairs,
+        }
+
     def execute(self):
         self.prepare()
         for i in range(1, self.state["rounds"] - self.info["start_round"] + 1):
@@ -1042,6 +1234,8 @@ class Stage(Campaign):
             contrast = {**scores(pairs), "basis": "四对独立直接测量", "pairs": pairs}
         contrast.update(independent=left["id"], evolution=right["id"], common_gpu_seconds=cutoff)
         self.info.update(extension_result=extension, control_result=summary, control_direct=contrast)
+        self.info["baseline_direct"] = self.measure_against_original(extension["winner"])
+
         for row in self.state["nodes"][self.info["start_round"] + 1 :]:
             check = self.info["checks"].get("extension", {}).get(row["id"], {})
             if "aggregate" in check:

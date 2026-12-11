@@ -128,7 +128,7 @@ function plot(nodes, rounds) {
 }
 function describe(n, stage) {
   const r = n.recipe || {}; const parts = [];
-  if (r.hooks) { Object.keys(r.hooks).forEach(k => parts.push('写代码：' + k)); if (r.claim) parts.push('AI 声明：' + r.claim); }
+  if (r.hooks) { const own = n.changed_hooks ? new Set(n.changed_hooks) : null; Object.keys(r.hooks).forEach(k => parts.push(own && !own.has(k) ? '继承父代：' + k : '写代码：' + k)); if (r.claim) parts.push('AI 声明：' + r.claim); }
   else { const d = stage?.plan_defaults || {}; Object.keys(r).forEach(k => { if (k !== 'ce' && r[k] !== d[k]) parts.push(`${k}=${r[k]}`); }); if (r.ce && r.ce !== d.ce) parts.push('交叉熵改写'); }
   return parts.join('，') || (n.operation === 'Debug' ? '修复失败的方案' : '未生成方案');
 }
@@ -178,7 +178,7 @@ function display(s) {
     d.append(element('p', `结果：${n.feedback || '—'}`));
     if (n.numerical_drift_ulp) d.append(element('p', `数值偏离：loss ${n.numerical_drift_ulp.loss} ULP，梯度范数 ${n.numerical_drift_ulp.grad_norm} ULP（0 表示和原版逐位相同）`));
     if (n.source_review) d.append(element('p', `独立审核意见（仅供参考）：${n.source_review.verdict} — ${n.source_review.notes || ''}`));
-    if (n.model) d.append(element('p', `模型：${n.model} · 消耗 ${n.api_tokens} tokens`, 'note'));
+    if (n.model) d.append(element('p', `模型：${n.model} · 消耗 ${n.api_tokens} tokens${n.tool_calls ? ' · 源码调查 ' + n.tool_calls + ' 次' : ''}`, 'note'));
     if (n.recipe) d.append(element('pre', JSON.stringify(n.recipe, null, 2)));
     if (stage?.briefs?.[n.id]) d.append(element('pre', '发给 AI 的内容：\n' + JSON.stringify(stage.briefs[n.id], null, 2)));
     nd.append(d); tr.addEventListener('click', () => { d.hidden = !d.hidden; });
@@ -192,7 +192,7 @@ function display(s) {
   $('hotspots').replaceChildren(); if (p) $('hotspots').append(table(['操作', '累计毫秒', '占比'], p.top_ops.map(x => [x.op, x.ms, x.pct + '%'])));
   // controls
   const v = s.verification; $('controls').textContent = v ? `已通过独立验收：数值逐步重算、留出数据、重启续训${v.gpu_negative_control ? '；故意写错的方案被正确拒绝' : ''}。` : (s.phase.startsWith('已完成') ? '等待验收脚本复核。' : '实验进行中，结束后自动验收。');
-  $('ablation').textContent = v?.parent_comparison ? `最优方案相对它的直接父代：${ratio(v.parent_comparison.aggregate.score)}（这一代改动本身的贡献）。` : '';
+  $('ablation').textContent = (stage?.baseline_direct ? `最优方案相对最初原版：${ratio(stage.baseline_direct.score)}（四对直接测量，稳态 ${ratio(stage.baseline_direct.steady)}）。` : '') + (v?.parent_comparison ? ` 相对它的直接父代：${ratio(v.parent_comparison.aggregate.score)}（这一代改动本身的贡献）。` : '');
   $('budget').textContent = v?.budget_comparison ? `前 5 轮选出的方案 vs 全部轮数选出的方案：${ratio(v.budget_comparison.direct?.score ?? 1)}。` : (stage?.control_direct ? `演化搜索 vs 独立提案（相同预算）：${stage.control_direct.basis}，${ratio(stage.control_direct.score)}。` : '');
   const pl = stage?.plateau; $('plateau').textContent = pl ? (pl.suggested ? `已连续 ${pl.streak} 轮没有超过当前最优。当前可改范围内可能已接近上限，建议扩大范围而不是继续加轮数。` : `连续 ${pl.streak} 轮未超过当前最优。`) : '';
   // extend box

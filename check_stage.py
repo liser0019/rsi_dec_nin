@@ -78,6 +78,14 @@ def _v6(stage):
     return version.startswith("T03-") and tail.isdigit() and int(tail) >= 6
 
 
+def _v8(stage):
+    """True for stages run under T03 contract v8 or later (parent implementations are
+    passed to the model and children inherit the parent's other hooks)."""
+    version = str(stage.get("contract_version", ""))
+    tail = version.rsplit("-v", 1)[-1]
+    return version.startswith("T03-") and tail.isdigit() and int(tail) >= 8
+
+
 def _cid(contract, recipe):
     """Identity under the given contract (T01 recipes have no T02 contract)."""
     if contract is None:
@@ -167,6 +175,8 @@ def _verify_stage(folder, s, stage, contract=None):
                 "one_failure",
                 "history",  # T03: compact summary rows only
                 "directions",  # T03 v6+: per-hook attempt / outcome tally
+                "parent_implementation",  # T03 v8+: the parent's base plan + hook sources
+                "second_parent_implementation",  # T03 v8+ crossovers
             }:
                 raise ValueError("Unexpected prompt context")
             if "history" in ctx:
@@ -184,7 +194,16 @@ def _verify_stage(folder, s, stage, contract=None):
             if r["operation"] == "Crossover":
                 # Rejected / duplicate Crossover turns carry no merged plan; the
                 # inheritance rule applies only once a merged plan exists.
-                if r.get("recipe"):
+                if r.get("recipe") and "hooks" in r["recipe"]:
+                    # Hooks merge whole: a child takes each differing hook from one parent.
+                    a = ctx["parent_implementation"]["hooks"]
+                    b = ctx["second_parent_implementation"]["hooks"]
+                    differing = sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+                    from_a = [k for k in differing if r["recipe"]["hooks"].get(k) == a.get(k)]
+                    from_b = [k for k in differing if r["recipe"]["hooks"].get(k) == b.get(k)]
+                    if len(differing) < 2 or not from_a or not from_b:
+                        raise ValueError("Crossover did not merge two distinct parents")
+                elif r.get("recipe"):
                     a, b, merged = ctx["parent"]["recipe"], ctx["second_parent"]["recipe"], r["recipe"]
                     from_a = any(a.get(k) != b.get(k) and merged.get(k) == a.get(k) for k in a)
                     from_b = any(a.get(k) != b.get(k) and merged.get(k) == b.get(k) for k in b)
@@ -202,6 +221,23 @@ def _verify_stage(folder, s, stage, contract=None):
                 too_long = too_long or stage.get("contract") != "T03" or len(ctx["history"]) > 12
             if "directions" in ctx and not _v6(stage):
                 raise ValueError("Unexpected prompt context")
+            for key in ("parent_implementation", "second_parent_implementation"):
+                if key in ctx and not _v8(stage):
+                    raise ValueError("Unexpected prompt context")
+            if "parent_implementation" in ctx:
+                # The implementation shown to the model must be exactly the parent
+                # node's: its recorded hooks, not some other or edited source.
+                shown = ctx["parent_implementation"]
+                node = next((n for n in s["nodes"] if n["id"] == shown.get("id")), None)
+                if node is None or shown.get("hooks") != (node.get("recipe") or {}).get("hooks"):
+                    raise ValueError("Parent implementation shown to the model differs from the record")
+                if shown.get("base_plan") != stage.get("anchor_base_plan"):
+                    raise ValueError("Parent base plan shown to the model differs from the record")
+            if "second_parent_implementation" in ctx:
+                shown = ctx["second_parent_implementation"]
+                node = next((n for n in s["nodes"] if n["id"] == shown.get("id")), None)
+                if node is None or shown.get("hooks") != (node.get("recipe") or {}).get("hooks"):
+                    raise ValueError("Second parent implementation differs from the record")
             if too_long:
                 raise ValueError("Unbounded model prompt")
             if arm == "independent":
@@ -217,12 +253,23 @@ def _verify_stage(folder, s, stage, contract=None):
                 allowed = {"operation", "parent", "profile_of_start", "reference_id", "history"}
                 if _v6(stage):
                     allowed.add("directions")
+                if _v8(stage):
+                    # The anchor's own implementation is the starting point, not history.
+                    allowed.add("parent_implementation")
                 if leaked or set(ctx) - allowed or r["parent"] != stage["anchor"]:
                     raise ValueError("Independent proposal received extra context")
             # T02 records parent inside context; T03 records it on the envelope.
             ctx_parent = (ctx.get("parent") or {}).get("id") or msg.get("parent")
             if ctx_parent != r["parent"] or r["reference"] != stage["anchor"]:
                 raise ValueError("Incorrect parent or benchmark reference")
+            if r.get("recipe") and "hooks" in r["recipe"] and r.get("changed_hooks") is not None:
+                # A child keeps every parent hook it did not declare as changed.
+                parent = next((n for n in s["nodes"] if n["id"] == r["parent"]), None)
+                if parent is None:
+                    raise ValueError(f"{r['id']}: unknown parent {r['parent']}")
+                for name, text in ((parent.get("recipe") or {}).get("hooks") or {}).items():
+                    if name not in r["changed_hooks"] and r["recipe"]["hooks"].get(name) != text:
+                        raise ValueError(f"{r['id']}: lost or edited inherited hook '{name}'")
             if r.get("recipe"):
                 key = _cid(contract, r["recipe"])
                 # T02 only: the worker reports the settings it actually installed;
@@ -356,6 +403,20 @@ def _verify_stage(folder, s, stage, contract=None):
             raise ValueError("Unequal-time selection in control comparison")
     if direct["pairs"]:
         verify_pairs(folder, direct["pairs"], direct["score"])
+        total_pairs += 4
+    baseline = stage.get("baseline_direct")
+    if baseline:
+        # The champion against the ORIGINAL configuration. The reference side of
+        # every pair must have run on the original plan, never on the lineage's.
+        from experiment.impl_contract import BASELINE as ORIGINAL_PLAN
+
+        verify_pairs(folder, baseline["pairs"], baseline["score"])
+        champion = next(n for n in s["nodes"] if n["id"] == stage["champion"])
+        if baseline["candidate"] != stage["champion"] or "hooks" not in champion["recipe"]:
+            raise ValueError("Baseline comparison does not measure the champion")
+        for pair in baseline["pairs"]:
+            if read((folder / pair["b_artifact"]).with_name("base_plan.json")) != ORIGINAL_PLAN:
+                raise ValueError("Baseline comparison did not run against the original plan")
         total_pairs += 4
     # The CE preflight replay exists only for T01/T02 contracts (T03 history is hook
     # code, which the CE test cannot exercise and the controller records as empty).

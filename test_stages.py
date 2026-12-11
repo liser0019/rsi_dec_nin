@@ -1,6 +1,8 @@
 """Regression tests for append-only stage state and GPU budget accounting; no GPU/API."""
 
+import hashlib
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -181,6 +183,121 @@ class EvaluatorOutcomeTests(unittest.TestCase):
         self.assertEqual(
             self.outcome(log="docker: Error response from daemon: no such image\n"), "infrastructure_error"
         )
+
+
+class EvolutionTests(unittest.TestCase):
+    """v8: children inherit the parent's other hooks; stages resume from a hook champion."""
+
+    def setUp(self):
+        self.parent = {
+            "hypothesis": "p",
+            "claim": "c",
+            "hooks": {"clipped_adamw_step": "def clipped_adamw_step(...): ...", "loss": "def loss(...): ..."},
+        }
+
+    def test_child_keeps_unchanged_parent_hooks(self):
+        from stages import lost_hooks, merge_hooks
+
+        child = merge_hooks(self.parent["hooks"], {"loss": "def loss(...): new ..."})
+        self.assertEqual(child["clipped_adamw_step"], self.parent["hooks"]["clipped_adamw_step"])
+        self.assertEqual(lost_hooks(self.parent, {"hooks": child}, ["loss"]), [])
+        # Dropping the optimizer kernel, or editing it silently, is caught.
+        self.assertEqual(lost_hooks(self.parent, {"hooks": {"loss": "x"}}, ["loss"]), ["clipped_adamw_step"])
+        self.assertEqual(lost_hooks(self.parent, {"hooks": child}, []), ["loss"])
+
+    def test_base_plan_comes_from_the_stage_record_or_its_reference_trial(self):
+        from stages import resolve_base_plan, stage_name
+
+        self.assertEqual(
+            resolve_base_plan({"activation_checkpoint": "none"}, Path("/nonexistent"), self.parent),
+            {"activation_checkpoint": "none"},
+        )
+        self.assertEqual(
+            resolve_base_plan(None, Path("/nonexistent"), {"recipe": {"activation_checkpoint": "selective"}}),
+            {"activation_checkpoint": "selective"},
+        )
+        with tempfile.TemporaryDirectory() as out:
+            trial = Path(out) / "trials" / "baseline-audit"
+            trial.mkdir(parents=True)
+            (trial / "base_plan.json").write_text('{"activation_checkpoint": "none"}')
+            self.assertEqual(
+                resolve_base_plan(None, Path(out), {"recipe": self.parent}), {"activation_checkpoint": "none"}
+            )
+        with self.assertRaises(ValueError):
+            resolve_base_plan(None, Path("/nonexistent"), {"recipe": self.parent})
+        # Archived names are unchanged; a variant gets its own lineage.
+        parent = Path("/a/t01-old")
+        self.assertEqual(
+            stage_name(parent, 9), f"t01-stage-{hashlib.sha256(parent.name.encode()).hexdigest()[:12]}-r9"
+        )
+        self.assertNotEqual(stage_name(parent, 9, "tools"), stage_name(parent, 9))
+
+    def test_hook_parents_are_ranked_and_crossovers_need_two_differing_hooks(self):
+        from experiment.hooks_contract import code_identity
+        from stages import Stage
+
+        stage = object.__new__(Stage)
+        stage.anchor = {
+            "id": "a",
+            "recipe": {
+                "hypothesis": "h",
+                "claim": "c",
+                "hooks": {"loss": "def loss(pred, labels):\n    return 1\n"},
+            },
+        }
+        stage.state = {"noise": 0.02}
+
+        def node(identifier, parent, scout, hooks):
+            return {
+                "id": identifier,
+                "parent": parent,
+                "scout": scout,
+                "recipe": {"hypothesis": "h", "claim": "c", "hooks": hooks},
+            }
+
+        def loss(value):
+            return f"def loss(pred, labels):\n    return {value}\n"
+
+        fast = node("b", "x", 1.05, {"loss": loss(2)})
+        slow = node("c", "x", 0.98, {"loss": loss(3)})
+        # Faster than the anchor by more than the noise threshold: ranks first.
+        self.assertEqual(stage.select_hook_parents([fast, slow], 1, "extension"), (fast, None))
+        # Inside the noise threshold it is no proven improvement: the champion comes first.
+        fast["scout"] = 1.01
+        self.assertEqual(stage.select_hook_parents([fast, slow], 1, "extension"), (stage.anchor, None))
+        # The parents differ in one hook only: hooks merge whole, so no crossover.
+        fast["scout"] = 1.05
+        self.assertEqual(stage.select_hook_parents([fast, slow], 4, "extension"), (fast, None))
+        fast["recipe"]["hooks"]["on_step_end"] = "def on_step_end(step, trainer):\n    return None\n"
+        parent, second = stage.select_hook_parents([fast, slow], 4, "extension")
+        self.assertEqual((parent["id"], second["id"]), ("b", "a"))
+        self.assertNotEqual(code_identity(parent["recipe"]), code_identity(second["recipe"]))
+        # Two children of a parent failed to beat the noise: that parent is deprioritised.
+        child = node("d", "a", 1.0, {"loss": loss(4)})
+        self.assertEqual(
+            stage.select_hook_parents([child, dict(child, id="e")], 1, "extension"), (child, None)
+        )
+        # The independent arm never uses search history.
+        self.assertEqual(stage.select_hook_parents([fast, slow], 4, "independent"), (stage.anchor, None))
+
+    def test_reviewer_gets_one_chance_to_repair_a_malformed_verdict(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "experiment"))
+        self.addCleanup(sys.path.pop, 0)
+        import source_review
+
+        os.environ["OPENMLE_MODEL_ID"] = "test-reviewer"
+        good = {
+            "verdict": "accept",
+            "criteria": {k: {"result": "pass", "evidence": "e"} for k in source_review.CRITERIA},
+            "notes": "",
+        }
+        bad = {"verdict": "accept", "criteria": {"made_up": {"result": "pass"}}, "notes": ""}
+        with self.assertRaises(ValueError):
+            source_review._verdict(json.dumps(bad), {"total_tokens": 1})
+        self.assertEqual(source_review._verdict(json.dumps(good), {"total_tokens": 1})["verdict"], "accept")
+        inconsistent = dict(good, verdict="reject")
+        with self.assertRaises(ValueError):
+            source_review._verdict(json.dumps(inconsistent), {"total_tokens": 1})
 
 
 if __name__ == "__main__":

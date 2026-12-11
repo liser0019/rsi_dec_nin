@@ -108,6 +108,34 @@ def evidence_for(packet: dict) -> tuple[dict, str]:
     )
 
 
+def _verdict(reply, usage):
+    """Parse one reviewer reply and check it against its own criteria.
+
+    Raises ValueError / KeyError / TypeError when the reply cannot be used: an
+    unknown criterion, or a verdict that contradicts the per-criterion results.
+    """
+    verdict = json.loads(reply)
+    criteria = verdict.get("criteria", {})
+    results = {k: criteria.get(k, {}).get("result", "unknown") for k in CRITERIA}
+    if set(criteria) - set(CRITERIA):
+        raise ValueError("reviewer cited an unknown criterion")
+    computed = (
+        "reject"
+        if "fail" in results.values()
+        else "needs_evidence" if "unknown" in results.values() else "accept"
+    )
+    if verdict.get("verdict") != computed:
+        raise ValueError(f"verdict {verdict.get('verdict')} inconsistent with criteria {results}")
+    return {
+        "verdict": computed,
+        "criteria": criteria,
+        "notes": str(verdict.get("notes", ""))[:600],
+        "api_tokens": usage["total_tokens"],
+        "model": os.environ["OPENMLE_MODEL_ID"],
+        "advisory_only": True,
+    }
+
+
 def review(packet: dict) -> dict:
     from dojo.core.solvers.llm_helpers.backends.lite_llm import LiteLLMClient
 
@@ -120,43 +148,41 @@ def review(packet: dict) -> dict:
         )
     )
     evidence, prompt_text = evidence_for(packet)
-    reply, usage = client.query(
-        [{"role": "user", "content": prompt_text + "\n证据：\n" + json.dumps(evidence, ensure_ascii=False)}],
-        max_tokens=900,
-        response_format={"type": "json_object"},
-        extra_body={"thinking": {"type": "disabled"}},
-    )
-    try:
-        verdict = json.loads(reply)
-        crit = verdict.get("criteria", {})
-        results = {k: crit.get(k, {}).get("result", "unknown") for k in CRITERIA}
-        if set(crit) - set(CRITERIA):
-            raise ValueError("reviewer cited an unknown criterion")
-        computed = (
-            "reject"
-            if "fail" in results.values()
-            else "needs_evidence" if "unknown" in results.values() else "accept"
+    messages = [
+        {"role": "user", "content": prompt_text + "\n证据：\n" + json.dumps(evidence, ensure_ascii=False)}
+    ]
+    for attempt in range(2):
+        reply, usage = client.query(
+            messages,
+            max_tokens=900,
+            response_format={"type": "json_object"},
+            extra_body={"thinking": {"type": "disabled"}},
         )
-        if verdict.get("verdict") != computed:
-            raise ValueError(f"verdict {verdict.get('verdict')} inconsistent with criteria {results}")
-        return {
-            "verdict": computed,
-            "criteria": crit,
-            "notes": str(verdict.get("notes", ""))[:600],
-            "api_tokens": usage["total_tokens"],
-            "model": os.environ["OPENMLE_MODEL_ID"],
-            "advisory_only": True,
-        }
-    except (ValueError, KeyError, TypeError, AttributeError) as exc:
-        # Malformed or self-inconsistent review: never treat as approval.
-        return {
-            "verdict": "needs_evidence",
-            "criteria": {},
-            "notes": f"reviewer output unusable: {type(exc).__name__}: {str(exc)[:200]}",
-            "api_tokens": usage["total_tokens"],
-            "model": os.environ["OPENMLE_MODEL_ID"],
-            "advisory_only": True,
-        }
+        try:
+            return _verdict(reply, usage)
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            # A malformed review is never an approval. It is usually a format fault
+            # (an unknown criterion name, a verdict inconsistent with its own
+            # criteria), so the reviewer gets exactly one chance to repair it.
+            if attempt:
+                return {
+                    "verdict": "needs_evidence",
+                    "criteria": {},
+                    "notes": f"reviewer output unusable: {type(exc).__name__}: {str(exc)[:200]}",
+                    "api_tokens": usage["total_tokens"],
+                    "model": os.environ["OPENMLE_MODEL_ID"],
+                    "advisory_only": True,
+                }
+            messages.append(
+                {
+                    "role": "user",
+                    "content": f"上一版审核输出无法使用（{type(exc).__name__}: {str(exc)[:200]}）。"
+                    "请严格按格式重新输出：verdict 为 accept|reject|needs_evidence；criteria 只包含这四个准则名："
+                    + ", ".join(CRITERIA)
+                    + "；每项 result 为 pass|fail|unknown，并引用具体字段。",
+                }
+            )
+    raise AssertionError("unreachable")
 
 
 if __name__ == "__main__":
