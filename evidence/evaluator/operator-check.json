@@ -1,0 +1,80 @@
+{
+  "accept_reference_clipped_kernel": {
+    "pass": true,
+    "hook": "clipped_adamw_step",
+    "code_sha256": "95823b7b95c768c5acf1e637597c53f864318724feedff034dd3d3fa86287c4d",
+    "first_update": {
+      "parameter": 0.65,
+      "first_moment": 2.23,
+      "second_moment": 2.82
+    },
+    "native_fused_first_update": {
+      "parameter": 0.74,
+      "first_moment": 2.23,
+      "second_moment": 2.82
+    },
+    "running_state_step_7": {
+      "parameter": 0.61,
+      "first_moment": 2.74,
+      "second_moment": 2.58
+    },
+    "running_state_step_53": {
+      "parameter": 0.61,
+      "first_moment": 2.75,
+      "second_moment": 2.87
+    },
+    "within_bounds": true
+  },
+  "reject_kernel_ignoring_coefficient": {
+    "pass": true,
+    "hook": "clipped_adamw_step",
+    "code_sha256": "f25761e57f01ebfff053be38d5c7dd6273d45fcb990fc36caf85434c7aa852c3",
+    "first_update": {
+      "parameter": 0.65,
+      "first_moment": 2.23,
+      "second_moment": 2.82
+    },
+    "native_fused_first_update": {
+      "parameter": 0.74,
+      "first_moment": 2.23,
+      "second_moment": 2.82
+    },
+    "running_state_step_7": {
+      "parameter": 16907.92,
+      "first_moment": 18544871.33,
+      "second_moment": 77619124.84
+    },
+    "running_state_step_53": {
+      "parameter": 33757.98,
+      "first_moment": 167007105.29,
+      "second_moment": 3337668030.24
+    },
+    "within_bounds": false
+  },
+  "accept_repository_skill": {
+    "pass": true,
+    "hook": "clipped_adamw_step",
+    "code_sha256": "45b4554f970e270a562ab6f9ee4302bf38d6807d13b292d20825e14b2a52fe33",
+    "first_update": {
+      "parameter": 0.65,
+      "first_moment": 2.23,
+      "second_moment": 2.82
+    },
+    "native_fused_first_update": {
+      "parameter": 0.74,
+      "first_moment": 2.23,
+      "second_moment": 2.82
+    },
+    "running_state_step_7": {
+      "parameter": 0.61,
+      "first_moment": 2.74,
+      "second_moment": 2.58
+    },
+    "running_state_step_53": {
+      "parameter": 0.61,
+      "first_moment": 2.75,
+      "second_moment": 2.87
+    },
+    "within_bounds": true
+  }
+}

@@ -355,8 +355,10 @@ def run_hooks(req, parent, packet):
         "- profile_of_start 是当前起点的耗时分布，仅供参考：占比高不等于有优化空间。其中 call_sites 给出前几个耗时操作按"
         "调用位置的分解，请结合它判断耗时发生在哪一步。\n"
         "- 如果提供了 experience：lessons 是过往实验沉淀的经验（每条都附有证据），record 是从实验记录自动统计的已确认改进、"
-        "没有收益的方向和反复出现的失败原因。请先阅读它们再决定方向；它们描述的是当时的条件，是否适用于当前实现仍需你判断。\n"
-        "只输出 JSON：{hypothesis, claim, hooks}。hypothesis 说明改了什么、为什么可能更快；"
+        "没有收益的方向和反复出现的失败原因。请先阅读它们再决定方向；它们描述的是当时的条件，是否适用于当前实现仍需你判断。"
+        + req.get("experience", {}).get("skill_use", "")
+        + "\n"
+        "只输出 JSON：{hypothesis, claim, hooks}（使用了 reuse_skill 时可以省略 hooks）。hypothesis 说明改了什么、为什么可能更快；"
         "claim 说明为什么认为这不改变训练数学；hooks 是 {hook名: 函数源码}，只包含你新增或改写的 hook。\n"
     )
     packet = {"operation": "Crossover" if crossover else "Improve", "reference_id": req["anchor"]["id"]}
@@ -451,14 +453,31 @@ def run_hooks(req, parent, packet):
             usage_total += usage["total_tokens"]
         try:
             plan = json.loads(reply) if isinstance(reply, str) else reply
-            if not isinstance(plan, dict) or not isinstance(plan.get("hooks"), dict) or not plan["hooks"]:
-                raise ValueError("必须至少提交一个要新增或改写的 hook")
+            submitted = dict(plan.get("hooks") or {}) if isinstance(plan, dict) else {}
+            reused = plan.get("reuse_skill") if isinstance(plan, dict) else None
+            if reused is not None:
+                # Executable skill: the implementation comes from the repository's skill
+                # library, never from the model's output. It is only a candidate and goes
+                # through the same audit, timing and confirmation as any other.
+                skill = next(
+                    (
+                        s
+                        for s in (req.get("experience") or {}).get("skills") or []
+                        if s["id"] == reused and s.get("hook")
+                    ),
+                    None,
+                )
+                if skill is None:
+                    raise ValueError(f"不能复用技能 {reused!r}（不存在、不可执行，或本阶段未启用技能）")
+                submitted = {skill["hook"]: skill["implementation"], **submitted}
+            if not submitted:
+                raise ValueError("必须至少提交一个要新增或改写的 hook，或用 reuse_skill 复用一个技能")
             # The child is the parent plus whatever the submission adds or rewrites.
             recipe = validate_hooks(
                 {
                     "hypothesis": plan.get("hypothesis"),
                     "claim": plan.get("claim"),
-                    "hooks": {**parent_hooks, **plan["hooks"]},
+                    "hooks": {**parent_hooks, **submitted},
                 }
             )
             if stage_identity(recipe) in seen:
@@ -481,7 +500,8 @@ def run_hooks(req, parent, packet):
             candidate = {
                 "recipe": recipe,
                 "hypothesis": recipe["hypothesis"],
-                "changed_hooks": sorted(plan["hooks"]),
+                "changed_hooks": sorted(submitted),
+                **({"reused_skill": reused} if reused is not None else {}),
             }
             error = None
             break

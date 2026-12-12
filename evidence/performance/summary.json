@@ -146,6 +146,43 @@
       }
     },
     {
+      "stage": "t01-stage-8e275d13f2c9-r15",
+      "arm": "extension",
+      "node": "n11",
+      "measured_against": "n06",
+      "passed_full_confirmation": true,
+      "holdout_data_passed": true,
+      "interrupted_restart_passed": true,
+      "review": "accept",
+      "pairs": [
+        {
+          "order": "BC",
+          "steady_speedup": 1.1390238850364451,
+          "end_to_end_speedup": 1.059916377765175
+        },
+        {
+          "order": "CB",
+          "steady_speedup": 1.0828620196866088,
+          "end_to_end_speedup": 1.0343023386875485
+        },
+        {
+          "order": "BC",
+          "steady_speedup": 1.0506307701655508,
+          "end_to_end_speedup": 1.0074374796547592
+        },
+        {
+          "order": "CB",
+          "steady_speedup": 1.0558977471737894,
+          "end_to_end_speedup": 1.04066422280947
+        }
+      ],
+      "aggregate": {
+        "steady": 1.069379883430199,
+        "e2e": 1.0374832807485093,
+        "score": 1.0629230607933087
+      }
+    },
+    {
       "stage": "t01-stage-acd39983b1d6-r91",
       "arm": "extension",
       "node": "n87",
@@ -444,6 +481,18 @@
   ],
   "against_the_original_configuration": [
     {
+      "stage": "t01-stage-8e275d13f2c9-r15",
+      "implementation": "n11",
+      "pairs": [
+        1.2799357001350047,
+        1.2771602474161998,
+        1.1443496797984618,
+        1.282652233077489
+      ],
+      "steady_median": 1.2785479737756023,
+      "end_to_end": 1.0863631662709543
+    },
+    {
       "stage": "t01-stage-6f2f0e5391ae-r121",
       "implementation": "n111",
       "pairs": [
@@ -553,6 +602,43 @@
         "steady": 1.000281634482322,
         "e2e": 1.001985430183307,
         "score": 1.0006221616913133
+      }
+    },
+    {
+      "stage": "t01-stage-3ee8ceb69f67-r15",
+      "arm": "extension",
+      "node": "n14",
+      "measured_against": "n06",
+      "passed_full_confirmation": false,
+      "holdout_data_passed": null,
+      "interrupted_restart_passed": null,
+      "review": null,
+      "pairs": [
+        {
+          "order": "BC",
+          "steady_speedup": 0.9917266325735647,
+          "end_to_end_speedup": 0.9976893245850168
+        },
+        {
+          "order": "CB",
+          "steady_speedup": 0.9917741332286512,
+          "end_to_end_speedup": 0.9776986992116354
+        },
+        {
+          "order": "BC",
+          "steady_speedup": 0.9953789590288294,
+          "end_to_end_speedup": 0.9971790582734321
+        },
+        {
+          "order": "CB",
+          "steady_speedup": 1.0006697292032298,
+          "end_to_end_speedup": 1.0049493868206218
+        }
+      ],
+      "aggregate": {
+        "steady": 0.9935765461287402,
+        "e2e": 0.9974341914292244,
+        "score": 0.9943468797617332
       }
     },
     {

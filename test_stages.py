@@ -378,5 +378,119 @@ class ExperienceTests(unittest.TestCase):
         self.assertEqual(stage.select_hook_parents([fast], 1, "extension"), (fast, None))
 
 
+class SkillTests(unittest.TestCase):
+    """v10: executable skills are the repository's verified code, never model output."""
+
+    def setUp(self):
+        import tempfile
+
+        import build_skills
+
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.runs = self.root / "runs"
+        (self.runs / "t01-stage-a").mkdir(parents=True)
+        hook = "def clipped_adamw_step(params, grads, exp_avg, exp_avg_sq, step, lr, beta1, beta2, eps, weight_decay, clip_coef):\n    assert clip_coef > 0.0\n    return None\n"
+        formal = {"score": 1.1, "steady": 1.1}
+        pairs = [{"steady": 1.1}]
+        confirmed = {"holdout": True, "resume": True, "formal": formal, "pairs": pairs}
+        self.nodes = [
+            {
+                "id": "n01",
+                "origin": "t01-stage-a",
+                "status": "verified",
+                "reference": "n00",
+                "recipe": {"hypothesis": "h", "claim": "c", "hooks": {"clipped_adamw_step": hook}},
+                **confirmed,
+            },
+            # Same code verified again in another lineage: another use of the skill.
+            {
+                "id": "n01",
+                "origin": "t01-stage-b",
+                "status": "verified",
+                "reference": "n00",
+                "recipe": {"hypothesis": "h", "claim": "c", "hooks": {"clipped_adamw_step": hook}},
+                **confirmed,
+            },
+            # Numerically valid but never confirmed: not evidence for a skill.
+            {
+                "id": "n02",
+                "origin": "t01-stage-a",
+                "status": "scout",
+                "scout": 1.2,
+                "recipe": {"hypothesis": "h", "claim": "c", "hooks": {"clipped_adamw_step": hook}},
+            },
+        ]
+        self.hook = hook
+        (self.runs / "t01-stage-a" / "campaign.json").write_text(
+            json.dumps(
+                {
+                    "phase": "已完成",
+                    "model_size": "0.6B",
+                    "nodes": self.nodes[:1] + self.nodes[2:],
+                    "stage": {"checks": {"extension": {"n01": {"verified": True}}}},
+                }
+            )
+        )
+        (self.runs / "t01-stage-b").mkdir()
+        (self.runs / "t01-stage-b" / "campaign.json").write_text(
+            json.dumps({"phase": "已完成", "model_size": "1.7B", "nodes": self.nodes[1:2]})
+        )
+        self.addCleanup(setattr, build_skills, "RUNS", build_skills.RUNS)
+        build_skills.RUNS = self.runs
+        self.build_skills = build_skills
+
+    def skill(self):
+        return {
+            "id": "test",
+            "kind": "hook",
+            "hook": "clipped_adamw_step",
+            "source": ("t01-stage-a", "n01"),
+            "entry": "implementation.py",
+            "summary": "s",
+            "applies_when": "a",
+            "principle": "p",
+            "usage": "u",
+            "origin": "unit test",
+        }
+
+    def test_uses_are_matched_by_code_and_counted_once_per_measurement(self):
+        source, match = self.build_skills.implementation_of(self.skill())
+        self.assertEqual(source, self.hook)
+        uses = self.build_skills.verified_uses(match)
+        self.assertEqual(
+            [(use["stage"], use["node"]) for use in uses], [("t01-stage-a", "n01"), ("t01-stage-b", "n01")]
+        )
+
+    def test_a_skill_that_never_passed_confirmation_is_refused(self):
+        skill = {**self.skill(), "source": ("t01-stage-a", "n02")}
+        with self.assertRaises(SystemExit):
+            self.build_skills.implementation_of(skill)
+
+    def test_repository_skills_carry_their_validation_record(self):
+        from experiment.experience import EXPERIENCE_MODES, build, load_lessons, load_skills
+
+        skills = {skill["id"]: skill for skill in load_skills()}
+        self.assertIn("fused-clip-adamw", skills)
+        fused = skills["fused-clip-adamw"]
+        self.assertIn("def clipped_adamw_step", fused["implementation"])
+        self.assertTrue(fused["validation"]["verified_uses"])
+        self.assertEqual(fused["hook"], "clipped_adamw_step")
+        self.assertIn(
+            "0.6B", {use["model"] for use in skills["single-gpu-fsdp"]["validation"]["verified_uses"]}
+        )
+        # The text mode hands over lessons and the record only.
+        self.assertNotIn("skills", build([], load_lessons(), "text"))
+        for mode in ("code", "skills"):
+            offered = build([], load_lessons(), mode)
+            self.assertEqual(
+                [s["implementation"] for s in offered["skills"]], [s["implementation"] for s in load_skills()]
+            )
+        self.assertEqual(EXPERIENCE_MODES, ("text", "code", "skills"))
+        with self.assertRaises(ValueError):
+            build([], load_lessons(), "other")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -19,6 +19,11 @@ import re
 from pathlib import Path
 
 LESSONS_FILE = Path(__file__).resolve().parent.parent / "experience" / "lessons.json"
+SKILLS_DIR = Path(__file__).resolve().parent.parent / "experience" / "skills"
+# How much of the experience base a stage hands to the model: the lessons and the
+# record only, also the verified implementations as reference code, or the same plus
+# the right to reuse a skill unchanged.
+EXPERIENCE_MODES = ("text", "code", "skills")
 NOISE = 0.02
 MIN_VALID_ATTEMPTS = 3
 LIMIT = 6
@@ -106,5 +111,42 @@ def build_record(nodes, noise=NOISE):
     }
 
 
-def build(nodes, lessons):
-    return {"lessons": lessons, "record": build_record(nodes)}
+def load_skills(directory=SKILLS_DIR):
+    """Executable skills: implementations that passed full confirmation, with the
+    conditions they were verified under. Each lives in its own directory."""
+    skills = []
+    for manifest in sorted(Path(directory).glob("*/manifest.json")) if Path(directory).is_dir() else []:
+        entry = json.loads(manifest.read_text())
+        missing = {"id", "kind", "summary", "applies_when", "origin", "entry"} - set(entry)
+        if missing:
+            raise ValueError(f"skill {entry.get('id')} lacks {sorted(missing)}")
+        source = manifest.parent / entry["entry"]
+        if not source.is_file():
+            raise ValueError(f"skill {entry['id']}: missing implementation {entry['entry']}")
+        record = manifest.parent / "validation.json"
+        skills.append(
+            {
+                **entry,
+                "implementation": source.read_text(),
+                "validation": json.loads(record.read_text()) if record.is_file() else None,
+            }
+        )
+    return skills
+
+
+def build(nodes, lessons, mode="text"):
+    """The experience handed to the model for one proposal."""
+    if mode not in EXPERIENCE_MODES:
+        raise ValueError(f"unknown experience mode {mode!r}")
+    out = {"lessons": lessons, "record": build_record(nodes), "mode": mode}
+    if mode != "text":
+        out["skills"] = load_skills()
+        out["skill_use"] = (
+            "skills 是通过完整确认的实现及其适用条件。请把它们当作参考代码阅读，"
+            "再输出你自己的 hooks（可以改写或组合）。"
+            if mode == "code"
+            else "skills 是通过完整确认的实现及其适用条件。你可以直接复用其中一个：输出 "
+            '{"hypothesis": ..., "claim": ..., "reuse_skill": "<技能 id>"}，系统会把它的实现原样'
+            "作为候选提交评测（旧任务的成绩不会被继承，评测会重新进行）；也可以照常输出自己的 hooks。"
+        )
+    return out

@@ -42,6 +42,16 @@
       "investigation_tools": "none"
     },
     {
+      "stage": "t01-stage-3ee8ceb69f67-r15",
+      "campaign_sha256": "8c4442cb81c7cb27cd10fba8befe2545248c412e62f71a4670796da96910b050",
+      "model": "0.6B",
+      "contract": "T03-qwen3-1.7b-v9",
+      "anchor": "n06",
+      "champion": "n06",
+      "rounds_in_stage": 6,
+      "investigation_tools": "experience-code"
+    },
+    {
       "stage": "t01-stage-47b828a0822a-r15",
       "campaign_sha256": "f65b355403f0f44befa97ccdbd08c9ca8dae3d4d562bdd804ed26797f242d2b3",
       "model": "0.6B",
@@ -50,6 +60,16 @@
       "champion": "n06",
       "rounds_in_stage": 6,
       "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-8e275d13f2c9-r15",
+      "campaign_sha256": "7706ba49c4c25eb930da0ffa56f8d3c42c1ca534a116383ac1c3db6b0aad775e",
+      "model": "0.6B",
+      "contract": "T03-qwen3-1.7b-v9",
+      "anchor": "n06",
+      "champion": "n11",
+      "rounds_in_stage": 6,
+      "investigation_tools": "experience-skills"
     },
     {
       "stage": "t01-stage-abda7a75ed92-r15",

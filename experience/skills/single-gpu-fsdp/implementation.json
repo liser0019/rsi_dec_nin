@@ -1,0 +1,5 @@
+{
+  "activation_checkpoint": "none",
+  "fsdp_reshard_after_forward": "never",
+  "grad_reduce_impl": "alias"
+}

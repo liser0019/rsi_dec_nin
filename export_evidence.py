@@ -35,7 +35,9 @@ RETAINED = ["n16", "n87", "n92", "n93", "n111", "n06"]
 # The same new workload (Qwen3-0.6B) with and without the experience base.
 TRANSFER = [
     ("no experience", "t01-stage-47b828a0822a-r15"),
-    ("experience base", "t01-stage-abda7a75ed92-r15"),
+    ("text experience", "t01-stage-abda7a75ed92-r15"),
+    ("text experience and reference code", "t01-stage-3ee8ceb69f67-r15"),
+    ("executable skills", "t01-stage-8e275d13f2c9-r15"),
 ]
 
 
@@ -124,9 +126,11 @@ def export(gpu_report=None):
                 }
             )
         for node in state["nodes"]:
-            # Extension ids are unique along the lineage; the control arms restart at
-            # e01 / d01 in every stage, so those are keyed by stage as well.
-            key = node["id"] if node["id"].startswith("n") else (directory.name, node["id"])
+            # Node ids restart in every lineage (the 0.6B experiments have their own
+            # n01, n02, ...) and in the control arms, so a candidate is identified by
+            # its lineage root together with its id.
+            lineage = (state.get("stage") or {}).get("root", directory.name)
+            key = (lineage, node["id"])
             if key not in seen:
                 seen.add(key)
                 candidates.append(candidate_summary(directory.name, node))
@@ -208,6 +212,7 @@ def export(gpu_report=None):
                 "best_scout": max((r["scout"] for r in rows if r.get("scout") is not None), default=None),
                 "new_verified_improvement": campaigns[name]["stage"]["champion"]
                 != campaigns[name]["stage"]["anchor"],
+                "reused_a_skill": sum(1 for r in rows if r.get("reused_skill")),
                 "model_tokens": sum(r.get("api_tokens") or 0 for r in rows),
                 "gpu_seconds": round(sum(job["seconds"] for job in ledger.values())),
             }
@@ -266,7 +271,11 @@ def export(gpu_report=None):
     write(OUT / "evaluator" / "self-test-without-gpu.json", json.loads(text[: text.rindex("}") + 1]))
     if gpu_report and Path(gpu_report).is_file():
         text = Path(gpu_report).read_text()
-        write(OUT / "evaluator" / "self-test-with-gpu.json", json.loads(text[: text.rindex("}") + 1]))
+        report = json.loads(text[: text.rindex("}") + 1])
+        write(OUT / "evaluator" / "self-test-with-gpu.json", report)
+        if "operator" in report:
+            # build_skills.py copies this into the fused-kernel skill's validation record.
+            write(OUT / "evaluator" / "operator-check.json", report["operator"])
     return sorted(p for p in OUT.rglob("*") if p.is_file())
 
 

@@ -1,0 +1,111 @@
+{
+  "note": "both members of every pair are known-correct implementations; a candidate's drift is read against these",
+  "pairs": [
+    {
+      "model": "0.6B",
+      "updates": 6,
+      "compared": "PyTorch fused AdamW against PyTorch foreach AdamW, under the 0.6B incumbent plan",
+      "drift": {
+        "loss": 0.0014814321560347777,
+        "grad_norm": 0.01861855639842913
+      },
+      "optimizer_replay_max_fp32_ulp": {
+        "fused": {
+          "weight": 0.9,
+          "first_moment": 43.2,
+          "second_moment": 5.7
+        },
+        "foreach": {
+          "weight": 1.1,
+          "first_moment": 9.3,
+          "second_moment": 2.8
+        }
+      }
+    },
+    {
+      "model": "0.6B",
+      "updates": 20,
+      "compared": "PyTorch fused AdamW against PyTorch foreach AdamW, under the 0.6B incumbent plan",
+      "drift": {
+        "loss": 0.0018249707376340439,
+        "grad_norm": 0.12250650683582957
+      }
+    },
+    {
+      "model": "1.7B",
+      "updates": 100,
+      "compared": "PyTorch fused AdamW against PyTorch foreach AdamW, under the original plan",
+      "drift": {
+        "loss": 0.03438959553549111,
+        "grad_norm": 2.3630658009038763
+      },
+      "optimizer_replay_max_fp32_ulp": {
+        "fused": {
+          "weight": 1.1,
+          "first_moment": 930.6,
+          "second_moment": 6.0
+        },
+        "foreach": {
+          "weight": 1.4,
+          "first_moment": 299.4,
+          "second_moment": 3.6
+        }
+      }
+    }
+  ],
+  "candidate": {
+    "model": "0.6B",
+    "updates": 6,
+    "compared": "the fused clipping-and-AdamW kernel verified on 1.7B (n111) against the 0.6B incumbent plan",
+    "drift": {
+      "loss": 8.50461846019721e-05,
+      "grad_norm": 0.0016480759906243798
+    },
+    "optimizer_replay_max_fp32_ulp": {
+      "incumbent": {
+        "weight": 0.9,
+        "first_moment": 43.2,
+        "second_moment": 5.7
+      },
+      "fused_kernel": {
+        "weight": 0.5,
+        "first_moment": 78.0,
+        "second_moment": 4.7
+      }
+    },
+    "over_20_updates_against_the_native_path": {
+      "the human-written reference fused kernel": {
+        "drift": {
+          "loss": 0.0064151076289745155,
+          "grad_norm": 1.314289697414668
+        },
+        "grad_norm_at_the_spike": {
+          "step": 7,
+          "native": 3.003,
+          "kernel": 6.95
+        }
+      },
+      "the fused kernel verified on 1.7B (n111)": {
+        "drift": {
+          "loss": 0.006840588631816847,
+          "grad_norm": 1.3175269196912285
+        },
+        "grad_norm_at_the_spike": {
+          "step": 7,
+          "native": 3.003,
+          "kernel": 6.96
+        }
+      }
+    },
+    "speed_against_the_incumbent": {
+      "pairs": [
+        1.0354,
+        0.9538,
+        1.047,
+        0.9551
+      ],
+      "median": 0.9953,
+      "how": "the kernel verified on 1.7B, unchanged, added to the 0.6B incumbent; no model call"
+    }
+  }
+}

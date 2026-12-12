@@ -19,7 +19,7 @@ import ast
 import hashlib
 import json
 
-VERSION = "T03-qwen3-1.7b-v9"
+VERSION = "T03-qwen3-1.7b-v10"
 
 # Trusted roots a hook may use freely: tensor math, host-side gc, and the Triton
 # GPU kernel language. Everything under them is allowed; the forbidden list is

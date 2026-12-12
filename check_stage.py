@@ -237,6 +237,23 @@ def _verify_stage(folder, s, stage, contract=None):
                 # record cites must exist in this experiment with the reported result.
                 if ctx["experience"].get("lessons") != load_lessons():
                     raise ValueError("Experience lessons differ from the repository's")
+                from experiment.experience import load_skills
+
+                mode = stage.get("experience")
+                if isinstance(mode, str):
+                    # (The first experience stage predates modes and recorded `True`.)
+                    if ctx["experience"].get("mode") != mode:
+                        raise ValueError("Experience mode differs from the stage record")
+                shown = ctx["experience"].get("skills") or []
+                if bool(shown) != (mode in ("code", "skills")):
+                    raise ValueError("Unexpected skills in the prompt context")
+                # Code shown as experience must be the repository's skill code, verbatim.
+                repository = {skill["id"]: skill["implementation"] for skill in load_skills()}
+                if any(
+                    skill["id"] not in repository or skill["implementation"] != repository[skill["id"]]
+                    for skill in shown
+                ):
+                    raise ValueError("Skill code shown to the model differs from the repository's")
                 by_id = {n["id"]: n for n in s["nodes"]}
                 for entry in ctx["experience"].get("record", {}).get("verified_improvements", []):
                     node = by_id.get(entry["node"])
@@ -291,6 +308,17 @@ def _verify_stage(folder, s, stage, contract=None):
             ctx_parent = (ctx.get("parent") or {}).get("id") or msg.get("parent")
             if ctx_parent != r["parent"] or r["reference"] != stage["anchor"]:
                 raise ValueError("Incorrect parent or benchmark reference")
+            if r.get("reused_skill"):
+                # A reused skill must be the repository's code, submitted unchanged.
+                from experiment.experience import load_skills
+
+                skill = next((item for item in load_skills() if item["id"] == r["reused_skill"]), None)
+                if (
+                    not skill
+                    or not skill.get("hook")
+                    or r.get("recipe", {}).get("hooks", {}).get(skill["hook"]) != skill["implementation"]
+                ):
+                    raise ValueError(f"{r['id']}: reused skill differs from the repository's implementation")
             if r.get("recipe") and "hooks" in r["recipe"] and r.get("changed_hooks") is not None:
                 # A child keeps every parent hook it did not declare as changed.
                 parent = next((n for n in s["nodes"] if n["id"] == r["parent"]), None)

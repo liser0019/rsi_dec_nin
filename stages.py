@@ -323,8 +323,11 @@ class Stage(Campaign):
         # T03_SOURCE_TOOLS=1 offers the read-only investigation tools; =2 also insists
         # on at least one investigation before a proposal.
         variant = {"1": "tools", "2": "tools-require"}.get(os.environ.get("T03_SOURCE_TOOLS"), "")
-        if os.environ.get("T03_EXPERIENCE") == "1":
-            variant = (variant + "-" if variant else "") + "experience"
+        experience = {"1": "text", "text": "text", "code": "code", "skills": "skills"}.get(
+            os.environ.get("T03_EXPERIENCE"), ""
+        )
+        if experience:
+            variant = (variant + "-" if variant else "") + "experience-" + experience
         self.path = RUNS / stage_name(parent, start + additional, variant)
         self.code = self.path / "code"
         self.state_path = self.path / "campaign.json"
@@ -383,7 +386,7 @@ class Stage(Campaign):
                         "tools": variant or False,
                         # Whether the model was given the curated lessons and the
                         # record-derived summary (T03_EXPERIENCE=1).
-                        "experience": os.environ.get("T03_EXPERIENCE") == "1",
+                        "experience": experience or False,
                         **self.contract_meta(),
                     },
                     code_sha256={n: sha(code / n) for n in RUNTIME},
@@ -794,7 +797,9 @@ class Stage(Campaign):
                 from experiment.experience import build as build_experience
                 from experiment.experience import load_lessons
 
-                req["experience"] = build_experience(self.state["nodes"], load_lessons())
+                req["experience"] = build_experience(
+                    self.state["nodes"], load_lessons(), self.info["experience"]
+                )
         if arm != "independent" and arm_rows and not self.impl_v3:
             already = {r["parent"] for r in history if r.get("operation") == "Debug"}
             local_repairs = sum(r.get("operation") == "Debug" for r in arm_rows)
@@ -965,6 +970,8 @@ class Stage(Campaign):
             changed = msg["proposal"].get("changed_hooks")
             if changed is not None:
                 row["changed_hooks"] = sorted(changed)
+            if msg["proposal"].get("reused_skill"):
+                row["reused_skill"] = msg["proposal"]["reused_skill"]
 
             def lines(x):
                 return (json.dumps(x, sort_keys=True, indent=2) + "\n").splitlines(True)

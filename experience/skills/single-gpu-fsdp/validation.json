@@ -1,0 +1,46 @@
+{
+  "verified_uses": [
+    {
+      "stage": "t01-stage-0f5f5d069dcd-r97",
+      "node": "n92",
+      "model": "1.7B",
+      "speedup": 1.1586,
+      "steady": 1.1729,
+      "measured_against": "n87",
+      "pairs_steady": [
+        1.1808,
+        1.1725,
+        1.1721,
+        1.1734
+      ]
+    },
+    {
+      "stage": "t01-stage-0f5f5d069dcd-r97",
+      "node": "n93",
+      "model": "1.7B",
+      "speedup": 1.1606,
+      "steady": 1.1753,
+      "measured_against": "n87",
+      "pairs_steady": [
+        1.1798,
+        1.1775,
+        1.1711,
+        1.1731
+      ]
+    },
+    {
+      "stage": "t01-stage-da5c3d99f806-r9",
+      "node": "n06",
+      "model": "0.6B",
+      "speedup": 1.1755,
+      "steady": 1.2036,
+      "measured_against": "n02",
+      "pairs_steady": [
+        1.2009,
+        1.2062,
+        1.1992,
+        1.2127
+      ]
+    }
+  ]
+}

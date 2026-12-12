@@ -120,6 +120,77 @@ def run_static():
     }
 
 
+def run_operator(image):
+    """Operator-level check of optimizer hooks on identical inputs (no training).
+
+    A training audit samples a few coordinates and compares a GPU kernel with a CPU
+    scalar replay; here the hook, torch's fused AdamW and an exact float64 evaluation
+    all get the same inputs, including odd sizes and a clipping coefficient below one.
+    """
+    from pathlib import Path
+
+    results = {}
+    plans = {
+        # The reference kernel must sit as close to the exact formula as the native one.
+        "accept_reference_clipped_kernel": (_clipped_src(), True),
+        # A kernel that ignores the clipping coefficient is correct when it is 1.0 and
+        # wrong otherwise: the running-state cases are what catch it.
+        "reject_kernel_ignoring_coefficient": (_clipped_src(scale=False), False),
+    }
+    skill = (
+        Path(__file__).resolve().parent / "experience" / "skills" / "fused-clip-adamw" / "implementation.py"
+    )
+    if skill.is_file():
+        plans["accept_repository_skill"] = (skill.read_text(), True)
+    for name, (source, must_pass) in plans.items():
+        with tempfile.TemporaryDirectory(prefix="evsuite-op-", dir="/tmp/opencode") as out:
+            out = Path(out)
+            (out / "plan.json").write_text(
+                json.dumps({"hypothesis": "h", "claim": "c", "hooks": {"clipped_adamw_step": source}})
+            )
+            base = [
+                "docker",
+                "run",
+                "--rm",
+                "--network",
+                "none",
+                "--read-only",
+                "--device",
+                "nvidia.com/gpu=0",
+                "--cap-drop",
+                "ALL",
+                "--security-opt",
+                "no-new-privileges",
+                "--shm-size",
+                "1g",
+                "--tmpfs",
+                "/tmp:rw,exec,nosuid,nodev,mode=1777,size=2g",
+                "-e",
+                "TRITON_CACHE_DIR=/tmp/triton",
+                "-e",
+                "HOME=/tmp",
+                "-v",
+                f"{ROOT / 'experiment'}:/lab:ro",
+                "-v",
+                f"{out}:/out",
+                image,
+                "python",
+                "/lab/operator_check.py",
+                "/out/plan.json",
+                "clipped_adamw_step",
+            ]
+            with (out / "operator.log").open("w") as log:
+                code = subprocess.run(base, stdout=log, stderr=subprocess.STDOUT, timeout=600).returncode
+            text = (out / "operator.log").read_text(errors="replace")
+            line = next((item for item in text.splitlines() if item.startswith("RESULT ")), None)
+            if code or line is None:
+                results[name] = {"pass": False, "how": "operator check did not run"}
+                continue
+            report = json.loads(line[len("RESULT ") :])
+            results[name] = {"pass": report["within_bounds"] == must_pass, **report}
+    return results
+
+
 def run_offline():
     ref = json.loads(REF.read_text())
     baseline_ulp = adamw_replay(ref)["max_ulp"]
@@ -480,6 +551,7 @@ if __name__ == "__main__":
         tokenizer = ROOT / "assets/qwen3-tokenizer"
         report["gpu"] = run_gpu(ref, image, tokenizer)
         report["hooks"] = run_hooks(ref, image, tokenizer)
+        report["operator"] = run_operator(image)
     passed = all(v["pass"] for tier in report.values() for v in tier.values())
     print(json.dumps(report, indent=2, ensure_ascii=False))
     print("EVALUATOR SUITE:", "PASS" if passed else "FAIL")
