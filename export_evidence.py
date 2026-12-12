@@ -32,6 +32,14 @@ ABLATION = [
     ("at least one investigation required", "t01-stage-d845663aa805-r121"),
 ]
 RETAINED = ["n16", "n87", "n92", "n93", "n111", "n06"]
+# The same workload (Qwen3-1.7B, batch 1, sequence length 512) with the experience base
+# offered in four forms, plus the skill reused without any model call.
+BY_FORM = [
+    "t01-stage-52caad9c4d94-r11",
+    "t01-stage-054a38eadfb8-r11",
+    "t01-stage-a253b09f038a-r11",
+    "t01-stage-e69185e4948a-r11",
+]
 # The same new workload (Qwen3-0.6B) with and without the experience base.
 TRANSFER = [
     ("no experience", "t01-stage-47b828a0822a-r15"),
@@ -272,6 +280,18 @@ def export(gpu_report=None):
     write(OUT / "profiles.json", profiles)
     write(OUT / "ablation" / "investigation-tools.json", ablation)
     write(OUT / "ablation" / "experience-transfer.json", transfer)
+    from compare_arms import arm_report
+
+    by_form = [arm_report(RUNS / name) for name in BY_FORM if (RUNS / name / "campaign.json").is_file()]
+    if by_form:
+        write(
+            OUT / "ablation" / "experience-by-form.json",
+            {
+                "workload": by_form[0]["workload"],
+                "note": "one run per form, eight proposals each; read compare_arms.py for what each number means",
+                "arms": by_form,
+            },
+        )
     for node_id, implementation in implementations.items():
         write(OUT / "implementations" / f"{node_id}.json", implementation)
     for directory in stage_dirs():

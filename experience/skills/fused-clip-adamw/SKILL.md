@@ -14,13 +14,17 @@
 
 | 阶段 | 方案 | 模型 | 提速 | 稳态提速 | 对比基准 |
 |---|---|---|---:|---:|---|
+| t01-stage-a253b09f038a-r11 | n04 | 1.7B | 1.0786 | 1.1028 | n03 |
 | t01-stage-dd48a12b3a4e-r115 | n111 | 1.7B | 1.0663 | 1.0860 | n93 |
+| t01-stage-e69185e4948a-r11 | n04 | 1.7B | 1.0822 | 1.1055 | n03 |
 
 **没有收益或未通过检查的记录**（同样是从实验记录中统计的）：
 
 - 模型 0.6B，t01-stage-8e275d13f2c9-r15（batch 2，seq 512），方案 n10：step 7 grad_norm drift 1.32e+00 exceeds 1e+00
 - 模型 0.6B，t01-stage-8e275d13f2c9-r15（batch 2，seq 512），方案 e01：step 7 grad_norm drift 1.32e+00 exceeds 1e+00
 - 模型 0.6B，t01-stage-8e275d13f2c9-r15（batch 2，seq 512），方案 d01：step 7 grad_norm drift 1.32e+00 exceeds 1e+00
+- 模型 1.7B，t01-stage-e69185e4948a-r11（batch 1，seq 512），方案 n04：scout，速度比 1.0804
+- 模型 1.7B，t01-stage-e69185e4948a-r11（batch 1，seq 512），方案 e01：scout，速度比 1.0847
 
 在这些条件下，除非方案包含了记录中没有的新机制，否则不建议复用。
 

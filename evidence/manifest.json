@@ -12,6 +12,16 @@
       "investigation_tools": "none"
     },
     {
+      "stage": "t01-TLCD8uvM",
+      "campaign_sha256": "3a7d379cce1af8878bcca9f5109c151c57f4148246f132d84362427cf01af450",
+      "model": "1.7B",
+      "contract": "T01",
+      "anchor": "baseline",
+      "champion": null,
+      "rounds_in_stage": 0,
+      "investigation_tools": "none"
+    },
+    {
       "stage": "t01-n853plb7",
       "campaign_sha256": "7cd024d8e30484fb55f0d624c51e17c5566d9000aa52c6f5576c42794ce09f59",
       "model": null,
@@ -30,6 +40,56 @@
       "champion": null,
       "rounds_in_stage": 0,
       "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-60ad1e38dc8d-r3",
+      "campaign_sha256": "952383a68fb7d99b54e439ea462686980048ca6c1f6e3bd5fd1a9903abd3674f",
+      "model": "1.7B",
+      "contract": "T02-qwen3-1.7b-v4",
+      "anchor": "baseline",
+      "champion": "n03",
+      "rounds_in_stage": 2,
+      "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-054a38eadfb8-r11",
+      "campaign_sha256": "a970b963212734c603e4cc3befe1543e454d0991389c95f69c31a08334d99b2f",
+      "model": "1.7B",
+      "contract": "T03-qwen3-1.7b-v10",
+      "anchor": "n03",
+      "champion": "n03",
+      "rounds_in_stage": 8,
+      "investigation_tools": "experience-text"
+    },
+    {
+      "stage": "t01-stage-52caad9c4d94-r11",
+      "campaign_sha256": "b4d12f84d40a3fa2c24c072a4ca91e38ec4e7e2c565c41ebb0e2078641c571b0",
+      "model": "1.7B",
+      "contract": "T03-qwen3-1.7b-v10",
+      "anchor": "n03",
+      "champion": "n03",
+      "rounds_in_stage": 8,
+      "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-a253b09f038a-r11",
+      "campaign_sha256": "741f69a84bf1f0c0f2e685b4d0d1d6965cdeae0ef68b871fb9612d3a5bd7b692",
+      "model": "1.7B",
+      "contract": "T03-qwen3-1.7b-v10",
+      "anchor": "n03",
+      "champion": "n04",
+      "rounds_in_stage": 8,
+      "investigation_tools": "experience-code"
+    },
+    {
+      "stage": "t01-stage-e69185e4948a-r11",
+      "campaign_sha256": "0c9408dbd8197a677d7ecec743ed5fe67f2f85f3aaed3fca514b739e52d880d9",
+      "model": "1.7B",
+      "contract": "T03-qwen3-1.7b-v10",
+      "anchor": "n03",
+      "champion": "n04",
+      "rounds_in_stage": 8,
+      "investigation_tools": "experience-skills"
     },
     {
       "stage": "t01-stage-da5c3d99f806-r9",

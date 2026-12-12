@@ -72,7 +72,9 @@ def arm_report(folder):
         "proposals": len(rows),
         "numerically_correct": sum(1 for row in rows if row.get("scout") is not None),
         "confirmed_improvement": bool(verified),
-        "best_confirmed_speedup": max((row["formal"]["score"] for row in verified), default=None),
+        "best_confirmed_speedup": max(
+            (checks[row["id"]]["aggregate"]["score"] for row in verified), default=None
+        ),
         "round_of_first_confirmed_improvement": rows.index(first) + 1 if first else None,
         "gpu_seconds_to_first_confirmation": (
             checks[first["id"]].get("gpu_seconds_at_decision") if first else None

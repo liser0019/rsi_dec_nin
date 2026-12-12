@@ -134,7 +134,11 @@ def pending_events():
                 }
             )
     done = {note["id"] for note in load_reflections()}
-    return [event for event in events if event["id"] not in done]
+    # One note per event, however many confirmations of the same skill on the same workload.
+    unique = {}
+    for event in events:
+        unique.setdefault(event["id"], event)
+    return [event for key, event in unique.items() if key not in done]
 
 
 def write(event):

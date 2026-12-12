@@ -1,6 +1,22 @@
 {
   "verified_uses": [
     {
+      "stage": "t01-stage-a253b09f038a-r11",
+      "node": "n04",
+      "model": "1.7B",
+      "batch": 1,
+      "seq": 512,
+      "speedup": 1.0786,
+      "steady": 1.1028,
+      "measured_against": "n03",
+      "pairs_steady": [
+        1.1082,
+        1.1113,
+        1.0973,
+        1.0886
+      ]
+    },
+    {
       "stage": "t01-stage-dd48a12b3a4e-r115",
       "node": "n111",
       "model": "1.7B",
@@ -14,6 +30,22 @@
         1.0862,
         1.0022,
         1.0857
+      ]
+    },
+    {
+      "stage": "t01-stage-e69185e4948a-r11",
+      "node": "n04",
+      "model": "1.7B",
+      "batch": 1,
+      "seq": 512,
+      "speedup": 1.0822,
+      "steady": 1.1055,
+      "measured_against": "n03",
+      "pairs_steady": [
+        1.1005,
+        1.1033,
+        1.1076,
+        1.1077
       ]
     }
   ],
@@ -53,6 +85,28 @@
       "speedup": null,
       "source": "reuse of the unchanged skill inside a stage",
       "outcome": "step 7 grad_norm drift 1.32e+00 exceeds 1e+00"
+    },
+    {
+      "model": "1.7B",
+      "batch": 1,
+      "seq": 512,
+      "stage": "t01-stage-e69185e4948a-r11",
+      "node": "n04",
+      "arm": "extension",
+      "status": "scout",
+      "speedup": 1.0804,
+      "source": "reuse of the unchanged skill inside a stage"
+    },
+    {
+      "model": "1.7B",
+      "batch": 1,
+      "seq": 512,
+      "stage": "t01-stage-e69185e4948a-r11",
+      "node": "e01",
+      "arm": "evolution",
+      "status": "scout",
+      "speedup": 1.0847,
+      "source": "reuse of the unchanged skill inside a stage"
     }
   ],
   "transfer_results": [

@@ -1,0 +1,138 @@
+{
+  "workload": {
+    "model": "1.7B",
+    "batch": 1,
+    "seq": 512
+  },
+  "note": "one run per form, eight proposals each; read compare_arms.py for what each number means",
+  "arms": [
+    {
+      "stage": "t01-stage-52caad9c4d94-r11",
+      "experience": "none",
+      "workload": {
+        "model": "1.7B",
+        "batch": 1,
+        "seq": 512
+      },
+      "tolerance_bounds": {
+        "step1_rel_tol": 0.001,
+        "late_loss_rel_max_6": 0.05769276487210021,
+        "late_loss_rel_per_step_20": 0.0028846382436050104,
+        "late_grad_norm_rel_max": 15.996455043121282
+      },
+      "experience_snapshot_sha256": "",
+      "proposals": 8,
+      "numerically_correct": 3,
+      "confirmed_improvement": false,
+      "best_confirmed_speedup": null,
+      "round_of_first_confirmed_improvement": null,
+      "gpu_seconds_to_first_confirmation": null,
+      "gpu_seconds_search": 589,
+      "gpu_seconds_total_including_controls_and_calibration": 1352,
+      "model_tokens": 58158,
+      "proposals_identical_to_an_earlier_rejected_one": 0,
+      "proposals_against_a_recorded_negative_result": 0,
+      "skill_reuse_attempts": 0,
+      "attempts_on_each_hook": {
+        "clipped_adamw_step": 7,
+        "on_step_end": 1
+      }
+    },
+    {
+      "stage": "t01-stage-054a38eadfb8-r11",
+      "experience": "text",
+      "workload": {
+        "model": "1.7B",
+        "batch": 1,
+        "seq": 512
+      },
+      "tolerance_bounds": {
+        "step1_rel_tol": 0.001,
+        "late_loss_rel_max_6": 0.05769276487210021,
+        "late_loss_rel_per_step_20": 0.0028846382436050104,
+        "late_grad_norm_rel_max": 15.996455043121282
+      },
+      "experience_snapshot_sha256": "5a20611d433c",
+      "proposals": 8,
+      "numerically_correct": 0,
+      "confirmed_improvement": false,
+      "best_confirmed_speedup": null,
+      "round_of_first_confirmed_improvement": null,
+      "gpu_seconds_to_first_confirmation": null,
+      "gpu_seconds_search": 111,
+      "gpu_seconds_total_including_controls_and_calibration": 557,
+      "model_tokens": 174387,
+      "proposals_identical_to_an_earlier_rejected_one": 0,
+      "proposals_against_a_recorded_negative_result": 0,
+      "skill_reuse_attempts": 0,
+      "attempts_on_each_hook": {
+        "clipped_adamw_step": 6,
+        "loss": 1
+      }
+    },
+    {
+      "stage": "t01-stage-a253b09f038a-r11",
+      "experience": "code",
+      "workload": {
+        "model": "1.7B",
+        "batch": 1,
+        "seq": 512
+      },
+      "tolerance_bounds": {
+        "step1_rel_tol": 0.001,
+        "late_loss_rel_max_6": 0.05769276487210021,
+        "late_loss_rel_per_step_20": 0.0028846382436050104,
+        "late_grad_norm_rel_max": 15.996455043121282
+      },
+      "experience_snapshot_sha256": "5a20611d433c",
+      "proposals": 8,
+      "numerically_correct": 2,
+      "confirmed_improvement": true,
+      "best_confirmed_speedup": 1.0786327966928242,
+      "round_of_first_confirmed_improvement": 1,
+      "gpu_seconds_to_first_confirmation": 414.9447325330693,
+      "gpu_seconds_search": 914,
+      "gpu_seconds_total_including_controls_and_calibration": 2327,
+      "model_tokens": 267343,
+      "proposals_identical_to_an_earlier_rejected_one": 0,
+      "proposals_against_a_recorded_negative_result": 0,
+      "skill_reuse_attempts": 0,
+      "attempts_on_each_hook": {
+        "clipped_adamw_step": 8,
+        "loss": 1
+      }
+    },
+    {
+      "stage": "t01-stage-e69185e4948a-r11",
+      "experience": "skills",
+      "workload": {
+        "model": "1.7B",
+        "batch": 1,
+        "seq": 512
+      },
+      "tolerance_bounds": {
+        "step1_rel_tol": 0.001,
+        "late_loss_rel_max_6": 0.05769276487210021,
+        "late_loss_rel_per_step_20": 0.0028846382436050104,
+        "late_grad_norm_rel_max": 15.996455043121282
+      },
+      "experience_snapshot_sha256": "5a20611d433c",
+      "proposals": 8,
+      "numerically_correct": 5,
+      "confirmed_improvement": true,
+      "best_confirmed_speedup": 1.0821868481688177,
+      "round_of_first_confirmed_improvement": 1,
+      "gpu_seconds_to_first_confirmation": 418.12841424299404,
+      "gpu_seconds_search": 1136,
+      "gpu_seconds_total_including_controls_and_calibration": 2551,
+      "model_tokens": 136530,
+      "proposals_identical_to_an_earlier_rejected_one": 0,
+      "proposals_against_a_recorded_negative_result": 0,
+      "skill_reuse_attempts": 2,
+      "attempts_on_each_hook": {
+        "clipped_adamw_step": 7,
+        "loss": 1
+      }
+    }
+  ]
+}

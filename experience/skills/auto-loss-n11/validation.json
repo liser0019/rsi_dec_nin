@@ -17,7 +17,19 @@
       ]
     }
   ],
-  "negative_outcomes": [],
+  "negative_outcomes": [
+    {
+      "model": "1.7B",
+      "batch": 1,
+      "seq": 512,
+      "stage": "t01-stage-e69185e4948a-r11",
+      "node": "n11",
+      "arm": "extension",
+      "status": "scout",
+      "speedup": 1.0735,
+      "source": "reuse of the unchanged skill inside a stage"
+    }
+  ],
   "transfer_results": [
     {
       "model": "1.7B",

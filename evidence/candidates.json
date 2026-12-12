@@ -90,6 +90,36 @@
     "source_investigations": 0
   },
   {
+    "stage": "t01-TLCD8uvM",
+    "id": "baseline",
+    "parent": null,
+    "operation": null,
+    "status": "baseline",
+    "scout": 1.0,
+    "measured_against": null,
+    "changed_hooks": null,
+    "hypothesis": "TorchTitan 标准 CE · selective AC · fused AdamW",
+    "outcome": "",
+    "model": null,
+    "api_tokens": null,
+    "source_investigations": 0
+  },
+  {
+    "stage": "t01-TLCD8uvM",
+    "id": "n01",
+    "parent": "baseline",
+    "operation": null,
+    "status": "inconclusive",
+    "scout": 1.000214434370391,
+    "measured_against": null,
+    "changed_hooks": null,
+    "hypothesis": "将 log_softmax 直接作用于未展平的 [B,S,V] 上进行 FP32 计算，用 nll_loss 求和并忽略 ignore_index，可避免 flatten 产生的连续拷贝开销并保持数值等价。",
+    "outcome": "留出数据、跨进程续训、四对复验通过；收益未超过 A/A 门槛",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 599,
+    "source_investigations": 0
+  },
+  {
     "stage": "t01-n853plb7",
     "id": "baseline",
     "parent": null,
@@ -492,6 +522,170 @@
     "outcome": "开发集校验通过；单对测速，尚未复验",
     "model": "volcengine/deepseek-v4.1-flash",
     "api_tokens": 8544,
+    "source_investigations": 0
+  },
+  {
+    "stage": "t01-stage-60ad1e38dc8d-r3",
+    "id": "n02",
+    "parent": "baseline",
+    "operation": "Improve",
+    "status": "verified",
+    "scout": 1.0648322593363737,
+    "measured_against": "baseline",
+    "changed_hooks": null,
+    "hypothesis": "前向/反向的FSDP参数聚合与拷贝占copy_约96%，保留已聚合bf16参数可减少反向重聚合；同时开启cublaslt提升mm效率，预期降低copy_与mm耗时。",
+    "outcome": "通过直接复验与留出续训",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 1386,
+    "source_investigations": 0
+  },
+  {
+    "stage": "t01-stage-60ad1e38dc8d-r3",
+    "id": "n03",
+    "parent": "n02",
+    "operation": "Improve",
+    "status": "verified",
+    "scout": 1.2657266133349472,
+    "measured_against": "baseline",
+    "changed_hooks": null,
+    "hypothesis": "当前 copy_ 有 70.6% 来自 FSDP::pre_backward 的参数重聚合，div/_chunk_cat 又来自 post_backward_reduce，说明瓶颈是 FSDP 梯度归约与通信准备，而非前向算子。将 grad_reduce_impl 改为 alias（单卡梯度汇总仅拷贝一次、省去除以 1 和再拷贝）可削减 post_backward_reduce 的 div/_chunk_cat 与部分 copy_，且数值逐位相同，预期提速。",
+    "outcome": "通过直接复验与留出续训",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 1528,
+    "source_investigations": 0
+  },
+  {
+    "stage": "t01-stage-054a38eadfb8-r11",
+    "id": "n04",
+    "parent": "n03",
+    "operation": "Improve",
+    "status": "rejected",
+    "scout": null,
+    "measured_against": "n03",
+    "changed_hooks": [
+      "clipped_adamw_step"
+    ],
+    "hypothesis": "上一版 clipped_adamw_step 的 Triton 内核使用了 `&`（BitAnd）被沙箱拒绝。本版改用 torch 原生多张量 API（torch._foreach_*）实现等价 fused AdamW，并把梯度裁剪系数折进更新前的第一步：先对整组梯度做一次 `torch._foreach_mul_(grads, clip_coef)` 原地缩放（等价于 trainer 原本的 clip 缩放，但省掉 trainer 侧的 foreach_mul 调度），再用 _foreach 一次性完成 m/v/p 更新。相比逐参数 Python 循环，_foreach 走单一多张量 lau",
+    "outcome": "ing modified inplace. This view was created inside a custom Function (or because an input was returned as-is) and the autograd logic to handle view+inplace would override the custom backward associated with the custom Function, leading to incorrect gradients. This behavior is forbidden. You can fix ",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 36030,
+    "source_investigations": 1
+  },
+  {
+    "stage": "t01-stage-054a38eadfb8-r11",
+    "id": "n05",
+    "parent": "n03",
+    "operation": "Improve",
+    "status": "rejected",
+    "scout": null,
+    "measured_against": "n03",
+    "changed_hooks": [
+      "clipped_adamw_step"
+    ],
+    "hypothesis": "n03 已把 grad_reduce_impl 改为 alias、压掉了 FSDP 拷贝；当前 profile 中最大耗时是 aten::_fused_adamw_（39.5%），紧随其后的是 _foreach_mul_（11.6%，全部来自 step 的裁剪缩放）与 _foreach_norm_（5.2%）。这两步都是全局裁剪的必经开销。方案是新增 clipped_adamw_step：用单次 multi-tensor Triton 内核把 g*clip_coef 折进 AdamW 更新，省掉 trainer 原本整组梯度原地缩放（_foreach_mul_）这一遍显存读写，同时保持数学完全",
+    "outcome": "ing modified inplace. This view was created inside a custom Function (or because an input was returned as-is) and the autograd logic to handle view+inplace would override the custom backward associated with the custom Function, leading to incorrect gradients. This behavior is forbidden. You can fix ",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 7092,
+    "source_investigations": 0
+  },
+  {
+    "stage": "t01-stage-054a38eadfb8-r11",
+    "id": "n06",
+    "parent": "n03",
+    "operation": "Improve",
+    "status": "rejected",
+    "scout": null,
+    "measured_against": "n03",
+    "changed_hooks": [
+      "clipped_adamw_step"
+    ],
+    "hypothesis": "n04/n05 失败原因不是数学，而是 hook 内对 DTensor 局部视图做了原地 _foreach_mul_，触发了 autograd 的 view+inplace 禁用。改用一次多张量 Triton 内核，把 clip_coef 折进 AdamW：先算 g = g.to(fp32) * clip_coef，再执行 m/v/p 更新，全程只在叶子分片张量上就地写，不构造任何 torch view 或 inplace 图算子；整个参数组只启动一次内核（宿主端预计算 counts/owner/starts 指针表），省掉 _foreach_mul_（11.6%）与 _fused_adamw",
+    "outcome": "[rank0]: triton.compiler.errors.CompilationError: at 14:13:\n诊断：Triton 内核编译失败。最常见的原因是在内核里用 for i in range(n) 遍历或查找张量（n 是运行期才能确定的值，Triton 不支持）。请在 hook 里（host 端）预先算好 block 到张量的映射（owner / starts 数组），内核里只用 tl.load(owner + pid) 取张量下标；并删除所有用不到的内核函数。",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 22513,
+    "source_investigations": 2
+  },
+  {
+    "stage": "t01-stage-054a38eadfb8-r11",
+    "id": "n07",
+    "parent": "n03",
+    "operation": "Improve",
+    "status": "rejected",
+    "scout": null,
+    "measured_against": "n03",
+    "changed_hooks": null,
+    "hypothesis": "",
+    "outcome": "HookError: hook 'adamw_step': 不允许的语法 While",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 47862,
+    "source_investigations": 2
+  },
+  {
+    "stage": "t01-stage-054a38eadfb8-r11",
+    "id": "n08",
+    "parent": "n03",
+    "operation": "Improve",
+    "status": "rejected",
+    "scout": null,
+    "measured_against": "n03",
+    "changed_hooks": [
+      "clipped_adamw_step"
+    ],
+    "hypothesis": "父代 n03 已通过 alias 归约把 FSDP 通信开销压掉，当前 profile 里最大单点是 aten::_fused_adamw_（39.5%），其次是全部来自 step 裁剪缩放的 _foreach_mul_（11.6%）和 _foreach_norm_（5.2%）。n04/n05 失败于 hook 内对 DTensor 局部视图做原地 _foreach_mul_ 触发 autograd view+inplace 禁令；n06/n07 失败于 Triton 内核写法（内核里循环查找张量、使用了不被允许的 While 语法）。本次改用纯 torch 的多张量实现 clipped_ad",
+    "outcome": "Independent AdamW replay failed for weight at update 2: 14528279356 ULP > 5950616856 (baseline 743827106 ULP)",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 7567,
+    "source_investigations": 0
+  },
+  {
+    "stage": "t01-stage-054a38eadfb8-r11",
+    "id": "n09",
+    "parent": "n03",
+    "operation": "Improve",
+    "status": "rejected",
+    "scout": null,
+    "measured_against": "n03",
+    "changed_hooks": [
+      "clipped_adamw_step"
+    ],
+    "hypothesis": "实现 clipped_adamw_step：一次多张量 Triton 内核，宿主端预先算好 owner/starts/counts 映射（每个 block 属于哪个张量），内核里用 tl.load(owner+pid) 取张量下标，不循环查找。内核内先算 g = g_fp32 * clip_coef，再执行 m/v/p 更新，全程只在叶子分片张量上就地写，不构造任何 torch 中间视图、不做任何 _foreach_mul_（避开 n04/n05 的 view+inplace autograd 报错），也避免 n08 的数值偏差（所有中间量在 FP32 内计算，m/v 按原 dtype 写回但",
+    "outcome": "[rank0]: triton.compiler.errors.CompilationError: at 12:8:\n诊断：Triton 内核编译失败。最常见的原因是在内核里用 for i in range(n) 遍历或查找张量（n 是运行期才能确定的值，Triton 不支持）。请在 hook 里（host 端）预先算好 block 到张量的映射（owner / starts 数组），内核里只用 tl.load(owner + pid) 取张量下标；并删除所有用不到的内核函数。",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 36710,
+    "source_investigations": 0
+  },
+  {
+    "stage": "t01-stage-054a38eadfb8-r11",
+    "id": "n10",
+    "parent": "n03",
+    "operation": "Improve",
+    "status": "rejected",
+    "scout": null,
+    "measured_against": "n03",
+    "changed_hooks": [
+      "loss"
+    ],
+    "hypothesis": "父代 n03 已有 1.27x，剩余最大单点是 _fused_adamw_（39.5%）。但 clipped_adamw_step 方向已连续失败 5 次（autograd view+inplace、Triton 循环查找编译失败、ULP 校验失败），且梯度范数与 _foreach_mul_ 也必须在外部计算，风险高、收益不确定。改走未被尝试的 loss 方向：profile 中 aten::mm 占 16.4%、_foreach_mul_ 占 11.6%、mul 占 1.7%，其中一部分来自当前 F.cross_entropy(pred.flatten(0,1).float(), ...) ",
+    "outcome": "[rank0]: RuntimeError: element 0 of tensors does not require grad and does not have a grad_fn",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 8126,
+    "source_investigations": 0
+  },
+  {
+    "stage": "t01-stage-054a38eadfb8-r11",
+    "id": "n11",
+    "parent": "n03",
+    "operation": "Improve",
+    "status": "rejected",
+    "scout": null,
+    "measured_against": "n03",
+    "changed_hooks": [
+      "clipped_adamw_step"
+    ],
+    "hypothesis": "父代 n03 已通过 alias 梯度和 cublaslt 达 1.27x；profile 中最大单点是 aten::_fused_adamw_（39.5%）。此前 clipped_adamw_step 方向 5 次失败：n04/n05 因在 DTensor 局部视图上做原地 _foreach_mul_ 触发 autograd view+inplace 报错；n06/n09 因 Triton 内核编译失败；n08 因 ULP 校验不通过。关键区别在于：n08 的 ULP 失败是数值精度问题，而非机制问题——我的做法是在内核中把 m/v 更新与 p 更新都严格按 FP32 梯形逐一计算，并严格使",
+    "outcome": "step 4 loss drift 8.27e-02 exceeds 6e-02",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 8487,
     "source_investigations": 0
   },
   {
