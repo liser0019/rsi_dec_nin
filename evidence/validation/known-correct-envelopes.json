@@ -54,8 +54,10 @@
     }
   ],
   "candidate": {
+    "skill": "fused-clip-adamw",
     "model": "0.6B",
     "updates": 6,
+    "audit_trajectory_check": "accepted",
     "compared": "the fused clipping-and-AdamW kernel verified on 1.7B (n111) against the 0.6B incumbent plan",
     "drift": {
       "loss": 8.50461846019721e-05,
@@ -97,6 +99,7 @@
         }
       }
     },
+    "trajectory_check_20_updates": "rejected: step 7 grad_norm drift 1.32e+00 exceeds 1e+00",
     "speed_against_the_incumbent": {
       "pairs": [
         1.0354,
@@ -106,6 +109,43 @@
       ],
       "median": 0.9953,
       "how": "the kernel verified on 1.7B, unchanged, added to the 0.6B incumbent; no model call"
+    },
+    "update_7_from_a_shared_state": {
+      "runs": {
+        "A-native-to-native": {
+          "state_after_update_6_from": "A-native",
+          "update_7_optimizer": "native",
+          "loss": 10.030912,
+          "grad_norm": 3.003,
+          "parameter_sum_after_update_7": 65264.957121
+        },
+        "A-native-to-fused": {
+          "state_after_update_6_from": "A-native",
+          "update_7_optimizer": "fused",
+          "loss": 10.030912,
+          "grad_norm": 3.003,
+          "parameter_sum_after_update_7": 65264.957225
+        },
+        "B-fused-to-native": {
+          "state_after_update_6_from": "B-fused",
+          "update_7_optimizer": "native",
+          "loss": 10.031572,
+          "grad_norm": 6.96,
+          "parameter_sum_after_update_7": 65359.179794
+        },
+        "B-fused-to-fused": {
+          "state_after_update_6_from": "B-fused",
+          "update_7_optimizer": "fused",
+          "loss": 10.031572,
+          "grad_norm": 6.96,
+          "parameter_sum_after_update_7": 65359.179934
+        }
+      },
+      "parameter_sum_after_update_6": {
+        "A-native": 65780.659,
+        "B-fused": 65778.172
+      },
+      "update_7_loss_and_grad_norm_depend_only_on_the_saved_state": true
     }
   }
 }

@@ -24,11 +24,21 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
+from experiment import numerics  # noqa: E402
 from experiment.impl_contract import BASELINE  # noqa: E402
 from verify import adamw_replay  # noqa: E402
 
 OUT = ROOT / "evidence" / "validation"
 REFERENCE_CE = BASELINE["ce"]
+
+
+def verdict(reference, candidate):
+    """The search task's own decision on a trajectory, as a string for the record."""
+    try:
+        numerics.compare_trajectory(reference, candidate)
+        return "accepted"
+    except ValueError as exc:
+        return f"rejected: {exc}"
 
 
 def drift(reference, candidate):
@@ -133,7 +143,41 @@ def run():
     }
 
 
-def summarize(directory):
+def fork_diagnosis(directory):
+    """Update 7 run from a saved state, with either optimizer path.
+
+    Two runs stop after update 6 (one per path) and keep their state; update 7 is
+    then run from each state with each path. If loss and gradient norm at update 7
+    depend only on the saved state, the deviation seen at that update comes from the
+    earlier updates, not from the update-7 computation.
+    """
+    directory = Path(directory)
+    load = lambda name: json.loads((directory / name / "resume.json").read_text())
+    rows = {}
+    for source in ("A-native", "B-fused"):
+        for path in ("native", "fused"):
+            run = load(f"{source}-to-{path}")
+            metric = run["metrics"][-1]
+            rows[f"{source}-to-{path}"] = {
+                "state_after_update_6_from": source,
+                "update_7_optimizer": path,
+                "loss": round(metric["loss"], 6),
+                "grad_norm": round(metric["grad_norm"], 3),
+                "parameter_sum_after_update_7": round(run["param_digest"]["sum"], 6),
+            }
+    after6 = {
+        name: round(json.loads((directory / name / "save.json").read_text())["param_digest"]["sum"], 3)
+        for name in ("A-native", "B-fused")
+    }
+    only_state = len({(row["loss"], row["grad_norm"]) for row in rows.values()}) == 2
+    return {
+        "runs": rows,
+        "parameter_sum_after_update_6": after6,
+        "update_7_loss_and_grad_norm_depend_only_on_the_saved_state": only_state,
+    }
+
+
+def summarize(directory, fork=None):
     directory = Path(directory)
     plan = json.loads((directory / "base06.json").read_text())
     plan["optimizer_impl"] = "fused"
@@ -165,9 +209,13 @@ def summarize(directory):
             for key in ("fused", "foreach")
         },
     }
+    base_audit = json.loads((directory / "mig-audit-base/audit.json").read_text())
+    hook_audit = json.loads((directory / "mig-audit-hook/audit.json").read_text())
     fused_kernel = {
+        "skill": "fused-clip-adamw",
         "model": "0.6B",
         "updates": 6,
+        "audit_trajectory_check": verdict(base_audit, hook_audit),
         "compared": "the fused clipping-and-AdamW kernel verified on 1.7B (n111) against the 0.6B incumbent plan",
         "drift": drift(
             json.loads((directory / "mig-audit-base/audit.json").read_text()),
@@ -217,6 +265,7 @@ def summarize(directory):
                 }
         if kernels:
             report["candidate"]["over_20_updates_against_the_native_path"] = kernels
+        report["candidate"]["trajectory_check_20_updates"] = verdict(twenty, load("m2-c1"))
     if all(
         (directory / f"m2-{name}/time.json").is_file()
         for name in ("b1", "b2", "b3", "b4", "c1", "c2", "c3", "c4")
@@ -236,14 +285,17 @@ def summarize(directory):
             "median": round(statistics.median(ratios), 4),
             "how": "the kernel verified on 1.7B, unchanged, added to the 0.6B incumbent; no model call",
         }
+    if fork:
+        report["candidate"]["update_7_from_a_shared_state"] = fork_diagnosis(fork)
     return report
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--summarize", type=Path)
+    parser.add_argument("--fork", type=Path, help="directory of the shared-state update-7 runs")
     args = parser.parse_args()
-    report = summarize(args.summarize) if args.summarize else run()
+    report = summarize(args.summarize, args.fork) if args.summarize else run()
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "known-correct-envelopes.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     print(json.dumps(report, indent=2, ensure_ascii=False))

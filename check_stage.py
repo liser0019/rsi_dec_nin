@@ -10,7 +10,7 @@ from evolve import ROOT, read, scores, sha, write
 from experiment.stage_recipe import stage_identity
 
 
-def verify_pairs(folder, pairs, expected):
+def verify_pairs(folder, pairs, expected, bounds=None):
     if len(pairs) != 4 or [pair["order"] for pair in pairs] != ["BC", "CB", "BC", "CB"]:
         raise ValueError("Expected four alternating pairs")
     measured = []
@@ -25,7 +25,7 @@ def verify_pairs(folder, pairs, expected):
         # correct custom kernel whose timing runs legitimately drift from baseline.
         from experiment import numerics
 
-        numerics.compare_trajectory(b, c)
+        numerics.compare_trajectory(b, c, bounds)
         measured.append(
             {"steady": b["steady_seconds"] / c["steady_seconds"], "e2e": b["e2e_seconds"] / c["e2e_seconds"]}
         )
@@ -136,6 +136,37 @@ def _verify_stage(folder, s, stage, contract=None):
     ledger = read(folder / "gpu-ledger.json")
     if any(j["status"] == "started" for j in ledger.values()):
         raise ValueError("Unfinished GPU reservations")
+    profile = stage.get("tolerance_profile")
+    if profile and profile.get("members"):
+        # The bounds must be the ones measured on this task and frozen before the
+        # search, recomputed here from the calibration runs: twice the largest drift
+        # between the recorded members, and the replay budget from their own audits.
+        from experiment import numerics
+
+        from verify import adamw_replay as replay
+
+        folder_runs = {}
+        for member in profile["members"]:
+            accepted = {}
+            for mode in ("audit", "time"):
+                path = folder / "trials" / f"calibration-{member}" / f"{mode}-accepted.json"
+                if not path.is_file():
+                    raise ValueError(f"Calibration run {member}/{mode} is missing")
+                accepted[mode] = read(path)
+            folder_runs[member] = accepted
+        runs = {member: run["time"] for member, run in folder_runs.items()}
+        if numerics.measure_envelope(runs) != profile["measured"]:
+            raise ValueError("Recorded calibration does not match its runs")
+        if numerics.bounds_from_measured(profile["measured"]) != profile["bounds"]:
+            raise ValueError("Numerical bounds were not derived from the recorded calibration")
+        baseline = {
+            quantity: max(replay(run["audit"])["max_ulp"][quantity] for run in folder_runs.values())
+            for quantity in ("weight", "first_moment", "second_moment")
+        }
+        if baseline != profile.get("optimizer_baseline_ulp"):
+            raise ValueError("Optimizer replay budget was not derived from the recorded calibration")
+        if any(stage["tolerance"].get(key) != value for key, value in profile["bounds"].items()):
+            raise ValueError("Published tolerance differs from the frozen bounds")
     first = stage["start_round"] + 1
     extra = stage["arms"]["extension"]
     if [r["id"] for r in extra] != [f"n{i:02d}" for i in range(first, first + len(extra))]:
@@ -237,8 +268,18 @@ def _verify_stage(folder, s, stage, contract=None):
                 # record cites must exist in this experiment with the reported result.
                 if ctx["experience"].get("lessons") != load_lessons():
                     raise ValueError("Experience lessons differ from the repository's")
-                from experiment.experience import load_skills
+                from experiment.experience import load_reflections, load_skills
 
+                # Reflections are checked against the repository: everything shown to
+                # the model must be a stored note, unchanged. Notes are appended to,
+                # never edited, so later notes do not affect earlier stages.
+                stored = {note["id"]: note for note in load_reflections()}
+                for note in ctx["experience"].get("reflections") or []:
+                    known = stored.get(note.get("id"))
+                    if known is None or any(
+                        note.get(key) != known.get(key) for key in ("insight", "strategy", "facts_used")
+                    ):
+                        raise ValueError("A reflection shown to the model differs from the repository's")
                 mode = stage.get("experience")
                 if isinstance(mode, str):
                     # (The first experience stage predates modes and recorded `True`.)
@@ -428,7 +469,12 @@ def _verify_stage(folder, s, stage, contract=None):
                 raise ValueError("GPU accounting mismatch")
         for node, check in stage["checks"].get(arm, {}).items():
             if "pairs" in check:
-                verify_pairs(folder, check["pairs"], check["aggregate"]["score"])
+                verify_pairs(
+                    folder,
+                    check["pairs"],
+                    check["aggregate"]["score"],
+                    stage.get("tolerance_profile", {}).get("bounds"),
+                )
                 total_pairs += 4
             if check["verified"] and (
                 not check.get("holdout")
@@ -459,7 +505,9 @@ def _verify_stage(folder, s, stage, contract=None):
         ] != cid:
             raise ValueError("Unequal-time selection in control comparison")
     if direct["pairs"]:
-        verify_pairs(folder, direct["pairs"], direct["score"])
+        verify_pairs(
+            folder, direct["pairs"], direct["score"], stage.get("tolerance_profile", {}).get("bounds")
+        )
         total_pairs += 4
     baseline = stage.get("baseline_direct")
     if baseline:
@@ -467,7 +515,9 @@ def _verify_stage(folder, s, stage, contract=None):
         # every pair must have run on the original plan, never on the lineage's.
         from experiment.impl_contract import BASELINE as ORIGINAL_PLAN
 
-        verify_pairs(folder, baseline["pairs"], baseline["score"])
+        verify_pairs(
+            folder, baseline["pairs"], baseline["score"], stage.get("tolerance_profile", {}).get("bounds")
+        )
         champion = next(n for n in s["nodes"] if n["id"] == stage["champion"])
         if baseline["candidate"] != stage["champion"] or "hooks" not in champion["recipe"]:
             raise ValueError("Baseline comparison does not measure the champion")

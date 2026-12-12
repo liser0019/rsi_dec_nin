@@ -357,7 +357,8 @@ def run_hooks(req, parent, packet):
         "- 如果提供了 experience：lessons 是过往实验沉淀的经验（每条都附有证据），record 是从实验记录自动统计的已确认改进、"
         "没有收益的方向和反复出现的失败原因。请先阅读它们再决定方向；它们描述的是当时的条件，是否适用于当前实现仍需你判断。"
         + req.get("experience", {}).get("skill_use", "")
-        + "\n"
+        + "\n- 如果提供了 reflections：它们是对过往实验事件的复盘笔记，由模型撰写，所依据的事实和数字已由程序核对。"
+        "其中标明为猜测的部分尚未验证，不要当作事实使用。\n" + "\n"
         "只输出 JSON：{hypothesis, claim, hooks}（使用了 reuse_skill 时可以省略 hooks）。hypothesis 说明改了什么、为什么可能更快；"
         "claim 说明为什么认为这不改变训练数学；hooks 是 {hook名: 函数源码}，只包含你新增或改写的 hook。\n"
     )
@@ -469,6 +470,14 @@ def run_hooks(req, parent, packet):
                 )
                 if skill is None:
                     raise ValueError(f"不能复用技能 {reused!r}（不存在、不可执行，或本阶段未启用技能）")
+                # Applicability is decided by the program from the record, not by the
+                # model: a skill with a measured "no gain" or a failed check on this
+                # model size is not offered for unchanged reuse.
+                if str(skill.get("applicability", "")).startswith("not_recommended"):
+                    raise ValueError(
+                        f"技能 {reused!r} 在本任务的模型规模上已有“没有提速”或“未通过数值检查”的记录，不能原样复用。"
+                        "如果你有记录中没有的新机制，请自己写出完整代码。"
+                    )
                 submitted = {skill["hook"]: skill["implementation"], **submitted}
             if not submitted:
                 raise ValueError("必须至少提交一个要新增或改写的 hook，或用 reuse_skill 复用一个技能")

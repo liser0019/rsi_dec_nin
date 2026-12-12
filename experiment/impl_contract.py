@@ -223,7 +223,7 @@ def install_grad_reduce(mode):
     pg.foreach_reduce = reduce_without_identity_passes
 
 
-def apply(plan, *, trainer, config, device):
+def apply(plan, *, trainer, config, device, strict=True):
     """Install a validated plan on a freshly built Trainer. Returns the effective settings
     read back from the live objects, which the audit compares with the plan."""
     import torch
@@ -233,8 +233,10 @@ def apply(plan, *, trainer, config, device):
     if plan["activation_checkpoint"] != config.activation_checkpoint.mode:
         raise RuntimeError("activation_checkpoint 必须在构建 Trainer 之前应用")
     effective["activation_checkpoint"] = config.activation_checkpoint.mode
-    if plan["optimizer_impl"] != config.optimizer.implementation:
+    if strict and plan["optimizer_impl"] != config.optimizer.implementation:
         raise RuntimeError("optimizer_impl 必须在构建 Trainer 之前应用")
+    # A calibration run (strict=False) executes one of PyTorch's own optimizers in
+    # place of the plan's; the audit reports the one that actually ran.
     effective["optimizer_impl"] = config.optimizer.implementation
     if plan["fsdp_reshard_after_forward"] != config.parallelism.fsdp_reshard_after_forward:
         raise RuntimeError("fsdp_reshard_after_forward 必须在构建 Trainer 之前应用")

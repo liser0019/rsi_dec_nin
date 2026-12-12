@@ -52,6 +52,16 @@
       "investigation_tools": "experience-code"
     },
     {
+      "stage": "t01-stage-47b828a0822a-r10",
+      "campaign_sha256": "474ae7326ca6066e400d2793cbf2f5206a363b93ad8f3ba26014441cc152b2ee",
+      "model": "0.6B",
+      "contract": "T02-qwen3-1.7b-v4",
+      "anchor": "n06",
+      "champion": "n06",
+      "rounds_in_stage": 1,
+      "investigation_tools": "none"
+    },
+    {
       "stage": "t01-stage-47b828a0822a-r15",
       "campaign_sha256": "f65b355403f0f44befa97ccdbd08c9ca8dae3d4d562bdd804ed26797f242d2b3",
       "model": "0.6B",

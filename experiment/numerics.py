@@ -41,9 +41,83 @@ LATE_GRAD_NORM_REL_MAX = 1.0
 DIVERGENCE_FACTOR = 4.0  # kept for the record / dashboard; rule uses monotonic run
 
 
-def late_loss_bound(n_steps: int) -> float:
+# The bounds themselves. These values were calibrated once, on Qwen3-1.7B with
+# activation checkpointing off; every stage archived before per-task calibration
+# was judged with them and is re-verified with them. A new stage measures its own
+# (see `measure_envelope`) and freezes them before the first candidate.
+DEFAULT_BOUNDS = {
+    "step1_rel_tol": STEP1_REL_TOL,  # forward/backward before any update: fixed
+    "late_loss_rel_max_6": LATE_LOSS_REL_MAX,
+    "late_loss_rel_per_step_20": LATE_LOSS_REL_MAX_PER_STEP,
+    "late_grad_norm_rel_max": LATE_GRAD_NORM_REL_MAX,
+}
+CALIBRATION_MARGIN = 2.0  # bounds sit at twice the largest drift between known-correct members
+
+
+def late_loss_bound(n_steps: int, bounds=None) -> float:
     """Per-step loss bound for a trajectory of n_steps, from the measured calibration."""
-    return max(LATE_LOSS_REL_MAX, LATE_LOSS_REL_MAX_PER_STEP * n_steps)
+    bounds = bounds or DEFAULT_BOUNDS
+    return max(bounds["late_loss_rel_max_6"], bounds["late_loss_rel_per_step_20"] * n_steps)
+
+
+def check_bounds(bounds):
+    expected = set(DEFAULT_BOUNDS)
+    if not isinstance(bounds, dict) or set(bounds) != expected:
+        raise ValueError(f"bounds must have exactly the keys {sorted(expected)}")
+    if any(not (isinstance(value, (int, float)) and value > 0) for value in bounds.values()):
+        raise ValueError("bounds must be positive numbers")
+    if bounds["step1_rel_tol"] != STEP1_REL_TOL:
+        raise ValueError("the step-1 tolerance is fixed: no optimizer difference can exist there")
+    return bounds
+
+
+def measure_envelope(runs):
+    """Drift between known-correct implementations, from their timing runs.
+
+    `runs` maps a member name to a 20-update result whose `metrics` carry the
+    per-update loss and gradient norm. Every member is compared with the first,
+    the one candidates are measured against.
+    """
+    names = list(runs)
+    if len(names) < 2:
+        raise ValueError("calibration needs at least two known-correct implementations")
+    loss6 = loss20 = norm6 = norm20 = 0.0
+    first = runs[names[0]]["metrics"]
+    for name in names[1:]:
+        other = runs[name]["metrics"]
+        if len(first) != len(other):
+            raise ValueError("calibration runs have different lengths")
+        for index, (x, y) in enumerate(zip(first, other)):
+            loss = abs(y["loss"] - x["loss"]) / abs(x["loss"])
+            norm = abs(y["grad_norm"] - x["grad_norm"]) / abs(x["grad_norm"])
+            if index < 6:
+                loss6, norm6 = max(loss6, loss), max(norm6, norm)
+            loss20, norm20 = max(loss20, loss), max(norm20, norm)
+    measured = {
+        "loss_rel_max_first_6_updates": loss6,
+        "loss_rel_max_20_updates": loss20,
+        "grad_norm_rel_max_first_6_updates": norm6,
+        "grad_norm_rel_max_20_updates": norm20,
+    }
+    if loss20 == 0 and norm20 == 0:
+        raise ValueError("the calibration members produced identical trajectories; nothing was measured")
+    return measured
+
+
+def bounds_from_measured(measured, margin=CALIBRATION_MARGIN):
+    if any(value <= 0 for value in measured.values()):
+        # A bound of zero would reject every implementation that is not bit-identical
+        # to the reference member, which no correct implementation is guaranteed to be.
+        raise ValueError(
+            f"calibration measured no difference for {sorted(k for k, v in measured.items() if v <= 0)}"
+        )
+    bounds = dict(DEFAULT_BOUNDS)
+    bounds["late_loss_rel_max_6"] = margin * measured["loss_rel_max_first_6_updates"]
+    bounds["late_loss_rel_per_step_20"] = margin * measured["loss_rel_max_20_updates"] / 20
+    bounds["late_grad_norm_rel_max"] = margin * max(
+        measured["grad_norm_rel_max_first_6_updates"], measured["grad_norm_rel_max_20_updates"]
+    )
+    return check_bounds(bounds)
 
 
 OPTIMIZER_ULP_FACTOR = 8
@@ -74,7 +148,11 @@ def _rel_drift(ref: float, actual: float) -> float:
     return abs(actual - ref) / max(abs(ref), 1e-12)
 
 
-def compare_trajectory(reference, actual):
+def compare_trajectory(reference, actual, bounds=None):
+    """`bounds` are the stage's frozen bounds (see DEFAULT_BOUNDS); when omitted the
+    archived 1.7B calibration applies, as every stage judged before per-task
+    calibration was."""
+
     """Decide numerical correctness with calibrated, role-aware tolerances.
 
     What each check is FOR (calibrated against two known-correct PyTorch AdamW
@@ -110,7 +188,8 @@ def compare_trajectory(reference, actual):
     r1, a1 = reference["metrics"][0], actual["metrics"][0]
     if r1["step"] != a1["step"] or r1["tokens"] != a1["tokens"]:
         raise ValueError("step/token count differs at step 1")
-    for key, tol in (("loss", STEP1_REL_TOL), ("grad_norm", STEP1_REL_TOL)):
+    bounds = check_bounds(bounds) if bounds else DEFAULT_BOUNDS
+    for key, tol in (("loss", bounds["step1_rel_tol"]), ("grad_norm", bounds["step1_rel_tol"])):
         d = _rel_drift(r1[key], a1[key])
         worst[key] = d
         if d > tol:
@@ -133,11 +212,11 @@ def compare_trajectory(reference, actual):
     # --- later steps: every step within a loose bound, and no monotonic blow-up -
     drifts = {"loss": [], "grad_norm": []}
     n_steps = len(reference["metrics"])
-    loss_bound = late_loss_bound(n_steps)
+    loss_bound = late_loss_bound(n_steps, bounds)
     for expected, got in zip(reference["metrics"], actual["metrics"]):
         if expected["step"] != got["step"] or expected["tokens"] != got["tokens"]:
             raise ValueError(f"step/token count differs at step {expected['step']}")
-        for key, bound in (("loss", loss_bound), ("grad_norm", LATE_GRAD_NORM_REL_MAX)):
+        for key, bound in (("loss", loss_bound), ("grad_norm", bounds["late_grad_norm_rel_max"])):
             d = _rel_drift(expected[key], got[key])
             worst[key] = max(worst[key], d)
             drifts[key].append(d)

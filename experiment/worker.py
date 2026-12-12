@@ -136,6 +136,11 @@ def run():
         if (hooks is not None and base_plan)
         else recipe.get("fsdp_reshard_after_forward", "default")
     )
+    # Validation only, never reachable from a candidate: run one of PyTorch's own
+    # optimizers as a calibration member (for-loop is outside the T02 contract).
+    override = os.environ.get("T01_VALIDATION_OPTIMIZER")
+    if override:
+        config.optimizer.implementation = override
     config.metrics.log_freq = 1
     grad_reduce = (
         base_plan.get("grad_reduce_impl", "fsdp")
@@ -351,7 +356,13 @@ def run():
     elif impl is not None:
         from impl_contract import apply as apply_impl
 
-        effective = apply_impl(impl, trainer=trainer, config=config, device=trainer.device)
+        effective = apply_impl(
+            impl,
+            trainer=trainer,
+            config=config,
+            device=trainer.device,
+            strict=not os.environ.get("T01_VALIDATION_OPTIMIZER"),
+        )
     elif recipe["ce"] != validate(BASELINE)["ce"]:
         compiled = compile(recipe["ce"], "<candidate-ce>", "eval")
         trainer.loss_fn.fn = lambda pred, labels: eval(

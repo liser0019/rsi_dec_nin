@@ -1,0 +1,29 @@
+[
+  {
+    "stage": "t01-stage-47b828a0822a-r10",
+    "model": "0.6B",
+    "bounds": {
+      "step1_rel_tol": 0.001,
+      "late_loss_rel_max_6": 0.0029628643120695555,
+      "late_loss_rel_per_step_20": 0.00027281730825433304,
+      "late_grad_norm_rel_max": 0.2986809129004927
+    },
+    "members": [
+      "fused",
+      "foreach",
+      "for-loop"
+    ],
+    "measured": {
+      "loss_rel_max_first_6_updates": 0.0014814321560347777,
+      "loss_rel_max_20_updates": 0.00272817308254333,
+      "grad_norm_rel_max_first_6_updates": 0.01861855639842913,
+      "grad_norm_rel_max_20_updates": 0.14934045645024635
+    },
+    "optimizer_baseline_ulp": {
+      "weight": 582981948.0,
+      "first_moment": 23177423104.0,
+      "second_moment": 3042519284.0
+    },
+    "rule": "measured on this task before the first candidate: bounds are twice the largest drift between three known-correct PyTorch optimizers (fused, foreach, for-loop) under the incumbent plan; the step-1 tolerance is fixed; frozen, never adjusted for a candidate"
+  }
+]

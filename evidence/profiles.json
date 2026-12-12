@@ -186,6 +186,95 @@
     "unit": "share of summed CUDA kernel duration, not wall time"
   },
   {
+    "stage": "t01-stage-47b828a0822a-r10",
+    "of_implementation": "n06",
+    "top_ops": [
+      {
+        "op": "aten::_fused_adamw_",
+        "ms": 204.8,
+        "pct": 28.45
+      },
+      {
+        "op": "aten::mm",
+        "ms": 122.08,
+        "pct": 16.96
+      },
+      {
+        "op": "aten::copy_",
+        "ms": 75.7,
+        "pct": 10.52
+      },
+      {
+        "op": "aten::_foreach_mul_",
+        "ms": 59.89,
+        "pct": 8.32
+      },
+      {
+        "op": "aten::mul",
+        "ms": 33.47,
+        "pct": 4.65
+      },
+      {
+        "op": "aten::_chunk_cat",
+        "ms": 32.95,
+        "pct": 4.58
+      },
+      {
+        "op": "aten::_log_softmax_backward_data",
+        "ms": 26.12,
+        "pct": 3.63
+      },
+      {
+        "op": "aten::_foreach_norm",
+        "ms": 26.05,
+        "pct": 3.62
+      }
+    ],
+    "call_sites": {
+      "aten::_fused_adamw_": [
+        {
+          "site": "Optimizer.step#AdamW.step",
+          "pct_of_op": 100.0
+        }
+      ],
+      "aten::mm": [
+        {
+          "site": "step (model forward/backward, loss, clipping)",
+          "pct_of_op": 100.0
+        }
+      ],
+      "aten::copy_": [
+        {
+          "site": "step (model forward/backward, loss, clipping)",
+          "pct_of_op": 51.0
+        },
+        {
+          "site": "FSDP::pre_forward",
+          "pct_of_op": 49.0
+        }
+      ],
+      "aten::_foreach_mul_": [
+        {
+          "site": "step (model forward/backward, loss, clipping)",
+          "pct_of_op": 100.0
+        }
+      ],
+      "aten::mul": [
+        {
+          "site": "step (model forward/backward, loss, clipping)",
+          "pct_of_op": 100.0
+        }
+      ],
+      "aten::_chunk_cat": [
+        {
+          "site": "FSDP::post_backward_reduce",
+          "pct_of_op": 100.0
+        }
+      ]
+    },
+    "unit": "share of summed CUDA kernel duration, not wall time"
+  },
+  {
     "stage": "t01-stage-47b828a0822a-r15",
     "of_implementation": "n06",
     "top_ops": [

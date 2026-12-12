@@ -492,5 +492,143 @@ class SkillTests(unittest.TestCase):
             build([], load_lessons(), "other")
 
 
+class CalibrationTests(unittest.TestCase):
+    """Per-task numerical bounds: measured from known-correct implementations, frozen."""
+
+    def runs(self, first, second, same_loss=False):
+        def metrics(values, loss_offset):
+            return [
+                {
+                    "step": i + 1,
+                    "loss": 10.0 + 0.001 * (i % 3) + loss_offset,
+                    "grad_norm": value,
+                    "tokens": 1024 * (i + 1),
+                }
+                for i, value in enumerate(values)
+            ]
+
+        return {
+            "fused": {"metrics": metrics(first, 0.0)},
+            "foreach": {"metrics": metrics(second, 0.0 if same_loss else 5e-4)},
+        }
+
+    def test_bounds_are_twice_the_measured_drift_with_a_fixed_step_one(self):
+        from experiment import numerics
+
+        measured = numerics.measure_envelope(
+            self.runs([1.0] * 20, [1.0, 1.1] + [1.0] * 6 + [1.3] + [1.0] * 11)
+        )
+        self.assertAlmostEqual(measured["grad_norm_rel_max_first_6_updates"], 0.1)
+        self.assertAlmostEqual(measured["grad_norm_rel_max_20_updates"], 0.3)
+        bounds = numerics.bounds_from_measured(measured)
+        self.assertAlmostEqual(bounds["late_grad_norm_rel_max"], 0.6)
+        self.assertEqual(bounds["step1_rel_tol"], numerics.STEP1_REL_TOL)
+        with self.assertRaises(ValueError):
+            numerics.check_bounds({**bounds, "step1_rel_tol": 0.5})
+        with self.assertRaises(ValueError):
+            numerics.check_bounds({**bounds, "late_grad_norm_rel_max": -1})
+
+    def test_identical_members_are_not_a_calibration(self):
+        from experiment import numerics
+
+        with self.assertRaises(ValueError):
+            numerics.measure_envelope(self.runs([1.0] * 20, [1.0] * 20, same_loss=True))
+        with self.assertRaises(ValueError):
+            numerics.measure_envelope({"fused": {"metrics": []}})
+        # A quantity on which the members do not differ cannot define a bound.
+        measured = numerics.measure_envelope(self.runs([1.0] * 20, [1.1] * 20))
+        with self.assertRaises(ValueError):
+            numerics.bounds_from_measured({**measured, "loss_rel_max_20_updates": 0.0})
+
+    def test_a_stage_passes_its_frozen_bounds_to_the_comparison(self):
+        from experiment import numerics
+
+        def audit(norms):
+            return {
+                "device": "d",
+                "torch": "t",
+                "nparams": 1,
+                "data_sha256": "x",
+                "samples": [],
+                "metrics": [
+                    {"step": i + 1, "loss": 10.0, "grad_norm": n, "tokens": 1024} for i, n in enumerate(norms)
+                ],
+            }
+
+        reference, candidate = audit([20.0, 5.0, 6.0]), audit([20.0, 5.0, 6.0])
+        candidate["metrics"][2]["grad_norm"] = 12.0  # a 100% drift at step 3
+        numerics.compare_trajectory(reference, candidate)  # inside the archived bound of 1.0
+        with self.assertRaises(ValueError):
+            numerics.compare_trajectory(
+                reference, candidate, {**numerics.DEFAULT_BOUNDS, "late_grad_norm_rel_max": 0.5}
+            )
+        candidate["metrics"][1]["grad_norm"] = 5.005
+        with self.assertRaises(ValueError):  # step 1 stays strict whatever the later bounds
+            candidate["metrics"][0]["grad_norm"] = 20.1
+            numerics.compare_trajectory(reference, candidate, numerics.DEFAULT_BOUNDS)
+
+
+class ReflectionTests(unittest.TestCase):
+    """A reflection may only state what the recorded facts support."""
+
+    def setUp(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "experiment"))
+        self.addCleanup(sys.path.pop, 0)
+        import reflect
+
+        self.reflect = reflect
+        self.facts = [
+            {"id": "f1", "text": "技能在 1.7B 上的稳态提速为 1.086"},
+            {"id": "f2", "text": "同一实现在 0.6B 上的四组测速中位数为 0.9953"},
+            {"id": "f3", "text": "诊断实验表明第 7 步的 loss 只取决于出发状态"},
+        ]
+
+    def note(self, **changes):
+        note = {
+            "insight": "该实现在 1.7B 上有提速，在 0.6B 上四组测速中位数为 0.9953，未超过噪声门槛。",
+            "speculation": "这是猜测，尚未验证：收益可能与模型规模有关。",
+            "strategy": "迁移前先在目标规模上重新测速。",
+            "facts_used": ["f1", "f2", "f3"],
+        }
+        return {**note, **changes}
+
+    def test_a_note_must_account_for_every_fact(self):
+        out = self.reflect.facts_only(self.note(), self.facts)
+        self.assertEqual(out["facts_used"], ["f1", "f2", "f3"])
+        for used in (["f1"], ["f1", "f2", "f9"]):
+            with self.assertRaises(ValueError):
+                self.reflect.facts_only(self.note(facts_used=used), self.facts)
+
+    def test_no_invented_numbers_and_no_cause_stated_as_fact(self):
+        with self.assertRaises(ValueError):
+            self.reflect.facts_only(
+                self.note(insight="该实现在 0.6B 上的中位数为 0.97，未超过门槛。"), self.facts
+            )
+        with self.assertRaises(ValueError):
+            self.reflect.facts_only(
+                self.note(insight="该实现因为没有适配小模型而未超过噪声门槛。"), self.facts
+            )
+        # a cause is allowed where it is labelled as speculation
+        self.reflect.facts_only(self.note(speculation="这是猜测，尚未验证：因为没有适配小模型。"), self.facts)
+
+    def test_skill_applicability_is_decided_from_the_record(self):
+        from experiment.experience import applicability, load_skills
+
+        skills = {skill["id"]: skill for skill in load_skills()}
+        self.assertEqual(applicability(skills["fused-clip-adamw"], "0.6B"), "not_recommended_on_this_model")
+        self.assertEqual(applicability(skills["fused-clip-adamw"], "1.7B"), "verified_on_this_model")
+        self.assertEqual(applicability(skills["fused-clip-adamw"], "3B"), "unverified_on_this_model")
+        self.assertTrue(skills["fused-clip-adamw"]["validation"]["negative_outcomes"])
+
+    def test_repository_notes_cite_their_facts(self):
+        from experiment.experience import load_reflections
+
+        notes = load_reflections()
+        self.assertTrue(notes)
+        for note in notes:
+            self.assertTrue({fact["id"] for fact in note["facts"]} == set(note["facts_used"]))
+            self.assertIn("猜测", note["speculation"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -15,6 +15,85 @@
       ]
     }
   ],
+  "negative_outcomes": [
+    {
+      "model": "0.6B",
+      "stage": "t01-stage-8e275d13f2c9-r15",
+      "node": "n10",
+      "arm": "extension",
+      "status": "rejected",
+      "speedup": null,
+      "source": "reuse of the unchanged skill inside a stage",
+      "outcome": "step 7 grad_norm drift 1.32e+00 exceeds 1e+00"
+    },
+    {
+      "model": "0.6B",
+      "stage": "t01-stage-8e275d13f2c9-r15",
+      "node": "e01",
+      "arm": "evolution",
+      "status": "rejected",
+      "speedup": null,
+      "source": "reuse of the unchanged skill inside a stage",
+      "outcome": "step 7 grad_norm drift 1.32e+00 exceeds 1e+00"
+    },
+    {
+      "model": "0.6B",
+      "stage": "t01-stage-8e275d13f2c9-r15",
+      "node": "d01",
+      "arm": "independent",
+      "status": "rejected",
+      "speedup": null,
+      "source": "reuse of the unchanged skill inside a stage",
+      "outcome": "step 7 grad_norm drift 1.32e+00 exceeds 1e+00"
+    },
+    {
+      "model": "0.6B",
+      "stage": null,
+      "source": "the implementation transferred unchanged, without a model call",
+      "speedup": 0.9953,
+      "measured_against": "the incumbent plan of that model",
+      "audit_trajectory_check": "accepted",
+      "trajectory_check_20_updates": "rejected: step 7 grad_norm drift 1.32e+00 exceeds 1e+00",
+      "no_gain": true,
+      "update_7_from_a_shared_state": {
+        "runs": {
+          "A-native-to-native": {
+            "state_after_update_6_from": "A-native",
+            "update_7_optimizer": "native",
+            "loss": 10.030912,
+            "grad_norm": 3.003,
+            "parameter_sum_after_update_7": 65264.957121
+          },
+          "A-native-to-fused": {
+            "state_after_update_6_from": "A-native",
+            "update_7_optimizer": "fused",
+            "loss": 10.030912,
+            "grad_norm": 3.003,
+            "parameter_sum_after_update_7": 65264.957225
+          },
+          "B-fused-to-native": {
+            "state_after_update_6_from": "B-fused",
+            "update_7_optimizer": "native",
+            "loss": 10.031572,
+            "grad_norm": 6.96,
+            "parameter_sum_after_update_7": 65359.179794
+          },
+          "B-fused-to-fused": {
+            "state_after_update_6_from": "B-fused",
+            "update_7_optimizer": "fused",
+            "loss": 10.031572,
+            "grad_norm": 6.96,
+            "parameter_sum_after_update_7": 65359.179934
+          }
+        },
+        "parameter_sum_after_update_6": {
+          "A-native": 65780.659,
+          "B-fused": 65778.172
+        },
+        "update_7_loss_and_grad_norm_depend_only_on_the_saved_state": true
+      }
+    }
+  ],
   "operator_level_check": {
     "accept_reference_clipped_kernel": {
       "pass": true,

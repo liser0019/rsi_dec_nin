@@ -255,6 +255,20 @@ def export(gpu_report=None):
     write(OUT / "manifest.json", manifest)
     write(OUT / "performance" / "summary.json", performance)
     write(OUT / "candidates.json", candidates)
+    # The numerical bounds each stage judged its candidates with, and what they were
+    # measured from. Stages that predate per-task calibration list no members.
+    write(
+        OUT / "tolerance-profiles.json",
+        [
+            {
+                "stage": directory.name,
+                "model": campaigns[directory.name].get("model_size"),
+                **campaigns[directory.name]["stage"]["tolerance_profile"],
+            }
+            for directory in stage_dirs()
+            if campaigns[directory.name].get("stage", {}).get("tolerance_profile")
+        ],
+    )
     write(OUT / "profiles.json", profiles)
     write(OUT / "ablation" / "investigation-tools.json", ablation)
     write(OUT / "ablation" / "experience-transfer.json", transfer)
@@ -322,6 +336,7 @@ README = """# 实验证据包
 | `ablation/investigation-tools.json` | 调查工具对照实验的汇总 |
 | `ablation/experience-transfer.json` | 在新任务（Qwen3-0.6B）上“有经验库”与“无经验库”的对照实验汇总 |
 | `acceptance/` | 每个阶段的验收记录 |
+| `tolerance-profiles.json` | 各阶段判定候选时使用的数值容差，以及它是由哪些已知正确的实现测出来的 |
 | `evaluator/` | 评测器自检的结果 |
 | `validation/` | 更长训练与启动开销的验证结果，由 `validate_long_run.py` 生成（需要显卡） |
 

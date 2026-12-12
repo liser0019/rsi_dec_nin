@@ -632,19 +632,34 @@ class Stage(Campaign):
         self.reference = self.trial("baseline-audit", self.base_plan, "audit")
         root_ref = read(RUNS / self.info["root"] / "trials/baseline-audit/audit.json")
         require_match(root_ref, self.reference)
-        # Calibrate the optimizer-replay budget from the baseline itself: our CPU
-        # replay and the fused GPU kernel legitimately differ by many ULP.
-        self.baseline_ulp = adamw_replay(self.reference)["max_ulp"]
+        # The numerical bounds are measured on THIS task, from implementations that
+        # are known to be correct, and frozen before the first candidate is judged.
+        # They are never adjusted afterwards: a rejected candidate stays rejected.
+        profile = self.info.get("tolerance_profile")
+        if profile is None and not self.info["arms"]["extension"] and self.impl_mode in ("2", "3"):
+            profile = self.calibrate_tolerances()
+        elif profile is None:
+            # A stage that already judged candidates before per-task calibration
+            # existed keeps the bounds it was judged with.
+            profile = {
+                "bounds": dict(numerics.DEFAULT_BOUNDS),
+                "members": [],
+                "measured": {},
+                "rule": "the calibration measured once on Qwen3-1.7B, before per-task calibration existed",
+            }
+        self.info["tolerance_profile"] = profile
+        self.bounds = profile["bounds"]
+        self.baseline_ulp = profile.get("optimizer_baseline_ulp") or adamw_replay(self.reference)["max_ulp"]
         self.info["tolerance"] = {
-            "step1_rel_tol": numerics.STEP1_REL_TOL,
-            "late_loss_rel_max": numerics.LATE_LOSS_REL_MAX,
-            "late_grad_norm_rel_max": numerics.LATE_GRAD_NORM_REL_MAX,
-            "calibration": "3 known-correct PyTorch AdamW kernels (fused/foreach/for-loop), AC=none. Measured max drift vs fused: 6 steps loss 1.3e-3 / gn 0.27; 20 steps loss 1.2e-2 / gn 0.27. Bounds ~2x measured, loss bound scales with step count.",
-            "divergence_factor": numerics.DIVERGENCE_FACTOR,
-            "basis": "calibrated vs two known-correct PyTorch AdamW implementations (fused/foreach); relative + non-divergence",
+            **self.bounds,
+            "late_loss_rel_max": self.bounds["late_loss_rel_max_6"],
+            "calibration": profile["rule"],
+            "members": profile["members"],
+            "measured": profile["measured"],
             "optimizer_baseline_ulp": self.baseline_ulp,
             "optimizer_factor": numerics.OPTIMIZER_ULP_FACTOR,
         }
+        write(self.state_path, self.state)
         # The CPU preflight checks a single CE expression, a T01/T02 concept. Under
         # T03 inherited rows are T02 plans and new rows are hook code, so there is
         # nothing for it to test; inherited rows were already GPU-verified.
@@ -665,6 +680,55 @@ class Stage(Campaign):
         self.state["noise"] = max(0.02, max(abs(scores([p])["score"] - 1) for p in pairs))
         self.publish()
 
+    def _calibration_recipe(self, member):
+        """The incumbent's plan with one of PyTorch's own optimizers. `for-loop` is
+        not a T02 choice, so it is selected by a validation-only environment variable."""
+        if self.impl_v3:
+            recipe = {"hypothesis": "基线：不安装任何 hook", "claim": "已知正确的优化器实现", "hooks": {}}
+        else:
+            recipe = {**self.anchor["recipe"], "optimizer_impl": "fused" if member == "for-loop" else member}
+        return recipe
+
+    def calibrate_tolerances(self):
+        """How far do known-correct implementations drift from each other on this task?
+
+        Three of PyTorch's own AdamW implementations run under the incumbent's plan,
+        for the audit length and for the timing length. The bounds become twice the
+        largest drift between them; the optimizer-replay budget becomes the largest
+        of their own distances to the exact CPU evaluation. The step-1 tolerance,
+        which guards the forward and backward computation, stays fixed.
+        """
+        members = ("fused", "foreach", "for-loop")
+        self.arm, self.bucket = "shared", "setup"
+        self.publish("校准数值容差：三个已知正确的优化器实现")
+        saved_env = self.worker_env
+        audits, timing = {}, {}
+        try:
+            for member in members:
+                if member != "fused":
+                    self.worker_env = (*saved_env, "--env", f"T01_VALIDATION_OPTIMIZER={member}")
+                else:
+                    self.worker_env = saved_env
+                recipe = self._calibration_recipe(member)
+                audits[member] = self.trial(f"calibration-{member}", recipe, "audit")
+                timing[member] = self.trial(f"calibration-{member}", recipe, "time")
+        finally:
+            self.worker_env = saved_env
+        measured = numerics.measure_envelope(timing)
+        quantities = ("weight", "first_moment", "second_moment")
+        baseline = {
+            q: max(adamw_replay(audit)["max_ulp"][q] for audit in audits.values()) for q in quantities
+        }
+        return {
+            "bounds": numerics.bounds_from_measured(measured),
+            "members": list(members),
+            "measured": measured,
+            "optimizer_baseline_ulp": baseline,
+            "rule": "measured on this task before the first candidate: bounds are twice the largest drift "
+            "between three known-correct PyTorch optimizers (fused, foreach, for-loop) under the incumbent plan; "
+            "the step-1 tolerance is fixed; frozen, never adjusted for a candidate",
+        }
+
     def measure_pair(self, name, base, candidate, index, base_plan=None):
         order = "CB" if index % 2 else "BC"
         outputs = {}
@@ -677,7 +741,7 @@ class Stage(Campaign):
         b, c = outputs["B"], outputs["C"]
         # Timing runs are checked with the same calibrated tolerance as audits (an
         # exact match here would reject every correct custom kernel).
-        numerics.compare_trajectory(b, c)
+        numerics.compare_trajectory(b, c, getattr(self, "bounds", None))
         return dict(
             order=order,
             steady=b["steady_seconds"] / c["steady_seconds"],
@@ -798,7 +862,7 @@ class Stage(Campaign):
                 from experiment.experience import load_lessons
 
                 req["experience"] = build_experience(
-                    self.state["nodes"], load_lessons(), self.info["experience"]
+                    self.state["nodes"], load_lessons(), self.info["experience"], self.model_size
                 )
         if arm != "independent" and arm_rows and not self.impl_v3:
             already = {r["parent"] for r in history if r.get("operation") == "Debug"}
@@ -1025,7 +1089,7 @@ class Stage(Campaign):
                     actual = self.trial(identifier + "-audit", recipe, "audit")
                     # Tolerant on floating-point rounding (loss, grad norm, sampled
                     # tensors); exact on work performed (inputs, token/update counts).
-                    drift = numerics.compare_trajectory(self.reference, actual)
+                    drift = numerics.compare_trajectory(self.reference, actual, getattr(self, "bounds", None))
                     adamw_replay(actual, self.baseline_ulp)
                     row["audit"] = actual["artifact"]
                     row["numerical_drift_ulp"] = drift
@@ -1117,7 +1181,7 @@ class Stage(Campaign):
             if agg["score"] > 1 + self.state["noise"]:
                 gold = self.trial(prefix + "-hold-base", self.base_plan, "audit", True)
                 actual = self.trial(prefix + "-hold", row["recipe"], "audit", True)
-                numerics.compare_trajectory(gold, actual)
+                numerics.compare_trajectory(gold, actual, getattr(self, "bounds", None))
                 adamw_replay(actual, self.baseline_ulp)
                 p1 = self.trial(prefix + "-save", row["recipe"], "save", True, prefix + "-restart")
                 p2 = self.trial(prefix + "-resume", row["recipe"], "resume", True, prefix + "-restart")
@@ -1128,6 +1192,7 @@ class Stage(Campaign):
                         "metrics": p1["metrics"] + p2["metrics"],
                         "samples": p1["samples"] + p2["samples"],
                     },
+                    getattr(self, "bounds", None),
                 )
                 outcome.update(holdout=True, resume=True)
                 # Promotion requires the advisory review not to reject. A reject or

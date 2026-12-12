@@ -23,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from experiment.hooks_contract import code_identity  # noqa: E402
+from experiment.experience import NO_GAIN_SPEEDUP  # noqa: E402
 from experiment.impl_contract import BASELINE  # noqa: E402
 
 RUNS = ROOT / "runs"
@@ -142,6 +143,53 @@ def implementation_of(skill):
     return json.dumps(switches, indent=2) + "\n", match
 
 
+def negative_outcomes(skill):
+    """Recorded cases where using the skill brought no speed-up or failed a check.
+
+    Two sources, both measured: attempts to reuse the skill inside a stage, and the
+    direct transfer measurement kept in the evidence pack.
+    """
+    outcomes = []
+    if skill["kind"] != "hook":
+        return outcomes
+    for stage, state in records():
+        for arm, rows in ((state.get("stage") or {}).get("arms") or {}).items():
+            for row in rows:
+                if row.get("reused_skill") != skill["id"]:
+                    continue
+                outcome = {
+                    "model": state.get("model_size", "0.6B"),
+                    "stage": stage,
+                    "node": row["id"],
+                    "arm": arm,
+                    "status": row.get("status"),
+                    "speedup": round(row["scout"], 4) if row.get("scout") is not None else None,
+                    "source": "reuse of the unchanged skill inside a stage",
+                }
+                if row.get("development_error"):
+                    outcome["outcome"] = str(row["development_error"])[:200]
+                outcomes.append(outcome)
+    envelopes = ROOT / "evidence" / "validation" / "known-correct-envelopes.json"
+    if envelopes.is_file() and skill["id"] == "fused-clip-adamw":
+        transfer = json.loads(envelopes.read_text()).get("candidate") or {}
+        speed = (transfer.get("speed_against_the_incumbent") or {}).get("median")
+        if speed is not None:
+            outcomes.append(
+                {
+                    "model": transfer.get("model"),
+                    "stage": None,
+                    "source": "the implementation transferred unchanged, without a model call",
+                    "speedup": speed,
+                    "measured_against": "the incumbent plan of that model",
+                    "audit_trajectory_check": transfer.get("audit_trajectory_check"),
+                    "trajectory_check_20_updates": transfer.get("trajectory_check_20_updates"),
+                    "no_gain": speed <= NO_GAIN_SPEEDUP,
+                    "update_7_from_a_shared_state": transfer.get("update_7_from_a_shared_state"),
+                }
+            )
+    return outcomes
+
+
 def write_skill(skill):
     source, match = implementation_of(skill)
     uses = verified_uses(match)
@@ -151,7 +199,7 @@ def write_skill(skill):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / skill["entry"]).write_text(source)
     check = ROOT / "evidence" / "evaluator" / "operator-check.json"
-    validation = {"verified_uses": uses}
+    validation = {"verified_uses": uses, "negative_outcomes": negative_outcomes(skill)}
     if skill["kind"] == "hook" and check.is_file():
         validation["operator_level_check"] = json.loads(check.read_text())
     (folder / "validation.json").write_text(json.dumps(validation, indent=2, ensure_ascii=False) + "\n")
@@ -188,6 +236,24 @@ def write_skill(skill):
         f"| {use['stage']} | {use['node']} | {use['model']} | {use['speedup']:.4f} | {use['steady']:.4f} | {use['measured_against']} |"
         for use in uses
     ]
+    negative = validation["negative_outcomes"]
+    if negative:
+        lines += ["", "**没有收益或未通过检查的记录**（同样是从实验记录中统计的）：", ""]
+        for outcome in negative:
+            where = outcome.get("stage") or "直接迁移测量"
+            detail = (
+                f"，方案 {outcome['node']}：{outcome.get('outcome', outcome.get('status'))}"
+                if outcome.get("node")
+                else ""
+            )
+            speed = f"，速度比 {outcome['speedup']}" if outcome.get("speedup") is not None else ""
+            check = (
+                f"，{outcome['trajectory_check_20_updates']}"
+                if outcome.get("trajectory_check_20_updates")
+                else ""
+            )
+            lines.append(f"- 模型 {outcome['model']}，{where}{detail}{speed}{check}")
+        lines += ["", "在这些条件下，除非方案包含了记录中没有的新机制，否则不建议复用。"]
     lines += [
         "",
         f"**来源：** {skill['origin']}",

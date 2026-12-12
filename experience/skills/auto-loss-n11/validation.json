@@ -15,6 +15,7 @@
       ]
     }
   ],
+  "negative_outcomes": [],
   "operator_level_check": {
     "accept_reference_clipped_kernel": {
       "pass": true,

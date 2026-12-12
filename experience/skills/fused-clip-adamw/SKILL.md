@@ -16,6 +16,15 @@
 |---|---|---|---:|---:|---|
 | t01-stage-dd48a12b3a4e-r115 | n111 | 1.7B | 1.0663 | 1.0860 | n93 |
 
+**没有收益或未通过检查的记录**（同样是从实验记录中统计的）：
+
+- 模型 0.6B，t01-stage-8e275d13f2c9-r15，方案 n10：step 7 grad_norm drift 1.32e+00 exceeds 1e+00
+- 模型 0.6B，t01-stage-8e275d13f2c9-r15，方案 e01：step 7 grad_norm drift 1.32e+00 exceeds 1e+00
+- 模型 0.6B，t01-stage-8e275d13f2c9-r15，方案 d01：step 7 grad_norm drift 1.32e+00 exceeds 1e+00
+- 模型 0.6B，直接迁移测量，速度比 0.9953，rejected: step 7 grad_norm drift 1.32e+00 exceeds 1e+00
+
+在这些条件下，除非方案包含了记录中没有的新机制，否则不建议复用。
+
 **来源：** 实现由研发模型在人工给出内核写法说明后写出（节点 n111），通过了完整确认；由人工选定并整理为技能。
 
 本文件由 `build_skills.py` 生成；验证记录每次重新从实验记录中统计。

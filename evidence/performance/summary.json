@@ -642,6 +642,80 @@
       }
     },
     {
+      "stage": "t01-stage-47b828a0822a-r10",
+      "arm": "evolution",
+      "node": "e01",
+      "measured_against": "n06",
+      "passed_full_confirmation": false,
+      "holdout_data_passed": null,
+      "interrupted_restart_passed": null,
+      "review": null,
+      "pairs": [
+        {
+          "order": "BC",
+          "steady_speedup": 0.9334596440566999,
+          "end_to_end_speedup": 0.9544583573338051
+        },
+        {
+          "order": "CB",
+          "steady_speedup": 0.9505126842700796,
+          "end_to_end_speedup": 0.9999148570073618
+        },
+        {
+          "order": "BC",
+          "steady_speedup": 0.9406674218063066,
+          "end_to_end_speedup": 0.9633600457827377
+        },
+        {
+          "order": "CB",
+          "steady_speedup": 0.9453373864776987,
+          "end_to_end_speedup": 1.0142049422133739
+        }
+      ],
+      "aggregate": {
+        "steady": 0.9430024041420026,
+        "e2e": 0.9816374513950498,
+        "score": 0.9506058088592996
+      }
+    },
+    {
+      "stage": "t01-stage-47b828a0822a-r10",
+      "arm": "independent",
+      "node": "d01",
+      "measured_against": "n06",
+      "passed_full_confirmation": false,
+      "holdout_data_passed": null,
+      "interrupted_restart_passed": null,
+      "review": null,
+      "pairs": [
+        {
+          "order": "BC",
+          "steady_speedup": 0.9514449321407841,
+          "end_to_end_speedup": 1.004874551581198
+        },
+        {
+          "order": "CB",
+          "steady_speedup": 0.9226038572224226,
+          "end_to_end_speedup": 0.9808316651305582
+        },
+        {
+          "order": "BC",
+          "steady_speedup": 0.9400074419437902,
+          "end_to_end_speedup": 0.9545027839662006
+        },
+        {
+          "order": "CB",
+          "steady_speedup": 0.9394206614953364,
+          "end_to_end_speedup": 0.976211884419424
+        }
+      ],
+      "aggregate": {
+        "steady": 0.9397140517195632,
+        "e2e": 0.978521774774991,
+        "score": 0.9473504716223132
+      }
+    },
+    {
       "stage": "t01-stage-47b828a0822a-r15",
       "arm": "extension",
       "node": "n14",
