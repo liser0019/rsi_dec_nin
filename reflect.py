@@ -97,6 +97,42 @@ def pending_events():
                     "facts": facts,
                 }
             )
+    # A skill confirmed on a workload (the first confirmation of a new skill, and
+    # every confirmation on a further workload), once per workload.
+    for skill in load_skills():
+        if skill["kind"] != "hook":
+            continue
+        uses = (skill.get("validation") or {}).get("verified_uses") or []
+        for index, use in enumerate(uses):
+            workload = f"{use['model']}（batch {use.get('batch', 2)}，seq {use.get('seq', 512)}）"
+            facts = [
+                {
+                    "id": "c1",
+                    "text": f"技能 {skill['id']} 的实现{('' if index == 0 else '在另一个负载上同样')}通过完整确认：{workload}",
+                },
+                {
+                    "id": "c2",
+                    "text": f"综合提速 {use['speedup']}，稳定运行阶段提速 {use['steady']}，对比基准是 {use.get('measured_against')}",
+                },
+                {"id": "c3", "text": "四组交替测速、留出数据重跑和中断后续跑检查全部通过"},
+            ]
+            event = "通过完整确认" if index == 0 else "迁移到新的负载后通过完整确认"
+            if index:
+                first = uses[0]
+                facts.append(
+                    {
+                        "id": "c4",
+                        "text": f"该技能此前已在 {first['model']}（batch {first.get('batch', 2)}，seq {first.get('seq', 512)}）上通过完整确认",
+                    }
+                )
+            events.append(
+                {
+                    "id": f"skill-confirmed:{skill['id']}:{use['model']}:{use.get('batch', 2)}x{use.get('seq', 512)}",
+                    "event": f"技能 {skill['id']} {event}",
+                    "skill": skill["id"],
+                    "facts": facts,
+                }
+            )
     done = {note["id"] for note in load_reflections()}
     return [event for event in events if event["id"] not in done]
 

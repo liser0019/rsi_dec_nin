@@ -35,7 +35,18 @@ OUT = ROOT / "evidence" / "validation"
 ORIGINAL_RECIPE = {"hypothesis": "基线：最初原版", "claim": "最初原版", "hooks": {}}
 
 
-def worker(folder, recipe, base_plan, mode, steps=None, cache=None):
+def worker(
+    folder,
+    recipe,
+    base_plan,
+    mode,
+    steps=None,
+    cache=None,
+    impl="3",
+    model="1.7B",
+    shape="2x512",
+    optimizer=None,
+):
     """One evaluator run; returns the worker's result and the container's wall time."""
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "recipe.json").write_text(json.dumps(recipe))
@@ -64,13 +75,18 @@ def worker(folder, recipe, base_plan, mode, steps=None, cache=None):
         command += ["-e", "TRITON_CACHE_DIR=/tmp/triton"]
     if steps:
         command += ["-e", f"T01_VALIDATION_STEPS={steps}"]
+    if optimizer:
+        # A known-correct optimizer run as a calibration member.
+        command += ["-e", f"T01_VALIDATION_OPTIMIZER={optimizer}"]
     command += [
         "-e",
         "HOME=/tmp",
         "-e",
-        "T01_MODEL=1.7B",
+        f"T01_MODEL={model}",
         "-e",
-        "T01_IMPL=3",
+        f"T01_IMPL={impl}",
+        "-e",
+        f"T01_SHAPE={shape}",
         "-v",
         f"{ROOT / 'experiment'}:/lab:ro",
         "-v",

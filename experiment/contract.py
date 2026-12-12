@@ -3,9 +3,32 @@
 import ast
 import hashlib
 import json
+import os
 
 VERSION = "T01-qwen3-0.6b-v1"
-STEPS, WARMUP, BATCH, SEQ = 20, 5, 2, 512
+STEPS, WARMUP = 20, 5
+DEFAULT_SHAPE = "2x512"
+
+
+def workload_shape():
+    """Batch size and sequence length of the training workload.
+
+    Set by the trusted controller through T01_SHAPE="BxS" before the process starts
+    and frozen in the experiment record; no candidate can reach it. Every process
+    that touches an experiment (controller, worker, acceptance) must run with the
+    experiment's own shape, which the callers check.
+    """
+    text = os.environ.get("T01_SHAPE", DEFAULT_SHAPE).lower()
+    try:
+        batch, seq = (int(part) for part in text.split("x"))
+    except ValueError as exc:
+        raise ValueError(f"T01_SHAPE must look like 2x512, got {text!r}") from exc
+    if not (1 <= batch <= 64 and 128 <= seq <= 8192):
+        raise ValueError(f"unsupported workload shape {text!r}")
+    return batch, seq
+
+
+BATCH, SEQ = workload_shape()
 REFERENCE_EXPR = (
     'F.cross_entropy(pred.flatten(0, 1).float(), labels.flatten(0, 1), reduction="sum", ignore_index=-100)'
 )

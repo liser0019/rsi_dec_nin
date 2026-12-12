@@ -141,41 +141,60 @@ def load_reflections(path=REFLECTIONS_FILE):
     return json.loads(Path(path).read_text()) if Path(path).is_file() else []
 
 
-def applicability(skill, model):
-    """Whether a skill may be reused on a model size, decided by program from the record.
+def applicability(skill, model, batch=None, seq=None):
+    """Whether a skill may be reused unchanged on a workload, decided by program.
 
-    verified_on_this_model          fully confirmed on this model size, no negative outcome
-    not_recommended_on_this_model   a transfer to this model size found no speed-up or
-                                    failed the trajectory check, and nothing has been
-                                    confirmed here since
-    mixed_evidence_on_this_model / unverified_on_this_model
+    Judged on exact workload matches (model size, batch, sequence length) first:
+
+    verified_on_this_workload          fully confirmed here, no negative outcome here
+    not_recommended_on_this_workload   a measured transfer here found no speed-up or
+                                       failed a check, and nothing has been confirmed here since
+    mixed_evidence_on_this_workload    both
+
+    Without an exact match the evidence is only neighbouring, and is reported as such
+    (`verified_elsewhere` / `not_recommended_elsewhere`) or as `unverified`.
     """
     validation = skill.get("validation") or {}
-    verified = {use.get("model") for use in validation.get("verified_uses", [])}
+    same = lambda entry: (entry.get("model"), entry.get("batch"), entry.get("seq")) == (model, batch, seq)
+    verified_here = [use for use in validation.get("verified_uses", []) if same(use)]
+    measured_here = [item for item in validation.get("transfer_results", []) if same(item)]
+    negative_here = [outcome for outcome in validation.get("negative_outcomes", []) if same(outcome)]
+    if verified_here and not negative_here:
+        return "verified_on_this_workload"
+    if measured_here and not negative_here:
+        return "measured_effective_on_this_workload"
+    if negative_here and not verified_here:
+        return "not_recommended_on_this_workload"
+    if negative_here:
+        return "mixed_evidence_on_this_workload"
+    verified = [use for use in validation.get("verified_uses", []) if use.get("model") == model]
     negative = [o for o in validation.get("negative_outcomes", []) if o.get("model") == model]
-    if model in verified and not negative:
-        return "verified_on_this_model"
-    if negative and model not in verified:
-        return "not_recommended_on_this_model"
-    if negative:
-        return "mixed_evidence_on_this_model"
-    return "unverified_on_this_model"
+    if negative and not verified:
+        return "not_recommended_elsewhere"
+    if verified:
+        return "verified_elsewhere"
+    return "unverified"
 
 
-def build(nodes, lessons, mode="text", model=None):
-    """The experience handed to the model for one proposal."""
+def build(nodes, lessons, mode="text", model=None, batch=None, seq=None, skills=None, reflections=None):
+    """The experience handed to the model for one proposal.
+
+    `skills` and `reflections` default to the repository's current content. A stage
+    passes its own frozen snapshot instead, so every proposal in it sees the same
+    experience whatever is added to the repository meanwhile.
+    """
     if mode not in EXPERIENCE_MODES:
         raise ValueError(f"unknown experience mode {mode!r}")
     out = {
         "lessons": lessons,
         "record": build_record(nodes),
         "mode": mode,
-        "reflections": load_reflections(),
+        "reflections": load_reflections() if reflections is None else reflections,
     }
     if mode != "text":
-        skills = load_skills()
+        skills = load_skills() if skills is None else skills
         for skill in skills:
-            skill["applicability"] = applicability(skill, model)
+            skill["applicability"] = applicability(skill, model, batch, seq)
         out["skills"] = skills
         out["skill_use"] = (
             "skills 是通过完整确认的实现及其适用条件。请把它们当作参考代码阅读，再输出你自己的 hooks（可以改写或组合）。"
@@ -184,7 +203,8 @@ def build(nodes, lessons, mode="text", model=None):
             "适用性为 verified 或 unverified 的技能可以直接复用：输出 "
             '{"hypothesis": ..., "claim": ..., "reuse_skill": "<技能 id>"}，系统会把它的实现原样'
             "作为候选提交评测（旧任务的成绩不会被继承，评测会重新进行）；也可以照常输出自己的 hooks。"
-            "适用性为 not_recommended 的技能在本任务上已经有“没有提速”或“未通过数值检查”的记录：不要复用，"
-            "除非你的方案包含了这些记录中没有的新机制，此时请自己写出代码。"
+            "适用性为 not_recommended 的技能在本任务上（或同一模型的其他负载上）已经有“没有提速”或“未通过数值检查”的记录："
+            "不要复用，除非你的方案包含了这些记录中没有的新机制，此时请自己写出代码。"
+            "elsewhere 表示证据来自同一模型的其他负载，只能作为参考。"
         )
     return out

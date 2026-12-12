@@ -4,6 +4,8 @@
       "stage": "t01-stage-8e275d13f2c9-r15",
       "node": "n11",
       "model": "0.6B",
+      "batch": 2,
+      "seq": 512,
       "speedup": 1.0629,
       "steady": 1.0694,
       "measured_against": "n06",
@@ -16,6 +18,34 @@
     }
   ],
   "negative_outcomes": [],
+  "transfer_results": [
+    {
+      "model": "1.7B",
+      "batch": 1,
+      "seq": 512,
+      "speedup": 1.1102,
+      "pairs": [
+        1.1159,
+        1.1117,
+        1.1087,
+        1.0983
+      ],
+      "source": "the implementation transferred unchanged, without a model call; not a full confirmation"
+    },
+    {
+      "model": "1.7B",
+      "batch": 2,
+      "seq": 1024,
+      "speedup": 1.0593,
+      "pairs": [
+        1.0554,
+        1.049,
+        1.0632,
+        1.0675
+      ],
+      "source": "the implementation transferred unchanged, without a model call; not a full confirmation"
+    }
+  ],
   "operator_level_check": {
     "accept_reference_clipped_kernel": {
       "pass": true,

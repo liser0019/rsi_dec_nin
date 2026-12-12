@@ -270,16 +270,32 @@ def _verify_stage(folder, s, stage, contract=None):
                     raise ValueError("Experience lessons differ from the repository's")
                 from experiment.experience import load_reflections, load_skills
 
-                # Reflections are checked against the repository: everything shown to
-                # the model must be a stored note, unchanged. Notes are appended to,
-                # never edited, so later notes do not affect earlier stages.
-                stored = {note["id"]: note for note in load_reflections()}
-                for note in ctx["experience"].get("reflections") or []:
-                    known = stored.get(note.get("id"))
-                    if known is None or any(
-                        note.get(key) != known.get(key) for key in ("insight", "strategy", "facts_used")
+                snapshot = stage.get("experience_snapshot")
+                if snapshot:
+                    # Stages with a frozen snapshot: every proposal must have seen
+                    # exactly that snapshot, whatever the repository holds now.
+                    shown = ctx["experience"]
+                    if (
+                        shown.get("lessons") != snapshot["lessons"]
+                        or shown.get("reflections") != snapshot["reflections"]
                     ):
-                        raise ValueError("A reflection shown to the model differs from the repository's")
+                        raise ValueError(
+                            "Experience shown to the model differs from the stage's frozen snapshot"
+                        )
+                    if (shown.get("skills") or []) != snapshot["skills"] and any(
+                        {k: v for k, v in skill.items() if k != "applicability"} != saved
+                        for skill, saved in zip(shown.get("skills") or [], snapshot["skills"])
+                    ):
+                        raise ValueError("Skills shown to the model differ from the stage's frozen snapshot")
+                else:
+                    # Earlier stages: everything shown must be a stored note, unchanged.
+                    stored = {note["id"]: note for note in load_reflections()}
+                    for note in ctx["experience"].get("reflections") or []:
+                        known = stored.get(note.get("id"))
+                        if known is None or any(
+                            note.get(key) != known.get(key) for key in ("insight", "strategy", "facts_used")
+                        ):
+                            raise ValueError("A reflection shown to the model differs from the repository's")
                 mode = stage.get("experience")
                 if isinstance(mode, str):
                     # (The first experience stage predates modes and recorded `True`.)

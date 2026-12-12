@@ -88,6 +88,9 @@ class Campaign:
             shutil.copyfile(__file__, folder / "controller.py")
             manifest = read(TOKENIZER / "manifest.json")
             task = VERSION if model_size == "0.6B" else f"T01-qwen3-{model_size.lower()}-v1"
+            if (BATCH, SEQ) != (2, 512):
+                # A different batch size or sequence length is a different task.
+                task += f"-b{BATCH}xs{SEQ}"
             self.state = dict(
                 id=folder.name,
                 task=task,
@@ -125,6 +128,11 @@ class Campaign:
         ) != sha(ROOT / "experiment/contract.py"):
             raise ValueError("Use a new campaign after changing the controller or contract")
         self.model_size = self.state.get("model_size", "0.6B")
+        if (self.state.get("batch"), self.state.get("seq")) != (BATCH, SEQ):
+            shape = f"{self.state.get('batch')}x{self.state.get('seq')}"
+            raise ValueError(
+                f"this experiment was run with T01_SHAPE={shape}; continue it with the same setting"
+            )
         self.publish()
 
     def publish(self, phase=None):
@@ -177,6 +185,8 @@ class Campaign:
             "HOME=/tmp",
             "-e",
             f"T01_MODEL={self.model_size}",
+            "-e",
+            f"T01_SHAPE={BATCH}x{SEQ}",
             *self.worker_env,
             "-v",
             f"{self.code}:/lab:ro",
@@ -268,6 +278,8 @@ class Campaign:
             "/tmp:rw,nosuid,nodev,mode=1777,size=1g",
             "-e",
             f"T01_MODEL={self.model_size}",
+            "-e",
+            f"T01_SHAPE={BATCH}x{SEQ}",
             "-v",
             f"{self.code}:/lab:ro",
             "-v",

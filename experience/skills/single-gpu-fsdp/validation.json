@@ -4,6 +4,8 @@
       "stage": "t01-stage-0f5f5d069dcd-r97",
       "node": "n92",
       "model": "1.7B",
+      "batch": 2,
+      "seq": 512,
       "speedup": 1.1586,
       "steady": 1.1729,
       "measured_against": "n87",
@@ -18,6 +20,8 @@
       "stage": "t01-stage-0f5f5d069dcd-r97",
       "node": "n93",
       "model": "1.7B",
+      "batch": 2,
+      "seq": 512,
       "speedup": 1.1606,
       "steady": 1.1753,
       "measured_against": "n87",
@@ -32,6 +36,8 @@
       "stage": "t01-stage-da5c3d99f806-r9",
       "node": "n06",
       "model": "0.6B",
+      "batch": 2,
+      "seq": 512,
       "speedup": 1.1755,
       "steady": 1.2036,
       "measured_against": "n02",
@@ -43,5 +49,6 @@
       ]
     }
   ],
-  "negative_outcomes": []
+  "negative_outcomes": [],
+  "transfer_results": []
 }

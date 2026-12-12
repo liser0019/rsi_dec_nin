@@ -1,0 +1,168 @@
+[
+  {
+    "skill": "fused-clip-adamw",
+    "workload": {
+      "model": "1.7B",
+      "batch": 1,
+      "seq": 512
+    },
+    "device": "NVIDIA GB10",
+    "torch": "2.12.1+cu130",
+    "measured_against": "the incumbent plan of the 1.7B task",
+    "calibration": {
+      "members": [
+        "fused",
+        "foreach",
+        "for-loop"
+      ],
+      "measured": {
+        "loss_rel_max_first_6_updates": 0.028846382436050106,
+        "loss_rel_max_20_updates": 0.028846382436050106,
+        "grad_norm_rel_max_first_6_updates": 0.3348840190889605,
+        "grad_norm_rel_max_20_updates": 7.998227521560641
+      },
+      "bounds": {
+        "step1_rel_tol": 0.001,
+        "late_loss_rel_max_6": 0.05769276487210021,
+        "late_loss_rel_per_step_20": 0.0028846382436050104,
+        "late_grad_norm_rel_max": 15.996455043121282
+      }
+    },
+    "numerics": {
+      "audit_6_updates": "accepted",
+      "optimizer_replay": {
+        "verdict": "accepted",
+        "max_fp32_ulp": {
+          "weight": 0.5,
+          "first_moment": 78.8,
+          "second_moment": 4.5
+        }
+      },
+      "timing_pairs_20_updates": [
+        "accepted",
+        "accepted",
+        "accepted",
+        "accepted"
+      ],
+      "audit_6_updates_under_the_archived_bounds": "accepted",
+      "timing_pairs_under_the_archived_bounds": [
+        "accepted",
+        "accepted",
+        "accepted",
+        "accepted"
+      ]
+    },
+    "speed": {
+      "pairs": [
+        1.1159,
+        1.1117,
+        1.1087,
+        1.0983
+      ],
+      "orders": [
+        "BC",
+        "CB",
+        "BC",
+        "CB"
+      ],
+      "median": 1.1102,
+      "noise_threshold": 1.02,
+      "incumbent_seconds": [
+        10.848,
+        10.825,
+        11.758,
+        11.547
+      ],
+      "candidate_seconds": [
+        9.722,
+        9.737,
+        10.605,
+        10.514
+      ]
+    },
+    "outcome": "effective"
+  },
+  {
+    "skill": "fused-clip-adamw",
+    "workload": {
+      "model": "1.7B",
+      "batch": 2,
+      "seq": 1024
+    },
+    "device": "NVIDIA GB10",
+    "torch": "2.12.1+cu130",
+    "measured_against": "the incumbent plan of the 1.7B task",
+    "calibration": {
+      "members": [
+        "fused",
+        "foreach",
+        "for-loop"
+      ],
+      "measured": {
+        "loss_rel_max_first_6_updates": 0.00021868214489106897,
+        "loss_rel_max_20_updates": 0.01929775083933943,
+        "grad_norm_rel_max_first_6_updates": 0.006079991975959634,
+        "grad_norm_rel_max_20_updates": 337.30798594050884
+      },
+      "bounds": {
+        "step1_rel_tol": 0.001,
+        "late_loss_rel_max_6": 0.00043736428978213794,
+        "late_loss_rel_per_step_20": 0.001929775083933943,
+        "late_grad_norm_rel_max": 674.6159718810177
+      }
+    },
+    "numerics": {
+      "audit_6_updates": "accepted",
+      "optimizer_replay": {
+        "verdict": "accepted",
+        "max_fp32_ulp": {
+          "weight": 0.5,
+          "first_moment": 75.4,
+          "second_moment": 4.4
+        }
+      },
+      "timing_pairs_20_updates": [
+        "accepted",
+        "accepted",
+        "accepted",
+        "accepted"
+      ],
+      "audit_6_updates_under_the_archived_bounds": "accepted",
+      "timing_pairs_under_the_archived_bounds": [
+        "accepted",
+        "accepted",
+        "accepted",
+        "accepted"
+      ]
+    },
+    "speed": {
+      "pairs": [
+        1.0554,
+        1.049,
+        1.0632,
+        1.0675
+      ],
+      "orders": [
+        "BC",
+        "CB",
+        "BC",
+        "CB"
+      ],
+      "median": 1.0593,
+      "noise_threshold": 1.02,
+      "incumbent_seconds": [
+        19.791,
+        19.581,
+        19.928,
+        19.757
+      ],
+      "candidate_seconds": [
+        18.753,
+        18.666,
+        18.743,
+        18.508
+      ]
+    },
+    "outcome": "effective"
+  }
+]

@@ -321,7 +321,7 @@ def run_hooks(req, parent, packet):
     second = req.get("second_parent")
     crossover = second is not None
     prompt = (
-        f"在 GB10 优化固定的 Qwen3-{os.environ['T01_MODEL']} 预训练（batch=2, seq=512）。"
+        f"在 GB10 优化固定的 Qwen3-{os.environ['T01_MODEL']} 预训练（batch={os.environ.get('T01_SHAPE', '2x512').replace('x', ', seq=')}）。"
         "你可以实现下面任意一个或多个 hook（函数），系统会在训练的固定位置调用它们：\n" + specs + "\n"
         "硬约束（违反会被拒绝）：可以 import torch、triton 及其子模块和 gc（不能 import其他库）；"
         "可用 torch、F(torch.nn.functional)、gc（仅 gc.collect）、triton、tl(triton.language) 及基础函数；"

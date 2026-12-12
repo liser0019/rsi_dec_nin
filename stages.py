@@ -21,6 +21,7 @@ from pathlib import Path
 
 from evolve import BASE, Campaign, ROOT, TOKENIZER, read, require_match, scores, sha, write
 from experiment import numerics
+from experiment.contract import BATCH, SEQ
 from experiment.hooks_contract import code_identity
 from experiment.stage_recipe import stage_identity, stage_validate
 from verify import adamw_replay
@@ -441,6 +442,9 @@ class Stage(Campaign):
             self.state["host_hashes"] = {n: sha(ROOT / n) for n in self.state["host_hashes"]}
             write(self.state_path, self.state)
         self.model_size = self.state["model_size"]
+        if (self.state.get("batch"), self.state.get("seq")) != (BATCH, SEQ):
+            shape = f"{self.state.get('batch')}x{self.state.get('seq')}"
+            raise ValueError(f"该实验的训练负载是 {shape}，请设置 T01_SHAPE={shape} 后继续")
         self.worker_env = (
             "--label",
             f"pretrain.stage={self.path.name}",
@@ -850,6 +854,23 @@ class Stage(Campaign):
         else:
             req["history"] = [self.dev_row(r) for r in history if r.get("recipe")]
         req["noise"] = self.state.get("noise", 0.02)
+        if self.impl_v3 and self.info.get("experience") and "experience_snapshot" not in self.info:
+            # One frozen copy of the experience base for the whole stage: whatever is
+            # added to the repository later does not reach a stage already running.
+            from experiment.experience import load_lessons, load_reflections, load_skills
+
+            skills = load_skills()
+            for skill in skills:
+                # Screening results of direct transfers are not shown: a workload is
+                # searched precisely to find out whether the model gets there itself.
+                (skill.get("validation") or {}).pop("transfer_results", None)
+            snapshot = {"lessons": load_lessons(), "skills": skills, "reflections": load_reflections()}
+            (self.path / "experience-snapshot.json").write_text(
+                json.dumps(snapshot, indent=2, ensure_ascii=False) + "\n"
+            )
+            self.info["experience_snapshot_sha256"] = sha(self.path / "experience-snapshot.json")
+            self.info["experience_snapshot"] = snapshot
+            write(self.state_path, self.state)
         if self.impl_v3:
             # The lineage's T02 plan (shown to the model as the part it cannot change)
             # and whether this stage runs with the read-only source tools.
@@ -862,7 +883,14 @@ class Stage(Campaign):
                 from experiment.experience import load_lessons
 
                 req["experience"] = build_experience(
-                    self.state["nodes"], load_lessons(), self.info["experience"], self.model_size
+                    self.state["nodes"],
+                    self.info["experience_snapshot"]["lessons"],
+                    self.info["experience"],
+                    self.model_size,
+                    self.state.get("batch"),
+                    self.state.get("seq"),
+                    skills=self.info["experience_snapshot"]["skills"],
+                    reflections=self.info["experience_snapshot"]["reflections"],
                 )
         if arm != "independent" and arm_rows and not self.impl_v3:
             already = {r["parent"] for r in history if r.get("operation") == "Debug"}
@@ -922,6 +950,8 @@ class Stage(Campaign):
             "/tmp:rw,nosuid,nodev,size=1g",
             "-e",
             f"T01_MODEL={self.model_size}",
+            "-e",
+            f"T01_SHAPE={BATCH}x{SEQ}",
             *(("-e", f"T01_IMPL={self.impl_mode}") if self.impl_mode else ()),
             "-v",
             f"{self.code}:/lab:ro",

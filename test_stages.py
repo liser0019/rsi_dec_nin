@@ -615,9 +615,22 @@ class ReflectionTests(unittest.TestCase):
         from experiment.experience import applicability, load_skills
 
         skills = {skill["id"]: skill for skill in load_skills()}
-        self.assertEqual(applicability(skills["fused-clip-adamw"], "0.6B"), "not_recommended_on_this_model")
-        self.assertEqual(applicability(skills["fused-clip-adamw"], "1.7B"), "verified_on_this_model")
-        self.assertEqual(applicability(skills["fused-clip-adamw"], "3B"), "unverified_on_this_model")
+        # Judged on the exact workload; evidence from other workloads is only neighbouring.
+        self.assertEqual(
+            applicability(skills["fused-clip-adamw"], "0.6B", 2, 512), "not_recommended_on_this_workload"
+        )
+        self.assertEqual(
+            applicability(skills["fused-clip-adamw"], "0.6B", 1, 512), "not_recommended_elsewhere"
+        )
+        self.assertEqual(
+            applicability(skills["fused-clip-adamw"], "1.7B", 2, 512), "verified_on_this_workload"
+        )
+        # A measured, effective direct transfer is evidence for reuse, but not a confirmation.
+        self.assertEqual(
+            applicability(skills["fused-clip-adamw"], "1.7B", 2, 1024), "measured_effective_on_this_workload"
+        )
+        self.assertEqual(applicability(skills["fused-clip-adamw"], "1.7B", 4, 512), "verified_elsewhere")
+        self.assertEqual(applicability(skills["fused-clip-adamw"], "3B", 2, 512), "unverified")
         self.assertTrue(skills["fused-clip-adamw"]["validation"]["negative_outcomes"])
 
     def test_repository_notes_cite_their_facts(self):

@@ -23,7 +23,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from experiment.hooks_contract import code_identity  # noqa: E402
-from experiment.experience import NO_GAIN_SPEEDUP  # noqa: E402
 from experiment.impl_contract import BASELINE  # noqa: E402
 
 RUNS = ROOT / "runs"
@@ -101,6 +100,8 @@ def verified_uses(match):
                         "stage": stage,
                         "node": node["id"],
                         "model": state.get("model_size", "0.6B"),
+                        "batch": state.get("batch", 2),
+                        "seq": state.get("seq", 512),
                         "speedup": round(node["formal"]["score"], 4),
                         "steady": round(node["formal"]["steady"], 4),
                         "measured_against": node.get("reference"),
@@ -159,6 +160,8 @@ def negative_outcomes(skill):
                     continue
                 outcome = {
                     "model": state.get("model_size", "0.6B"),
+                    "batch": state.get("batch", 2),
+                    "seq": state.get("seq", 512),
                     "stage": stage,
                     "node": row["id"],
                     "arm": arm,
@@ -169,25 +172,49 @@ def negative_outcomes(skill):
                 if row.get("development_error"):
                     outcome["outcome"] = str(row["development_error"])[:200]
                 outcomes.append(outcome)
-    envelopes = ROOT / "evidence" / "validation" / "known-correct-envelopes.json"
-    if envelopes.is_file() and skill["id"] == "fused-clip-adamw":
-        transfer = json.loads(envelopes.read_text()).get("candidate") or {}
-        speed = (transfer.get("speed_against_the_incumbent") or {}).get("median")
-        if speed is not None:
-            outcomes.append(
+    transfers = ROOT / "evidence" / "validation" / "skill-transfers.json"
+    if transfers.is_file():
+        for transfer in json.loads(transfers.read_text()):
+            if transfer.get("skill") == skill["id"] and transfer["outcome"] != "effective":
+                workload = transfer["workload"]
+                outcomes.append(
+                    {
+                        "model": workload["model"],
+                        "batch": workload["batch"],
+                        "seq": workload["seq"],
+                        "stage": None,
+                        "source": "the implementation transferred unchanged to another workload, without a model call",
+                        "speedup": transfer["speed"]["median"],
+                        "outcome": transfer["outcome"],
+                        "numerics": transfer["numerics"],
+                        "no_gain": True,
+                    }
+                )
+    return outcomes
+
+
+def transfer_results(skill):
+    """Workloads where the unchanged implementation was measured to pay off."""
+    transfers = ROOT / "evidence" / "validation" / "skill-transfers.json"
+    if skill["kind"] != "hook" or not transfers.is_file():
+        return []
+    results = []
+    for transfer in json.loads(transfers.read_text()):
+        if transfer.get("skill") != skill["id"] or transfer["outcome"] == "effective" and True:
+            if transfer["outcome"] != "effective":
+                continue
+            workload = transfer["workload"]
+            results.append(
                 {
-                    "model": transfer.get("model"),
-                    "stage": None,
-                    "source": "the implementation transferred unchanged, without a model call",
-                    "speedup": speed,
-                    "measured_against": "the incumbent plan of that model",
-                    "audit_trajectory_check": transfer.get("audit_trajectory_check"),
-                    "trajectory_check_20_updates": transfer.get("trajectory_check_20_updates"),
-                    "no_gain": speed <= NO_GAIN_SPEEDUP,
-                    "update_7_from_a_shared_state": transfer.get("update_7_from_a_shared_state"),
+                    "model": workload["model"],
+                    "batch": workload["batch"],
+                    "seq": workload["seq"],
+                    "speedup": transfer["speed"]["median"],
+                    "pairs": transfer["speed"]["pairs"],
+                    "source": "the implementation transferred unchanged, without a model call; not a full confirmation",
                 }
             )
-    return outcomes
+    return results
 
 
 def write_skill(skill):
@@ -199,7 +226,14 @@ def write_skill(skill):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / skill["entry"]).write_text(source)
     check = ROOT / "evidence" / "evaluator" / "operator-check.json"
-    validation = {"verified_uses": uses, "negative_outcomes": negative_outcomes(skill)}
+    validation = {
+        "verified_uses": uses,
+        "negative_outcomes": negative_outcomes(skill),
+        # Direct transfers that did pay off. These are measurements, not confirmations
+        # (no hold-out data, restart or review), and they are never shown to the model:
+        # a workload is screened with them before a search starts on it.
+        "transfer_results": transfer_results(skill),
+    }
     if skill["kind"] == "hook" and check.is_file():
         validation["operator_level_check"] = json.loads(check.read_text())
     (folder / "validation.json").write_text(json.dumps(validation, indent=2, ensure_ascii=False) + "\n")
@@ -241,6 +275,8 @@ def write_skill(skill):
         lines += ["", "**没有收益或未通过检查的记录**（同样是从实验记录中统计的）：", ""]
         for outcome in negative:
             where = outcome.get("stage") or "直接迁移测量"
+            if outcome.get("batch") is not None:
+                where += f"（batch {outcome['batch']}，seq {outcome['seq']}）"
             detail = (
                 f"，方案 {outcome['node']}：{outcome.get('outcome', outcome.get('status'))}"
                 if outcome.get("node")
