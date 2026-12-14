@@ -188,7 +188,7 @@ def _verify_stage(folder, s, stage, contract=None):
                 if r.get("scout") is not None or r.get("recipe"):
                     raise ValueError(f"Wasted round {r['id']} unexpectedly has a result")
                 continue
-            if msg.get("strategy") == "reuse":
+            if (msg.get("context") or {}).get("strategy") == "reuse":
                 # A proposal the controller made by reusing a skill: no prompt was
                 # sent. The code must be the frozen snapshot's, verbatim, on top of the
                 # anchor, and nothing may have been charged to the model.

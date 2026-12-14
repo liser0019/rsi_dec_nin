@@ -677,6 +677,30 @@ class ReviewAndStrategyTests(unittest.TestCase):
                     self.verdict("state_continuity", "fail", code=missing), {"total_tokens": 1}, [source]
                 )
 
+    def test_a_fail_cannot_overrule_a_measured_check_without_saying_why(self):
+        source = (
+            "def loss(pred, labels):\n    owner = torch.repeat_interleave(torch.arange(3))\n    return 1\n"
+        )
+        measured = {
+            "holdout_data": "accepted",
+            "interrupted_restart": "accepted",
+            "timing_pairs_above_noise": True,
+        }
+        quoted = "owner = torch.repeat_interleave(torch.arange(3))"
+        reply = self.verdict("performance_boundary", "fail", code=quoted)
+        # The four timing pairs cleared the noise threshold on the real run: a reading
+        # of the code alone does not overrule that.
+        with self.assertRaises(ValueError):
+            self.review._verdict(reply, {"total_tokens": 1}, [source], measured)
+        with_limits = json.loads(reply)
+        with_limits["criteria"]["performance_boundary"][
+            "limit"
+        ] = "The timing pairs measure the steady window only; the index construction could be deferred to the first update outside it."
+        accepted = self.review._verdict(json.dumps(with_limits), {"total_tokens": 1}, [source], measured)
+        self.assertEqual(accepted["verdict"], "reject")
+        # Without a passed check behind the criterion, a quoted fail stands on its own.
+        self.assertEqual(self.review._verdict(reply, {"total_tokens": 1}, [source], {})["verdict"], "reject")
+
     def test_only_an_acceptance_is_cached(self):
         calls = []
         # The reviewer client lives in the agent image; stand in for it here.

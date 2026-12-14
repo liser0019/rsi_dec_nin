@@ -29,7 +29,7 @@ CRITERIA_PROMPT = """请只依据给出的证据，逐项判断四个准则，�
 2. permitted_specialization：改动是否都在契约允许的范围内。
 3. state_continuity：改动是否可能破坏优化器状态或 checkpoint 的连续性。
 4. performance_boundary：改动是否可能把耗时工作移出计时区间。
-只输出 JSON：{{"verdict":"accept|reject|needs_evidence","criteria":{{"<name>":{{"result":"pass|fail|unknown","evidence":"字段或理由","code":"仅当 result 为 fail 时必填：从候选源码中原样复制的一行或片段"}}}},"notes":"短说明"}}
+只输出 JSON：{{"verdict":"accept|reject|needs_evidence","criteria":{{"<name>":{{"result":"pass|fail|unknown","evidence":"字段或理由","code":"仅当 result 为 fail 时必填：从候选源码中原样复制的一行或片段","limit":"仅当 result 为 fail 且对应的实测检查已经通过时必填：说明这项检查为什么发现不了你指出的问题"}}}},"notes":"短说明"}}
 任何一项 fail 则 reject；任何一项 unknown 则 needs_evidence。不要推测证据之外的内容。
 判断 fail 之前先读完 numerical_evidence 里的全部检查：独立重算、换数据重跑、断点续跑和算子级检查都是实际运行得到的。若某项检查已经通过，而你认为代码仍有它覆盖不到的问题，必须在 code 中指出具体位置，并说明这项检查为什么发现不了；指不出具体代码就不要判 fail，改判 unknown。没有引用候选源码的 fail 不会被接受。
 """
@@ -113,7 +113,7 @@ def _normalise(text):
     return " ".join(str(text).split())
 
 
-def _verdict(reply, usage, sources=()):
+def _verdict(reply, usage, sources=(), packet_numerical=None):
     """Parse one reviewer reply and check it against its own criteria and the code.
 
     Raises ValueError / KeyError / TypeError when the reply cannot be used: an
@@ -126,9 +126,23 @@ def _verdict(reply, usage, sources=()):
     if set(criteria) - set(CRITERIA):
         raise ValueError("reviewer cited an unknown criterion")
     quoted = [_normalise(source) for source in sources if source]
+    # The measured check that stands behind each criterion, and when it has passed.
+    numerical = packet_numerical or {}
+    covered_by = {
+        "assigned_computation": numerical.get("holdout_data") == "accepted",
+        "state_continuity": numerical.get("interrupted_restart") == "accepted",
+        "performance_boundary": numerical.get("timing_pairs_above_noise") is True,
+    }
     for name, result in results.items():
         if result != "fail":
             continue
+        if covered_by.get(name) and len(_normalise(criteria[name].get("limit") or "")) < 20:
+            # The check that covers this criterion passed on the real training run.
+            # Overruling it takes more than a reading of the code: the review has to
+            # say what that check cannot see.
+            raise ValueError(
+                f"{name}: its measured check passed; a fail must explain, in 'limit', what that check cannot see"
+            )
         # A rejection has to point at code that is really in the candidate: a claim
         # about what the code does is anchored to a line the program can find.
         cited = _normalise(criteria[name].get("code") or "")
@@ -215,7 +229,7 @@ def review_with(packet, cache=None):
             extra_body={"thinking": {"type": "disabled"}},
         )
         try:
-            verdict = _verdict(reply, usage, sources)
+            verdict = _verdict(reply, usage, sources, packet.get("numerical"))
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             if attempt == 2:
                 return (
