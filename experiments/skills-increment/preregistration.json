@@ -1,0 +1,282 @@
+{
+  "title": "旧技能库（S0）与自动扩展技能库（S+）的前瞻对照：自动积累的新实现在未参与筛选的新负载上是否有增量价值",
+  "registered_on": "2026-12-14, before any GPU run of this batch",
+  "software": {
+    "commit": "98b574e (previous commit; the launch commit is recorded in the work log)",
+    "contract": "T03",
+    "strategy": "adaptive (T03_EXPERIENCE=adaptive)",
+    "model_and_sampling": "unchanged from the previous experiments",
+    "hook_environment": "unchanged: str, getattr and id stay unsupported in every group"
+  },
+  "workloads": [
+    {
+      "name": "U1",
+      "model": "Qwen3-1.7B",
+      "batch": 1,
+      "seq": 1024
+    },
+    {
+      "name": "U2",
+      "model": "Qwen3-1.7B",
+      "batch": 2,
+      "seq": 256
+    }
+  ],
+  "workloads_never_used_before": "checked on 2026-12-14 against every campaign.json under runs/ (including discarded and renamed directories) and evidence/validation/skill-transfers.json: the only 1.7B shapes ever run are 2x512, 1x512 and (screening only) 2x1024",
+  "scope_of_the_claim": "same model, other workloads (transfer across workloads); not other models or hardware",
+  "libraries": {
+    "S0": {
+      "snapshot": "snapshots/S0",
+      "sha256": "ba84bae86ebb8d3d8587869945d9851dc14f60760ad64deb2ce1f257726b0282",
+      "defined_by": "implementation hashes in the frozen snapshot of t01-stage-e69185e4948a-r11"
+    },
+    "S+": {
+      "snapshot": "snapshots/S+",
+      "sha256": "af45bb4ad7acfbc64fd1e89f6cea91c5b43e682f8b4a80698c805ee3574b2bd7",
+      "defined_by": "S0 plus every implementation the automatic extraction rule produced; none chosen or dropped by its result on U1 or U2"
+    },
+    "implementations": [
+      {
+        "implementation_sha256": "56619cb3e4ef29336323be69bafdfaa0e3a5c94eba785a0443c60500402c68ae",
+        "hook": "clipped_adamw_step",
+        "skill_id": "auto-clipped_adamw_step-n04-56619cb3",
+        "recorded_in_archived_stages_as": "auto-clipped_adamw_step-n04",
+        "origin": "extracted automatically",
+        "first_appeared_in": {
+          "stage": "t01-stage-a4f853246ace-r11",
+          "arm": "extension",
+          "candidate": "n04",
+          "how": "Improve",
+          "recorded": "2026-12-14T12:15:36+08:00"
+        },
+        "first_confirmation": {
+          "stage": "t01-stage-a4f853246ace-r11",
+          "candidate": "n04",
+          "workload": [
+            "1.7B",
+            1,
+            512
+          ]
+        },
+        "in_S0": false,
+        "in_S+": true
+      },
+      {
+        "implementation_sha256": "ffe5331de2b355078fcf5d3a6e5b69dd81031f9783465ade18ecc1c342351647",
+        "hook": "clipped_adamw_step",
+        "skill_id": "auto-clipped_adamw_step-n04-ffe5331d",
+        "recorded_in_archived_stages_as": "auto-clipped_adamw_step-n04",
+        "origin": "extracted automatically",
+        "first_appeared_in": {
+          "stage": "t01-stage-ff3309d86493-r11",
+          "arm": "extension",
+          "candidate": "n11",
+          "how": "Improve",
+          "recorded": "2026-12-14T13:04:40+08:00"
+        },
+        "first_confirmation": {
+          "stage": "t01-stage-ff3309d86493-r11",
+          "candidate": "n11",
+          "workload": [
+            "1.7B",
+            1,
+            512
+          ]
+        },
+        "in_S0": false,
+        "in_S+": true
+      },
+      {
+        "implementation_sha256": "39835dd4beb6219fdcb4dcd07da60cc2ba363a4dcea76a39a6af727e53f8107e",
+        "hook": "clipped_adamw_step",
+        "skill_id": "auto-clipped_adamw_step-n09-39835dd4",
+        "recorded_in_archived_stages_as": "auto-clipped_adamw_step-n09",
+        "origin": "extracted automatically",
+        "first_appeared_in": {
+          "stage": "t01-stage-10b3d0b7601e-r11",
+          "arm": "extension",
+          "candidate": "n09",
+          "how": "Improve",
+          "recorded": "2026-12-14T10:56:39+08:00"
+        },
+        "first_confirmation": {
+          "stage": "t01-stage-10b3d0b7601e-r11",
+          "candidate": "n09",
+          "workload": [
+            "1.7B",
+            1,
+            512
+          ]
+        },
+        "in_S0": false,
+        "in_S+": true
+      },
+      {
+        "implementation_sha256": "d2f23b9e1de83a7d4ee0ff54c1ed21eb83d64c1302f9978fd2cbcd18e208d2e3",
+        "hook": "loss",
+        "skill_id": "auto-loss-n11-d2f23b9e",
+        "recorded_in_archived_stages_as": "auto-loss-n11",
+        "origin": "extracted automatically",
+        "first_appeared_in": {
+          "stage": "t01-stage-8e275d13f2c9-r15",
+          "arm": "extension",
+          "candidate": "n11",
+          "how": "Improve",
+          "recorded": "2026-12-12T10:39:43+08:00"
+        },
+        "first_confirmation": {
+          "stage": "t01-stage-8e275d13f2c9-r15",
+          "candidate": "n11",
+          "workload": [
+            "0.6B",
+            2,
+            512
+          ]
+        },
+        "in_S0": true,
+        "in_S+": true
+      },
+      {
+        "implementation_sha256": "45b4554f970e270a562ab6f9ee4302bf38d6807d13b292d20825e14b2a52fe33",
+        "hook": "clipped_adamw_step",
+        "skill_id": "fused-clip-adamw",
+        "recorded_in_archived_stages_as": "fused-clip-adamw",
+        "origin": "curated",
+        "first_appeared_in": {
+          "stage": "t01-stage-dd48a12b3a4e-r115",
+          "arm": "extension",
+          "candidate": "n111",
+          "how": "Improve",
+          "recorded": "2026-12-10T21:33:07+08:00"
+        },
+        "first_confirmation": {
+          "stage": "t01-stage-dd48a12b3a4e-r115",
+          "candidate": "n111",
+          "workload": [
+            "1.7B",
+            2,
+            512
+          ]
+        },
+        "in_S0": true,
+        "in_S+": true
+      },
+      {
+        "implementation_sha256": "T02:single-gpu-fsdp",
+        "hook": null,
+        "skill_id": "single-gpu-fsdp",
+        "recorded_in_archived_stages_as": "single-gpu-fsdp",
+        "origin": "curated",
+        "first_appeared_in": {
+          "stage": "curated from earlier verified plans",
+          "arm": null,
+          "candidate": null,
+          "how": null
+        },
+        "first_confirmation": {
+          "stage": "t01-stage-0f5f5d069dcd-r97",
+          "candidate": "n92",
+          "workload": [
+            "1.7B",
+            2,
+            512
+          ]
+        },
+        "in_S0": true,
+        "in_S+": true
+      }
+    ],
+    "shared": {
+      "lessons": 3,
+      "reflections_in_S0": 4,
+      "reflections_in_S+": 7
+    }
+  },
+  "common_start": {
+    "rule": "each workload gets one root experiment run with ./run.sh 1 (TorchTitan's default plan, native fused AdamW, no hooks). Both libraries start from that root's incumbent; neither inherits a champion of the other group or any configuration with a skill installed",
+    "limitation": "under the T03 contract a proposal can only add hooks. The T02-switch skill (single-gpu-fsdp) is in both libraries but cannot be applied by a T03 stage; the comparison is about hook implementations"
+  },
+  "order": [
+    {
+      "seq": 1,
+      "workload": "U1",
+      "library": "S0",
+      "main_proposals": 4,
+      "control_rounds": 1
+    },
+    {
+      "seq": 2,
+      "workload": "U1",
+      "library": "S+",
+      "main_proposals": 4,
+      "control_rounds": 1
+    },
+    {
+      "seq": 3,
+      "workload": "U2",
+      "library": "S+",
+      "main_proposals": 4,
+      "control_rounds": 1
+    },
+    {
+      "seq": 4,
+      "workload": "U2",
+      "library": "S0",
+      "main_proposals": 4,
+      "control_rounds": 1
+    }
+  ],
+  "main_proposals_total": 16,
+  "control_proposals": "2 per stage (evolution and independent arms, one round each), 8 in all, reported apart from the 16 main proposals",
+  "tolerances": "the first stage on a workload calibrates bounds from three known-correct PyTorch optimizers before its first candidate (the frozen procedure); the second stage on that workload adopts the same numbers (T03_TOLERANCE_FROM). Candidates confirmed under the calibrated bounds are also re-checked under the archived 2x512 bounds, as supplementary information",
+  "review_cache": "every stage starts from the same frozen state: an empty review cache. The cache a stage produces is saved beside it and not carried to the next stage",
+  "frozen_inputs": "the S0 and S+ snapshots are read-only for the whole batch; nothing produced on U1 reaches U2",
+  "gpu_budget_seconds": 14400,
+  "budget_rule": "wall time of every container of every run of this batch, from the runs' own gpu-ledger.json: workload roots, calibration, profiling, main and control proposals, confirmations, operator checks, direct-transfer baselines and any champion head-to-head. A stage is launched only if the remaining budget covers a stage of the expected size (40 minutes). When the budget is used up, results and unfinished states are kept as they are: no extra rounds, no shortened confirmation. A workload whose two stages did not both finish is reported as an incomplete comparison",
+  "expected_behaviour": "on a workload with no record of any skill, the controller offers skills for adaptation and calls the model; no zero-token first round is expected in either group",
+  "direct_transfer_baselines": {
+    "when": "after the four main stages, within the budget; not fed back into the main experiment",
+    "R0": {
+      "implementation_sha256": "45b4554f970e270a562ab6f9ee4302bf38d6807d13b292d20825e14b2a52fe33",
+      "skill": "fused-clip-adamw",
+      "chosen_because": "the first (curated) fused-clip kernel of the library, in S0 and S+"
+    },
+    "R+": {
+      "implementation_sha256": "ffe5331de2b355078fcf5d3a6e5b69dd81031f9783465ade18ecc1c342351647",
+      "skill": "auto-clipped_adamw_step-n04-ffe5331d",
+      "chosen_because": "of the three implementations added in S+, the one with two full confirmations on its source workload (ff3309d86493-r11 n11, 496bc1ff86a8-r7 n04); chosen from source-workload records, not from anything measured on U1 or U2"
+    },
+    "method": "the implementation unchanged on the common start, measured on both workloads with the same numerical checks and four alternating pairs as a confirmation, followed by the confirmation's fresh-data, restart, replay and operator checks; no model call to generate code, review calls counted"
+  },
+  "primary_outcome": "per workload and library, the final confirmed and adopted implementation and its steady speed-up against the common start; no promotion = 1.0; measured-but-not-adopted candidates listed apart; the same implementation in both groups is reported as such",
+  "reading": [
+    {
+      "observation": "S+ finds a faster confirmed champion and a direct head-to-head agrees",
+      "supports": "自动新增技能在这些预登记负载上提供了额外优化价值"
+    },
+    {
+      "observation": "both reach the same implementation, S+ at lower cost",
+      "supports": "新增技能改善了寻找已有有效方案的效率"
+    },
+    {
+      "observation": "S+'s champion is the directly transferred R+, nothing further",
+      "supports": "新积累的代码有用，额外的代码生成价值尚未体现"
+    },
+    {
+      "observation": "close results, no discernible advantage",
+      "supports": "本预算内未观察到新增技能的额外价值"
+    },
+    {
+      "observation": "S+ worse, more failures or higher cost",
+      "supports": "新增技能也可能增加选择或上下文负担，保留这个负面结果"
+    },
+    {
+      "observation": "neither group succeeds",
+      "supports": "当前任务、预算和控制器下没有观察到收益；不追加轮数"
+    }
+  ],
+  "cost_reporting": "model tokens by actual calls (proposals; reviews including format repairs and second reviews; a cache hit costs 0 in that stage, the historical cost stays with its origin); GPU seconds split into trying proposals, full confirmation, shared stage cost and controls; proposals that failed because the hook environment lacks a Python name are classed as environment/contract failures, not as wrong mathematics",
+  "historical_cost_note": "this batch measures the value of accumulated results on later tasks; the research cost that produced the S+ implementations is listed separately and is not reduced by this experiment",
+  "status": "exploratory: one run per workload and library",
+  "runs": []
+}

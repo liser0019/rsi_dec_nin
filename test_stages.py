@@ -1078,6 +1078,62 @@ class ReviewAndStrategyTests(unittest.TestCase):
         )
 
 
+class LibrarySnapshotTests(unittest.TestCase):
+    """S0 and S+ differ only in the implementations added since the four-arm experiment."""
+
+    def test_the_two_libraries_share_everything_except_the_added_implementations(self):
+        import build_snapshots
+
+        old = build_snapshots.s0_hashes()
+        s0 = json.loads((build_snapshots.OUT / "S0" / "experience-snapshot.json").read_text())
+        splus = json.loads((build_snapshots.OUT / "S+" / "experience-snapshot.json").read_text())
+        self.assertEqual(s0["lessons"], splus["lessons"])
+        shared = {build_snapshots.implementation_hash(s) for s in s0["skills"]}
+        self.assertTrue(shared <= old)
+        added = [s for s in splus["skills"] if build_snapshots.implementation_hash(s) not in old]
+        self.assertTrue(added, "S+ must hold what S0 lacks, or the comparison is empty")
+        # One card per implementation.
+        hashes = [build_snapshots.implementation_hash(s) for s in splus["skills"]]
+        self.assertEqual(len(hashes), len(set(hashes)))
+        # Shared skills are word for word the same, and nothing of S+ leaks into S0.
+        for skill in s0["skills"]:
+            twin = next(s for s in splus["skills"] if s["id"] == skill["id"])
+            self.assertEqual(skill, twin)
+        text = json.dumps(s0, ensure_ascii=False)
+        for skill in added:
+            self.assertNotIn(skill["implementation"].strip()[:200], text)
+            self.assertNotIn(skill["id"], text)
+        self.assertTrue({r["id"] for r in s0["reflections"]} <= {r["id"] for r in splus["reflections"]})
+
+
+class ToleranceAdoptionTests(unittest.TestCase):
+    """Two stages of one compared pair judge candidates by one calibration."""
+
+    def test_a_stage_adopts_the_calibration_of_another_stage_of_the_same_task(self):
+        import stages as module
+
+        folder = Path(tempfile.mkdtemp(dir="/tmp/opencode"))
+        profile = {"bounds": {"late_loss_rel_max_6": 0.05}, "members": ["fused"], "measured": {}}
+        (folder / "campaign.json").write_text(
+            json.dumps(
+                {"model_size": "1.7B", "batch": 1, "seq": 1024, "stage": {"tolerance_profile": profile}}
+            )
+        )
+        task = {"model_size": "1.7B", "batch": 1, "seq": 1024}
+        adopted = module.adopt_tolerance(str(folder), task)
+        self.assertEqual(adopted["bounds"], profile["bounds"])
+        self.assertEqual(adopted["adopted_from"], folder.name)
+        adopted["bounds"]["late_loss_rel_max_6"] = 99
+        self.assertEqual(profile["bounds"]["late_loss_rel_max_6"], 0.05)  # a copy
+        self.assertIsNone(module.adopt_tolerance(None, task))
+        for other in ({**task, "seq": 512}, {**task, "batch": 2}, {**task, "model_size": "0.6B"}):
+            with self.assertRaises(ValueError):
+                module.adopt_tolerance(str(folder), other)
+        (folder / "campaign.json").write_text(json.dumps({**task, "stage": {}}))
+        with self.assertRaises(ValueError):
+            module.adopt_tolerance(str(folder), task)
+
+
 class ReviewFlowTests(unittest.TestCase):
     """The controller's promotion flow: the program's checks, then the reviewer."""
 

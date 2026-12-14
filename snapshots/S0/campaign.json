@@ -1,0 +1,7 @@
+{
+  "id": "S0",
+  "note": "not an experiment: a frozen skill library for T03_EXPERIENCE_SNAPSHOT",
+  "stage": {
+    "experience_snapshot_sha256": "ba84bae86ebb8d3d8587869945d9851dc14f60760ad64deb2ce1f257726b0282"
+  }
+}

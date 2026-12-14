@@ -1,0 +1,644 @@
+{
+  "lessons": [
+    {
+      "id": "single-gpu-distributed-redundancy",
+      "applies_when": "为多设备设计的分布式训练流程只在一个设备上运行时",
+      "insight": "通用执行路径里会保留多设备才需要的步骤，单设备上它们不改变任何数值。已经实测有效的两处：前向结束后保留已聚合的 bf16 参数，反向不再重新聚合（约 1.07×）；梯度汇总只拷贝一次，不再执行“除以缩放系数 1.0”和重复拷贝（约 1.16×）。做法是先按调用位置看清耗时发生在哪一步，再检查对应的源码。只在单设备上成立，不能外推到多设备。",
+      "evidence": [
+        "t01-stage-acd39983b1d6-r91#n87",
+        "t01-stage-0f5f5d069dcd-r97#n93"
+      ],
+      "origin": "人工根据实验记录总结"
+    },
+    {
+      "id": "fold-gradient-scaling-into-the-optimizer-kernel",
+      "applies_when": "梯度裁剪的缩放与优化器更新相邻，且优化器内核可以替换时",
+      "insight": "全局范数必须先算完才能确定缩放系数，但“把全部梯度乘以系数并写回”这一遍可以省掉：把系数传给优化器内核，在内核里先计算 g = g * clip_coef 再更新，实测约 1.11×。内核写法：在宿主端预先算好每个数据块属于哪个张量（counts、owner、starts 三个数组），内核里只用 tl.load(owner + pid) 取下标，整个参数组只启动一次。不要在内核里用循环查找张量（会编译失败），也不要逐个张量启动（会明显变慢）。",
+      "evidence": [
+        "t01-stage-dd48a12b3a4e-r115#n111",
+        "t01-stage-809641de127c-r105#n100"
+      ],
+      "origin": "人工根据实验记录总结；参考实现由人工编写，n111 是模型在此基础上写出的实现"
+    },
+    {
+      "id": "operator-name-is-not-a-call-site",
+      "applies_when": "根据性能分析结果决定优化方向时",
+      "insight": "同一个操作名可能来自完全不同的工作。例如拷贝操作在这套训练里主要来自参数聚合，而不是数据搬运；只看操作名和占比会选错方向。先看每个操作耗时发生在哪个调用位置，再决定改什么。",
+      "evidence": [
+        "t01-stage-5bbbbf318fcc-r81",
+        "t01-stage-acd39983b1d6-r91"
+      ],
+      "origin": "人工根据实验记录总结"
+    }
+  ],
+  "skills": [
+    {
+      "id": "auto-clipped_adamw_step-n04-56619cb3",
+      "kind": "hook",
+      "hook": "clipped_adamw_step",
+      "summary": "把梯度裁剪的缩放并入 AdamW 更新内核。（自动提取自 t01-stage-a4f853246ace-r11 的 n04）",
+      "applies_when": "契约允许实现 hook clipped_adamw_step，且训练设置与提取时的条件相近。适用范围尚未经人工确认。",
+      "origin": "自动提取：t01-stage-a4f853246ace-r11 的冠军方案 n04 通过了完整确认。说明文字由程序根据记录生成，未经人工复核。",
+      "entry": "implementation.py",
+      "principle": "程序未归纳原理。提出该实现的模型当时的说明：当前 n03 的瓶颈已经转移到 aten::_fused_adamw_（38.68%，全部来自 AdamW.step），其次是 _foreach_mul_/_foreach_norm（梯度裁剪缩放与范数）。基线计划 grad_clipping_impl=foreach 意味着裁剪需要对全部梯度做一遍 _foreach_mul_ 写回，然后再由原生 fused AdamW 读一遍。把推理得到的 fused-clip-adamw 技能用于本配置：改用 clipped_adamw_step hook，在 Triton 内核里把 clip_coef 折进 g 的第一步计算，省掉对全部梯度的一遍读写（约 11.5% 的 _foreach_mul_ 中的裁剪部分），同时用单个 multi-tensor 内核替代 aten::_fused_adamw_ 的 per-tensor 调度开销。",
+      "implementation_sha256": "56619cb3e4ef29336323be69bafdfaa0e3a5c94eba785a0443c60500402c68ae",
+      "recorded_in_archived_stages_as": "auto-clipped_adamw_step-n04",
+      "usage": "实现是 hook clipped_adamw_step 的源码，可以直接复用或改写；改写后必须重新通过数值检查和独立重算。",
+      "interface": "T03 hook clipped_adamw_step(params, grads, exp_avg, exp_avg_sq, step, lr, beta1, beta2, eps, weight_decay, clip_coef)",
+      "implementation": "@triton.jit\ndef _mt_clipped_adamw_kernel(p_ptrs, g_ptrs, m_ptrs, v_ptrs, owner, starts, sizes, clip_coef, lr, beta1, beta2, eps, weight_decay, step, BLOCK: tl.constexpr):\n    pid = tl.program_id(0)\n    t = tl.load(owner + pid)\n    base = tl.load(starts + t)\n    n = tl.load(sizes + t)\n    offs = (pid - base) * BLOCK + tl.arange(0, BLOCK)\n    mask = offs < n\n    p = tl.load(p_ptrs + t).to(tl.pointer_type(tl.float32))\n    g = tl.load(g_ptrs + t).to(tl.pointer_type(tl.float32))\n    m = tl.load(m_ptrs + t).to(tl.pointer_type(tl.float32))\n    v = tl.load(v_ptrs + t).to(tl.pointer_type(tl.float32))\n    gv = tl.load(g + offs, mask=mask, other=0.0).to(tl.float32) * clip_coef\n    mv = tl.load(m + offs, mask=mask, other=0.0)\n    vv = tl.load(v + offs, mask=mask, other=0.0)\n    mv = beta1 * mv + (1.0 - beta1) * gv\n    vv = beta2 * vv + (1.0 - beta2) * gv * gv\n    bc1 = 1.0 - tl.extra.libdevice.pow(beta1, step)\n    bc2 = 1.0 - tl.extra.libdevice.pow(beta2, step)\n    mhat = mv / bc1\n    vhat = vv / bc2\n    pv = tl.load(p + offs, mask=mask, other=0.0)\n    update = mhat / (tl.sqrt(vhat) + eps) + weight_decay * pv\n    pv = pv - lr * update\n    tl.store(m + offs, mv, mask=mask)\n    tl.store(v + offs, vv, mask=mask)\n    tl.store(p + offs, pv, mask=mask)\n\ndef clipped_adamw_step(params, grads, exp_avg, exp_avg_sq, step, lr, beta1, beta2, eps, weight_decay, clip_coef):\n    import torch\n    import triton\n    dev = params[0].device\n    sizes = [p.numel() for p in params]\n    BLOCK = 1024\n    counts = [(n + BLOCK - 1) // BLOCK for n in sizes]\n    counts_t = torch.tensor(counts, device=dev, dtype=torch.int32)\n    starts = torch.zeros(len(sizes), device=dev, dtype=torch.int32)\n    if len(sizes) > 1:\n        starts[1:] = torch.cumsum(counts_t[:-1], dim=0)\n    total_blocks = int(counts_t.sum().item())\n    owner = torch.repeat_interleave(torch.arange(len(sizes), device=dev, dtype=torch.int32), counts_t)\n    sizes_t = torch.tensor(sizes, device=dev, dtype=torch.int32)\n    p_ptrs = torch.tensor([p.data_ptr() for p in params], device=dev, dtype=torch.int64)\n    g_ptrs = torch.tensor([g.data_ptr() for g in grads], device=dev, dtype=torch.int64)\n    m_ptrs = torch.tensor([m.data_ptr() for m in exp_avg], device=dev, dtype=torch.int64)\n    v_ptrs = torch.tensor([v.data_ptr() for v in exp_avg_sq], device=dev, dtype=torch.int64)\n    _mt_clipped_adamw_kernel[total_blocks,](p_ptrs, g_ptrs, m_ptrs, v_ptrs, owner, starts, sizes_t, float(clip_coef), float(lr), float(beta1), float(beta2), float(eps), float(weight_decay), int(step), BLOCK=BLOCK)",
+      "validation": {
+        "verified_uses": [
+          {
+            "stage": "t01-stage-a4f853246ace-r11",
+            "node": "n04",
+            "model": "1.7B",
+            "batch": 1,
+            "seq": 512,
+            "speedup": 1.0805,
+            "steady": 1.1034,
+            "measured_against": "n03",
+            "pairs_steady": [
+              1.1086,
+              1.1049,
+              1.1019,
+              1.1007
+            ]
+          }
+        ],
+        "negative_outcomes": []
+      }
+    },
+    {
+      "id": "auto-clipped_adamw_step-n04-ffe5331d",
+      "kind": "hook",
+      "hook": "clipped_adamw_step",
+      "summary": "把梯度裁剪的缩放并入 AdamW 更新内核。（自动提取自 t01-stage-496bc1ff86a8-r7 的 n04）",
+      "applies_when": "契约允许实现 hook clipped_adamw_step，且训练设置与提取时的条件相近。适用范围尚未经人工确认。",
+      "origin": "自动提取：t01-stage-496bc1ff86a8-r7 的冠军方案 n04 通过了完整确认。说明文字由程序根据记录生成，未经人工复核。",
+      "entry": "implementation.py",
+      "principle": "程序未归纳原理。提出该实现的模型当时的说明：直接复用技能 auto-clipped_adamw_step-n11（verified_on_this_workload）",
+      "implementation_sha256": "ffe5331de2b355078fcf5d3a6e5b69dd81031f9783465ade18ecc1c342351647",
+      "recorded_in_archived_stages_as": "auto-clipped_adamw_step-n04",
+      "usage": "实现是 hook clipped_adamw_step 的源码，可以直接复用或改写；改写后必须重新通过数值检查和独立重算。",
+      "interface": "T03 hook clipped_adamw_step(params, grads, exp_avg, exp_avg_sq, step, lr, beta1, beta2, eps, weight_decay, clip_coef)",
+      "implementation": "@triton.jit\ndef _mt_adamw_kernel(p_ptrs, g_ptrs, m_ptrs, v_ptrs, base, sizes, clip_coef, lr, beta1, beta2, eps, weight_decay, step, BLOCK: tl.constexpr):\n    pid = tl.program_id(0)\n    t = tl.load(sizes + pid)\n    b = tl.load(base + pid)\n    offs = b + tl.arange(0, BLOCK)\n    mask = offs < t\n    p = tl.load(p_ptrs + pid).to(tl.pointer_type(tl.float32))\n    g = tl.load(g_ptrs + pid).to(tl.pointer_type(tl.float32))\n    m = tl.load(m_ptrs + pid).to(tl.pointer_type(tl.float32))\n    v = tl.load(v_ptrs + pid).to(tl.pointer_type(tl.float32))\n    gv = tl.load(g + offs, mask=mask, other=0.0).to(tl.float32) * clip_coef\n    mv = tl.load(m + offs, mask=mask, other=0.0)\n    vv = tl.load(v + offs, mask=mask, other=0.0)\n    mv = beta1 * mv + (1.0 - beta1) * gv\n    vv = beta2 * vv + (1.0 - beta2) * gv * gv\n    bc1 = 1.0 - tl.extra.libdevice.pow(beta1, step)\n    bc2 = 1.0 - tl.extra.libdevice.pow(beta2, step)\n    mhat = mv / bc1\n    vhat = vv / bc2\n    pv = tl.load(p + offs, mask=mask, other=0.0)\n    update = mhat / (tl.sqrt(vhat) + eps) + weight_decay * pv\n    pv = pv - lr * update\n    tl.store(m + offs, mv, mask=mask)\n    tl.store(v + offs, vv, mask=mask)\n    tl.store(p + offs, pv, mask=mask)\n\ndef clipped_adamw_step(params, grads, exp_avg, exp_avg_sq, step, lr, beta1, beta2, eps, weight_decay, clip_coef):\n    import torch\n    import triton\n    dev = params[0].device\n    sizes = [p.numel() for p in params]\n    BLOCK = 2048\n    counts = [(n + BLOCK - 1) // BLOCK for n in sizes]\n    total_blocks = sum(counts)\n    owner = torch.repeat_interleave(torch.arange(len(sizes), device=dev, dtype=torch.int32), torch.tensor(counts, device=dev, dtype=torch.int32))\n    local_off = torch.arange(total_blocks, device=dev, dtype=torch.int32) - torch.repeat_interleave(torch.cumsum(torch.tensor([0] + counts[:-1], device=dev, dtype=torch.int32), dim=0), torch.tensor(counts, device=dev, dtype=torch.int32))\n    base = local_off.to(torch.int64) * BLOCK\n    sizes_t = torch.tensor(sizes, device=dev, dtype=torch.int32)[owner]\n    p_ptrs = torch.tensor([p.data_ptr() for p in params], device=dev, dtype=torch.int64)[owner]\n    g_ptrs = torch.tensor([g.data_ptr() for g in grads], device=dev, dtype=torch.int64)[owner]\n    m_ptrs = torch.tensor([m.data_ptr() for m in exp_avg], device=dev, dtype=torch.int64)[owner]\n    v_ptrs = torch.tensor([v.data_ptr() for v in exp_avg_sq], device=dev, dtype=torch.int64)[owner]\n    _mt_adamw_kernel[total_blocks,](p_ptrs, g_ptrs, m_ptrs, v_ptrs, base, sizes_t, float(clip_coef), float(lr), float(beta1), float(beta2), float(eps), float(weight_decay), int(step), BLOCK=BLOCK)",
+      "validation": {
+        "verified_uses": [
+          {
+            "stage": "t01-stage-496bc1ff86a8-r7",
+            "node": "n04",
+            "model": "1.7B",
+            "batch": 1,
+            "seq": 512,
+            "speedup": 1.1133,
+            "steady": 1.1412,
+            "measured_against": "n03",
+            "pairs_steady": [
+              1.1415,
+              1.1444,
+              1.1409,
+              1.1391
+            ]
+          },
+          {
+            "stage": "t01-stage-ff3309d86493-r11",
+            "node": "n11",
+            "model": "1.7B",
+            "batch": 1,
+            "seq": 512,
+            "speedup": 1.0975,
+            "steady": 1.1226,
+            "measured_against": "n03",
+            "pairs_steady": [
+              1.1241,
+              1.1257,
+              1.121,
+              1.1181
+            ]
+          }
+        ],
+        "negative_outcomes": []
+      }
+    },
+    {
+      "id": "auto-clipped_adamw_step-n09-39835dd4",
+      "kind": "hook",
+      "hook": "clipped_adamw_step",
+      "summary": "把梯度裁剪的缩放并入 AdamW 更新内核。（自动提取自 t01-stage-10b3d0b7601e-r11 的 n09）",
+      "applies_when": "契约允许实现 hook clipped_adamw_step，且训练设置与提取时的条件相近。适用范围尚未经人工确认。",
+      "origin": "自动提取：t01-stage-10b3d0b7601e-r11 的冠军方案 n09 通过了完整确认。说明文字由程序根据记录生成，未经人工复核。",
+      "entry": "implementation.py",
+      "principle": "程序未归纳原理。提出该实现的模型当时的说明：在父代 n06 的 clipped_adamw_step 基础上修正数值失败来源：n07/n08 在 step 4/5 出现 loss drift 超标，很可能来自缓存键判定失误导致误用旧指针/元数据，或 BLOCK 变化后 owner/starts 与块数不一致。本方案改为不缓存任何跨步状态、每步重建元数据但用纯 Python 内建函数（不用 str、不用 .item() 之外的同步），并通过在第一个 host 端统计 total_blocks 时仅使用 Python int 累加（counts 是 Python 列表，不触发 D2H 同步），同时保留 BLOCK=4096 以减少 program 数。内核数学与父代完全一致。",
+      "implementation_sha256": "39835dd4beb6219fdcb4dcd07da60cc2ba363a4dcea76a39a6af727e53f8107e",
+      "recorded_in_archived_stages_as": "auto-clipped_adamw_step-n09",
+      "usage": "实现是 hook clipped_adamw_step 的源码，可以直接复用或改写；改写后必须重新通过数值检查和独立重算。",
+      "interface": "T03 hook clipped_adamw_step(params, grads, exp_avg, exp_avg_sq, step, lr, beta1, beta2, eps, weight_decay, clip_coef)",
+      "implementation": "@triton.jit\ndef _mt_adamw_kernel(p_ptrs, g_ptrs, m_ptrs, v_ptrs, owner, starts, sizes, clip_coef, lr, beta1, beta2, eps, weight_decay, step, BLOCK: tl.constexpr):\n    pid = tl.program_id(0)\n    t = tl.load(owner + pid)\n    base = tl.load(starts + t)\n    n = tl.load(sizes + t)\n    offs = (pid - base) * BLOCK + tl.arange(0, BLOCK)\n    mask = offs < n\n    p = tl.load(p_ptrs + t).to(tl.pointer_type(tl.float32))\n    g = tl.load(g_ptrs + t).to(tl.pointer_type(tl.float32))\n    m = tl.load(m_ptrs + t).to(tl.pointer_type(tl.float32))\n    v = tl.load(v_ptrs + t).to(tl.pointer_type(tl.float32))\n    gv = tl.load(g + offs, mask=mask, other=0.0).to(tl.float32) * clip_coef\n    mv = tl.load(m + offs, mask=mask, other=0.0)\n    vv = tl.load(v + offs, mask=mask, other=0.0)\n    mv = beta1 * mv + (1.0 - beta1) * gv\n    vv = beta2 * vv + (1.0 - beta2) * gv * gv\n    bc1 = 1.0 - tl.extra.libdevice.pow(beta1, step)\n    bc2 = 1.0 - tl.extra.libdevice.pow(beta2, step)\n    mhat = mv / bc1\n    vhat = vv / bc2\n    pv = tl.load(p + offs, mask=mask, other=0.0)\n    update = mhat / (tl.sqrt(vhat) + eps) + weight_decay * pv\n    pv = pv - lr * update\n    tl.store(m + offs, mv, mask=mask)\n    tl.store(v + offs, vv, mask=mask)\n    tl.store(p + offs, pv, mask=mask)\n_BLOCK = 4096\n\ndef clipped_adamw_step(params, grads, exp_avg, exp_avg_sq, step, lr, beta1, beta2, eps, weight_decay, clip_coef):\n    import torch\n    import triton\n    dev = params[0].device\n    sizes = [p.numel() for p in params]\n    BLOCK = _BLOCK\n    counts = [(n + BLOCK - 1) // BLOCK for n in sizes]\n    total_blocks = 0\n    for c in counts:\n        total_blocks += c\n    counts_t = torch.tensor(counts, device=dev, dtype=torch.int32)\n    starts = torch.zeros(len(sizes), device=dev, dtype=torch.int32)\n    if len(sizes) > 1:\n        starts[1:] = torch.cumsum(counts_t[:-1], dim=0)\n    owner = torch.repeat_interleave(torch.arange(len(sizes), device=dev, dtype=torch.int32), counts_t)\n    sizes_t = torch.tensor(sizes, device=dev, dtype=torch.int32)\n    p_ptrs = torch.tensor([p.data_ptr() for p in params], device=dev, dtype=torch.int64)\n    g_ptrs = torch.tensor([g.data_ptr() for g in grads], device=dev, dtype=torch.int64)\n    m_ptrs = torch.tensor([m.data_ptr() for m in exp_avg], device=dev, dtype=torch.int64)\n    v_ptrs = torch.tensor([v.data_ptr() for v in exp_avg_sq], device=dev, dtype=torch.int64)\n    _mt_adamw_kernel[total_blocks,](p_ptrs, g_ptrs, m_ptrs, v_ptrs, owner, starts, sizes_t, float(clip_coef), float(lr), float(beta1), float(beta2), float(eps), float(weight_decay), int(step), BLOCK=BLOCK)",
+      "validation": {
+        "verified_uses": [
+          {
+            "stage": "t01-stage-10b3d0b7601e-r11",
+            "node": "n09",
+            "model": "1.7B",
+            "batch": 1,
+            "seq": 512,
+            "speedup": 1.0906,
+            "steady": 1.1151,
+            "measured_against": "n03",
+            "pairs_steady": [
+              1.1191,
+              1.1109,
+              1.1183,
+              1.1119
+            ]
+          }
+        ],
+        "negative_outcomes": []
+      }
+    },
+    {
+      "id": "auto-loss-n11-d2f23b9e",
+      "kind": "hook",
+      "hook": "loss",
+      "summary": "改写交叉熵的实现写法：数学定义不变，换一种等价写法减少多余的张量拷贝和类型转换。（自动提取自 t01-stage-8e275d13f2c9-r15 的 n11）",
+      "applies_when": "契约允许实现 hook loss，且训练设置与提取时的条件相近。适用范围尚未经人工确认。",
+      "origin": "自动提取：t01-stage-8e275d13f2c9-r15 的冠军方案 n11 通过了完整确认。说明文字由程序根据记录生成，未经人工复核。",
+      "entry": "implementation.py",
+      "principle": "程序未归纳原理。提出该实现的模型当时的说明：重写 loss hook，用 F.cross_entropy 的 reshape+float 版做求和交叉熵（与 base_plan 的 ce 一致），不使用任何 while 循环；同时对 pred 先做 reshape(-1, V).float() 再 in-place 计算，避免额外中间张量。该实现仅替代父代 ce 的等价数学表达，减少 flatten/layout 开销。",
+      "implementation_sha256": "d2f23b9e1de83a7d4ee0ff54c1ed21eb83d64c1302f9978fd2cbcd18e208d2e3",
+      "recorded_in_archived_stages_as": "auto-loss-n11",
+      "usage": "实现是 hook loss 的源码，可以直接复用或改写；改写后必须重新通过数值检查和独立重算。",
+      "interface": "T03 hook clipped_adamw_step(params, grads, exp_avg, exp_avg_sq, step, lr, beta1, beta2, eps, weight_decay, clip_coef)",
+      "implementation": "def loss(pred, labels):\n    import torch\n    import torch.nn.functional as F\n    V = pred.size(-1)\n    logits = pred.reshape(-1, V).float()\n    target = labels.reshape(-1)\n    return F.cross_entropy(logits, target, reduction='sum', ignore_index=-100)",
+      "validation": {
+        "verified_uses": [
+          {
+            "stage": "t01-stage-8e275d13f2c9-r15",
+            "node": "n11",
+            "model": "0.6B",
+            "batch": 2,
+            "seq": 512,
+            "speedup": 1.0629,
+            "steady": 1.0694,
+            "measured_against": "n06",
+            "pairs_steady": [
+              1.139,
+              1.0829,
+              1.0506,
+              1.0559
+            ]
+          }
+        ],
+        "negative_outcomes": []
+      }
+    },
+    {
+      "id": "fused-clip-adamw",
+      "kind": "hook",
+      "hook": "clipped_adamw_step",
+      "summary": "把梯度裁剪的缩放并入 AdamW 更新内核，省掉“把全部梯度乘以系数再写回”的一遍内存读写。",
+      "applies_when": "训练程序在裁剪时只对梯度乘一个全局系数，且允许替换优化器更新内核（契约 T03 v7 及以上的 clipped_adamw_step）。",
+      "origin": "实现由研发模型在人工给出内核写法说明后写出（节点 n111），通过了完整确认；由人工选定并整理为技能。",
+      "entry": "implementation.py",
+      "principle": "全局范数必须先算完才能确定缩放系数，但缩放本身只是一次乘法。训练程序继续计算并上报梯度范数，不再改写梯度；内核读入未缩放的梯度和系数，先计算 g = g * clip_coef，再按 AdamW 公式更新。第一步仍由原生流程完成，用来初始化优化器状态。",
+      "usage": "实现是一个 hook：clipped_adamw_step(params, grads, exp_avg, exp_avg_sq, step, lr, beta1, beta2, eps, weight_decay, clip_coef)。四个列表的元素是各参数张量的本地分片（长度可以不同），必须原地更新。可以直接复用，也可以改写；改写后必须重新通过数值检查和独立重算。",
+      "interface": "T03 hook clipped_adamw_step(params, grads, exp_avg, exp_avg_sq, step, lr, beta1, beta2, eps, weight_decay, clip_coef)",
+      "implementation": "@triton.jit\ndef _mt_adamw_kernel(p_ptrs, g_ptrs, m_ptrs, v_ptrs, owner, starts, sizes, clip_coef, lr, beta1, beta2, eps, weight_decay, step, BLOCK: tl.constexpr):\n    pid = tl.program_id(0)\n    t = tl.load(owner + pid)\n    base = tl.load(starts + t)\n    n = tl.load(sizes + t)\n    offs = (pid - base) * BLOCK + tl.arange(0, BLOCK)\n    mask = offs < n\n    p = tl.load(p_ptrs + t).to(tl.pointer_type(tl.float32))\n    g = tl.load(g_ptrs + t).to(tl.pointer_type(tl.float32))\n    m = tl.load(m_ptrs + t).to(tl.pointer_type(tl.float32))\n    v = tl.load(v_ptrs + t).to(tl.pointer_type(tl.float32))\n    gv = tl.load(g + offs, mask=mask, other=0.0).to(tl.float32) * clip_coef\n    mv = tl.load(m + offs, mask=mask, other=0.0)\n    vv = tl.load(v + offs, mask=mask, other=0.0)\n    mv = beta1 * mv + (1.0 - beta1) * gv\n    vv = beta2 * vv + (1.0 - beta2) * gv * gv\n    bc1 = 1.0 - tl.extra.libdevice.pow(beta1, step)\n    bc2 = 1.0 - tl.extra.libdevice.pow(beta2, step)\n    mhat = mv / bc1\n    vhat = vv / bc2\n    pv = tl.load(p + offs, mask=mask, other=0.0)\n    update = mhat / (tl.sqrt(vhat) + eps) + weight_decay * pv\n    pv = pv - lr * update\n    tl.store(m + offs, mv, mask=mask)\n    tl.store(v + offs, vv, mask=mask)\n    tl.store(p + offs, pv, mask=mask)\n\ndef clipped_adamw_step(params, grads, exp_avg, exp_avg_sq, step, lr, beta1, beta2, eps, weight_decay, clip_coef):\n    import torch\n    import triton\n    dev = params[0].device\n    sizes = [p.numel() for p in params]\n    BLOCK = 1024\n    counts = [(n + BLOCK - 1) // BLOCK for n in sizes]\n    counts_t = torch.tensor(counts, device=dev, dtype=torch.int32)\n    starts = torch.zeros(len(sizes), device=dev, dtype=torch.int32)\n    if len(sizes) > 1:\n        starts[1:] = torch.cumsum(counts_t[:-1], dim=0)\n    total_blocks = int(counts_t.sum().item())\n    owner = torch.repeat_interleave(torch.arange(len(sizes), device=dev, dtype=torch.int32), counts_t)\n    sizes_t = torch.tensor(sizes, device=dev, dtype=torch.int32)\n    p_ptrs = torch.tensor([p.data_ptr() for p in params], device=dev, dtype=torch.int64)\n    g_ptrs = torch.tensor([g.data_ptr() for g in grads], device=dev, dtype=torch.int64)\n    m_ptrs = torch.tensor([m.data_ptr() for m in exp_avg], device=dev, dtype=torch.int64)\n    v_ptrs = torch.tensor([v.data_ptr() for v in exp_avg_sq], device=dev, dtype=torch.int64)\n    _mt_adamw_kernel[total_blocks,](p_ptrs, g_ptrs, m_ptrs, v_ptrs, owner, starts, sizes_t, float(clip_coef), float(lr), float(beta1), float(beta2), float(eps), float(weight_decay), int(step), BLOCK=BLOCK)",
+      "validation": {
+        "verified_uses": [
+          {
+            "stage": "t01-stage-a253b09f038a-r11",
+            "node": "n04",
+            "model": "1.7B",
+            "batch": 1,
+            "seq": 512,
+            "speedup": 1.0786,
+            "steady": 1.1028,
+            "measured_against": "n03",
+            "pairs_steady": [
+              1.1082,
+              1.1113,
+              1.0973,
+              1.0886
+            ]
+          },
+          {
+            "stage": "t01-stage-dd48a12b3a4e-r115",
+            "node": "n111",
+            "model": "1.7B",
+            "batch": 2,
+            "seq": 512,
+            "speedup": 1.0663,
+            "steady": 1.086,
+            "measured_against": "n93",
+            "pairs_steady": [
+              1.0905,
+              1.0862,
+              1.0022,
+              1.0857
+            ]
+          },
+          {
+            "stage": "t01-stage-e69185e4948a-r11",
+            "node": "n04",
+            "model": "1.7B",
+            "batch": 1,
+            "seq": 512,
+            "speedup": 1.0822,
+            "steady": 1.1055,
+            "measured_against": "n03",
+            "pairs_steady": [
+              1.1005,
+              1.1033,
+              1.1076,
+              1.1077
+            ]
+          },
+          {
+            "stage": "t01-stage-ff3309d86493-r11",
+            "node": "n04",
+            "model": "1.7B",
+            "batch": 1,
+            "seq": 512,
+            "speedup": 1.0794,
+            "steady": 1.1036,
+            "measured_against": "n03",
+            "pairs_steady": [
+              1.1036,
+              1.1037,
+              1.1026,
+              1.1035
+            ]
+          }
+        ],
+        "negative_outcomes": [
+          {
+            "model": "1.7B",
+            "batch": 1,
+            "seq": 512,
+            "stage": "t01-stage-10b3d0b7601e-r11",
+            "node": "n04",
+            "arm": "extension",
+            "status": "scout",
+            "speedup": 1.0792,
+            "source": "reuse of the unchanged skill inside a stage"
+          },
+          {
+            "model": "1.7B",
+            "batch": 1,
+            "seq": 512,
+            "stage": "t01-stage-10b3d0b7601e-r11",
+            "node": "e01",
+            "arm": "evolution",
+            "status": "scout",
+            "speedup": 1.0824,
+            "source": "reuse of the unchanged skill inside a stage"
+          },
+          {
+            "model": "1.7B",
+            "batch": 1,
+            "seq": 512,
+            "stage": "t01-stage-10b3d0b7601e-r11",
+            "node": "d01",
+            "arm": "independent",
+            "status": "scout",
+            "speedup": 1.0871,
+            "source": "reuse of the unchanged skill inside a stage"
+          },
+          {
+            "model": "0.6B",
+            "batch": 2,
+            "seq": 512,
+            "stage": "t01-stage-8e275d13f2c9-r15",
+            "node": "n10",
+            "arm": "extension",
+            "status": "rejected",
+            "speedup": null,
+            "source": "reuse of the unchanged skill inside a stage",
+            "outcome": "step 7 grad_norm drift 1.32e+00 exceeds 1e+00"
+          },
+          {
+            "model": "0.6B",
+            "batch": 2,
+            "seq": 512,
+            "stage": "t01-stage-8e275d13f2c9-r15",
+            "node": "e01",
+            "arm": "evolution",
+            "status": "rejected",
+            "speedup": null,
+            "source": "reuse of the unchanged skill inside a stage",
+            "outcome": "step 7 grad_norm drift 1.32e+00 exceeds 1e+00"
+          },
+          {
+            "model": "0.6B",
+            "batch": 2,
+            "seq": 512,
+            "stage": "t01-stage-8e275d13f2c9-r15",
+            "node": "d01",
+            "arm": "independent",
+            "status": "rejected",
+            "speedup": null,
+            "source": "reuse of the unchanged skill inside a stage",
+            "outcome": "step 7 grad_norm drift 1.32e+00 exceeds 1e+00"
+          },
+          {
+            "model": "1.7B",
+            "batch": 1,
+            "seq": 512,
+            "stage": "t01-stage-e69185e4948a-r11",
+            "node": "n04",
+            "arm": "extension",
+            "status": "scout",
+            "speedup": 1.0804,
+            "source": "reuse of the unchanged skill inside a stage"
+          },
+          {
+            "model": "1.7B",
+            "batch": 1,
+            "seq": 512,
+            "stage": "t01-stage-e69185e4948a-r11",
+            "node": "e01",
+            "arm": "evolution",
+            "status": "scout",
+            "speedup": 1.0847,
+            "source": "reuse of the unchanged skill inside a stage"
+          },
+          {
+            "model": "1.7B",
+            "batch": 1,
+            "seq": 512,
+            "stage": "t01-stage-ff3309d86493-r11",
+            "node": "n04",
+            "arm": "extension",
+            "status": "scout",
+            "speedup": 1.0778,
+            "source": "reuse of the unchanged skill inside a stage"
+          },
+          {
+            "model": "1.7B",
+            "batch": 1,
+            "seq": 512,
+            "stage": "t01-stage-ff3309d86493-r11",
+            "node": "e01",
+            "arm": "evolution",
+            "status": "scout",
+            "speedup": 1.0735,
+            "source": "reuse of the unchanged skill inside a stage"
+          },
+          {
+            "model": "1.7B",
+            "batch": 1,
+            "seq": 512,
+            "stage": "t01-stage-ff3309d86493-r11",
+            "node": "d01",
+            "arm": "independent",
+            "status": "scout",
+            "speedup": 1.0817,
+            "source": "reuse of the unchanged skill inside a stage"
+          }
+        ],
+        "operator_level_check": {
+          "implementation_sha256": "45b4554f970e270a562ab6f9ee4302bf38d6807d13b292d20825e14b2a52fe33",
+          "source": "evidence/evaluator/operator-check.json, entries run on this implementation",
+          "results": {
+            "accept_repository_skill": {
+              "pass": true,
+              "hook": "clipped_adamw_step",
+              "code_sha256": "45b4554f970e270a562ab6f9ee4302bf38d6807d13b292d20825e14b2a52fe33",
+              "first_update": {
+                "parameter": 0.65,
+                "first_moment": 2.23,
+                "second_moment": 2.82
+              },
+              "native_fused_first_update": {
+                "parameter": 0.74,
+                "first_moment": 2.23,
+                "second_moment": 2.82
+              },
+              "running_state_step_7": {
+                "parameter": 0.61,
+                "first_moment": 2.74,
+                "second_moment": 2.58
+              },
+              "running_state_step_53": {
+                "parameter": 0.61,
+                "first_moment": 2.75,
+                "second_moment": 2.87
+              },
+              "within_bounds": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "single-gpu-fsdp",
+      "kind": "switches",
+      "hook": null,
+      "summary": "在单个设备上，去掉为多设备流程保留的两处冗余：反向前的参数重新聚合，以及梯度汇总中的“除以 1”和重复拷贝。",
+      "applies_when": "使用 FSDP 的训练流程只在一个设备上运行，且显存足够保留前向聚合后的参数（契约 T02 v4 的两个开关）。",
+      "origin": "开销由人工定位并实现为契约开关，由研发模型选中并通过完整确认。",
+      "entry": "implementation.json",
+      "principle": "这两步在多设备上分别用于聚合参数和归约梯度，在单设备上不改变任何数值。fsdp_reshard_after_forward=never 让反向直接复用前向聚合好的参数；grad_reduce_impl=alias 让梯度汇总只拷贝一次。",
+      "usage": "这是配置开关，不是可复用的代码：在 T02 契约中同时选中这两个开关即可。",
+      "interface": "T02 switches",
+      "implementation": "{\n  \"activation_checkpoint\": \"none\",\n  \"fsdp_reshard_after_forward\": \"never\",\n  \"grad_reduce_impl\": \"alias\"\n}\n",
+      "validation": {
+        "verified_uses": [
+          {
+            "stage": "t01-stage-0f5f5d069dcd-r97",
+            "node": "n92",
+            "model": "1.7B",
+            "batch": 2,
+            "seq": 512,
+            "speedup": 1.1586,
+            "steady": 1.1729,
+            "measured_against": "n87",
+            "pairs_steady": [
+              1.1808,
+              1.1725,
+              1.1721,
+              1.1734
+            ]
+          },
+          {
+            "stage": "t01-stage-0f5f5d069dcd-r97",
+            "node": "n93",
+            "model": "1.7B",
+            "batch": 2,
+            "seq": 512,
+            "speedup": 1.1606,
+            "steady": 1.1753,
+            "measured_against": "n87",
+            "pairs_steady": [
+              1.1798,
+              1.1775,
+              1.1711,
+              1.1731
+            ]
+          },
+          {
+            "stage": "t01-stage-da5c3d99f806-r9",
+            "node": "n06",
+            "model": "0.6B",
+            "batch": 2,
+            "seq": 512,
+            "speedup": 1.1755,
+            "steady": 1.2036,
+            "measured_against": "n02",
+            "pairs_steady": [
+              1.2009,
+              1.2062,
+              1.1992,
+              1.2127
+            ]
+          }
+        ],
+        "negative_outcomes": []
+      }
+    }
+  ],
+  "reflections": [
+    {
+      "insight": "fused-clip-adamw 在 1.7B 上通过完整确认并有超过噪声门槛的稳态提速，但同一份实现原样用于 0.6B 后未调用模型重新生成代码，其在 0.6B 上相对当前最优配置的四组交替测速中位数未超过 2% 的噪声门槛，因此没有判定为提速。0.6B 上 20 步数值对比未通过，报错为第 7 步 grad_norm drift 超过阈值，而同一实现 6 步数值审计通过；诊断实验表明从同一起点状态执行第 7 步时，loss 和梯度范数只取决于出发状态、与第 7 步所用实现无关，且第 7 步之后两种实现的参数总和相对差异在百万分之一量级。这些事实直接说明：本次未观察到 0.6B 上的提速，且数值对比失败不能由第 7 步所用实现不同来解释，差异可能在此前已由出发状态携带。",
+      "speculation": "这是猜测，尚未验证：0.6B 上的数值漂移可能源于该实现与 0.6B 的配置或状态演化在前若干步内逐步累积的差异，而非第 7 步实现本身的差异；该差异可能使 20 步对比失败，同时也可能伴随性能收益不足。这是猜测，尚未验证。",
+      "strategy": "同类任务迁移前，应先用目标模型规模重新生成或适配代码并做逐步数值对比，而不是直接复用其他规模的实现；对数值对比失败应定位首次超阈值的步骤及其前序状态来源；性能判定应结合噪声门槛与交替测速，并在数值审计通过后再评估提速。",
+      "facts_used": [
+        "f1",
+        "f2",
+        "f3",
+        "f4",
+        "f5",
+        "f6",
+        "f7",
+        "f8"
+      ],
+      "model": "volcengine/deepseek-v4.1-flash",
+      "id": "transfer-without-gain:fused-clip-adamw:0.6B",
+      "event": "技能 fused-clip-adamw 迁移到 0.6B 后没有提速",
+      "skill": "fused-clip-adamw",
+      "facts": [
+        {
+          "id": "f1",
+          "text": "技能 fused-clip-adamw 的实现已在模型规模 1.7B 上通过完整确认，其中一次的稳态提速为 1.086（相对 n93）"
+        },
+        {
+          "id": "f2",
+          "text": "同一份实现原样用于模型规模 0.6B，没有调用模型重新生成代码"
+        },
+        {
+          "id": "f3",
+          "text": "在 0.6B 上相对该任务当前最优配置的四组交替测速中位数为 0.9953"
+        },
+        {
+          "id": "f4",
+          "text": "判定提速的噪声门槛为 2%"
+        },
+        {
+          "id": "f5",
+          "text": "在 0.6B 上的 20 步数值对比未通过：rejected: step 7 grad_norm drift 1.32e+00 exceeds 1e+00"
+        },
+        {
+          "id": "f6",
+          "text": "同一实现在 0.6B 上的 6 步数值审计通过"
+        },
+        {
+          "id": "f7",
+          "text": "诊断实验：分别保存两种实现各运行到第 6 步后的状态，再从同一个状态出发用两种实现各执行第 7 步。第 7 步的 loss 和梯度范数只取决于出发时的状态，与第 7 步使用哪种实现无关"
+        },
+        {
+          "id": "f8",
+          "text": "从同一状态出发，第 7 步之后两种实现的参数总和的相对差异在百万分之一量级"
+        }
+      ],
+      "origin": "由研发模型撰写；所依据的事实来自实验记录，数字和因果表述由可信程序检查"
+    },
+    {
+      "insight": "技能 auto-loss-n11 的实现已在 0.6B（batch 2，seq 512）条件下通过完整确认；对比基准 n06 时，综合提速为 1.0629，稳定运行阶段提速为 1.0694；四组交替测速、留出数据重跑和中断后续跑检查均通过。",
+      "speculation": "这是猜测，尚未验证：相对 n06 的提速可能主要来源于稳定运行阶段的优化，而综合提速被启动或过渡阶段的开销部分抵消；完整确认的通过可能说明该实现具备较好的鲁棒性，对中断和留出数据场景不敏感。",
+      "strategy": "同类任务中，应在明确基准和运行条件后，覆盖交替测速、留出数据重跑和中断后续跑等检查，并分别报告综合指标与稳定阶段指标，避免仅凭单一指标判断效果。",
+      "facts_used": [
+        "c1",
+        "c2",
+        "c3"
+      ],
+      "model": "volcengine/deepseek-v4.1-flash",
+      "id": "skill-confirmed:auto-loss-n11:0.6B:2x512",
+      "event": "技能 auto-loss-n11 通过完整确认",
+      "skill": "auto-loss-n11",
+      "facts": [
+        {
+          "id": "c1",
+          "text": "技能 auto-loss-n11 的实现通过完整确认：0.6B（batch 2，seq 512）"
+        },
+        {
+          "id": "c2",
+          "text": "综合提速 1.0629，稳定运行阶段提速 1.0694，对比基准是 n06"
+        },
+        {
+          "id": "c3",
+          "text": "四组交替测速、留出数据重跑和中断后续跑检查全部通过"
+        }
+      ],
+      "origin": "由研发模型撰写；所依据的事实来自实验记录，数字和因果表述由可信程序检查"
+    },
+    {
+      "insight": "技能 fused-clip-adamw 的实现已在 1.7B（batch 2，seq 512）的配置下通过完整确认。综合提速为 1.0663，稳定运行阶段提速为 1.086，对比基准是 n93。四组交替测速、留出数据重跑和中断后续跑检查全部通过。",
+      "speculation": "稳定运行阶段的提速高于综合提速，可能是因为综合结果中包含了运行稳定化前后的阶段，从而拉低了整体数值。这是猜测，尚未验证。",
+      "strategy": "在同类任务中，研发时应沿用本次确认流程：先进行多组交替测速，再留出数据重跑，并增加中断后续跑检查；同时分别记录综合指标与稳定运行阶段指标，并与固定基准进行对比，从而提升结论可信度。",
+      "facts_used": [
+        "c1",
+        "c2",
+        "c3"
+      ],
+      "model": "volcengine/deepseek-v4.1-flash",
+      "id": "skill-confirmed:fused-clip-adamw:1.7B:2x512",
+      "event": "技能 fused-clip-adamw 通过完整确认",
+      "skill": "fused-clip-adamw",
+      "facts": [
+        {
+          "id": "c1",
+          "text": "技能 fused-clip-adamw 的实现通过完整确认：1.7B（batch 2，seq 512）"
+        },
+        {
+          "id": "c2",
+          "text": "综合提速 1.0663，稳定运行阶段提速 1.086，对比基准是 n93"
+        },
+        {
+          "id": "c3",
+          "text": "四组交替测速、留出数据重跑和中断后续跑检查全部通过"
+        }
+      ],
+      "origin": "由研发模型撰写；所依据的事实来自实验记录，数字和因果表述由可信程序检查"
+    },
+    {
+      "insight": "技能 fused-clip-adamw 的实现已在 1.7B（batch 1，seq 512）条件下通过完整确认。综合提速为 1.0786，稳定运行阶段提速为 1.1028，对比基准是 n03。四组交替测速、留出数据重跑和中断后续跑检查全部通过。",
+      "speculation": "稳定运行阶段提速高于综合提速，可能是因为综合口径包含了启动、预热或中断恢复等非稳定阶段的开销；这是猜测，尚未验证。",
+      "strategy": "今后同类任务应沿用完整确认流程：设置明确基准，采用多组交替测速以降低波动影响，使用留出数据重跑验证泛化，并加入中断后续跑检查，同时区分综合口径与稳定运行阶段口径分别报告提速。",
+      "facts_used": [
+        "c1",
+        "c2",
+        "c3"
+      ],
+      "model": "volcengine/deepseek-v4.1-flash",
+      "id": "skill-confirmed:fused-clip-adamw:1.7B:1x512",
+      "event": "技能 fused-clip-adamw 通过完整确认",
+      "skill": "fused-clip-adamw",
+      "facts": [
+        {
+          "id": "c1",
+          "text": "技能 fused-clip-adamw 的实现通过完整确认：1.7B（batch 1，seq 512）"
+        },
+        {
+          "id": "c2",
+          "text": "综合提速 1.0786，稳定运行阶段提速 1.1028，对比基准是 n03"
+        },
+        {
+          "id": "c3",
+          "text": "四组交替测速、留出数据重跑和中断后续跑检查全部通过"
+        }
+      ],
+      "origin": "由研发模型撰写；所依据的事实来自实验记录，数字和因果表述由可信程序检查"
+    }
+  ]
+}

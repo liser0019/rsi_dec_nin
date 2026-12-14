@@ -270,6 +270,25 @@ def lost_hooks(parent_recipe, recipe, changed):
     )
 
 
+def adopt_tolerance(source, state):
+    """The tolerance profile a stage on the same task froze, or None to calibrate here.
+
+    Raises when the named directory holds no calibration or was measured on another
+    model, batch or sequence length: bounds never travel between tasks.
+    """
+    if not source:
+        return None
+    origin = Path(source)
+    other = read(origin / "campaign.json")
+    task = ("model_size", "batch", "seq")
+    if any(other.get(key) != state.get(key) for key in task):
+        raise ValueError("T03_TOLERANCE_FROM names a stage of another task")
+    profile = (other.get("stage") or {}).get("tolerance_profile")
+    if not profile or not profile.get("members"):
+        raise ValueError("T03_TOLERANCE_FROM names a stage without a calibration on this task")
+    return {**copy.deepcopy(profile), "adopted_from": origin.name}
+
+
 def resolve_base_plan(saved, parent_dir, anchor):
     """The T02 plan a T03 lineage layers its hooks on.
 
@@ -654,7 +673,11 @@ class Stage(Campaign):
         # They are never adjusted afterwards: a rejected candidate stays rejected.
         profile = self.info.get("tolerance_profile")
         if profile is None and not self.info["arms"]["extension"] and self.impl_mode in ("2", "3"):
-            profile = self.calibrate_tolerances()
+            adopted = adopt_tolerance(os.environ.get("T03_TOLERANCE_FROM"), self.state)
+            # T03_TOLERANCE_FROM=<stage directory>: the calibration another stage
+            # froze for this very task, so two stages compared with each other judge
+            # their candidates by one set of numbers.
+            profile = adopted or self.calibrate_tolerances()
         elif profile is None:
             # A stage that already judged candidates before per-task calibration
             # existed keeps the bounds it was judged with.

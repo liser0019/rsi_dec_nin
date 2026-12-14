@@ -1,0 +1,170 @@
+{
+  "question": "do the implementations the system added by itself help it on workloads that took no part in selecting them?",
+  "S0_defined_by": "implementation hashes in the frozen snapshot of t01-stage-e69185e4948a-r11",
+  "snapshot_sha256": {
+    "S0": "ba84bae86ebb8d3d8587869945d9851dc14f60760ad64deb2ce1f257726b0282",
+    "S+": "af45bb4ad7acfbc64fd1e89f6cea91c5b43e682f8b4a80698c805ee3574b2bd7"
+  },
+  "shared": {
+    "lessons": 3,
+    "reflections_in_S0": 4,
+    "reflections_in_S+": 7
+  },
+  "implementations": [
+    {
+      "implementation_sha256": "56619cb3e4ef29336323be69bafdfaa0e3a5c94eba785a0443c60500402c68ae",
+      "hook": "clipped_adamw_step",
+      "skill_id": "auto-clipped_adamw_step-n04-56619cb3",
+      "recorded_in_archived_stages_as": "auto-clipped_adamw_step-n04",
+      "origin": "extracted automatically",
+      "first_appeared_in": {
+        "stage": "t01-stage-a4f853246ace-r11",
+        "arm": "extension",
+        "candidate": "n04",
+        "how": "Improve",
+        "recorded": "2026-12-14T12:15:36+08:00"
+      },
+      "first_confirmation": {
+        "stage": "t01-stage-a4f853246ace-r11",
+        "candidate": "n04",
+        "workload": [
+          "1.7B",
+          1,
+          512
+        ]
+      },
+      "in_S0": false,
+      "in_S+": true
+    },
+    {
+      "implementation_sha256": "ffe5331de2b355078fcf5d3a6e5b69dd81031f9783465ade18ecc1c342351647",
+      "hook": "clipped_adamw_step",
+      "skill_id": "auto-clipped_adamw_step-n04-ffe5331d",
+      "recorded_in_archived_stages_as": "auto-clipped_adamw_step-n04",
+      "origin": "extracted automatically",
+      "first_appeared_in": {
+        "stage": "t01-stage-ff3309d86493-r11",
+        "arm": "extension",
+        "candidate": "n11",
+        "how": "Improve",
+        "recorded": "2026-12-14T13:04:40+08:00"
+      },
+      "first_confirmation": {
+        "stage": "t01-stage-ff3309d86493-r11",
+        "candidate": "n11",
+        "workload": [
+          "1.7B",
+          1,
+          512
+        ]
+      },
+      "in_S0": false,
+      "in_S+": true
+    },
+    {
+      "implementation_sha256": "39835dd4beb6219fdcb4dcd07da60cc2ba363a4dcea76a39a6af727e53f8107e",
+      "hook": "clipped_adamw_step",
+      "skill_id": "auto-clipped_adamw_step-n09-39835dd4",
+      "recorded_in_archived_stages_as": "auto-clipped_adamw_step-n09",
+      "origin": "extracted automatically",
+      "first_appeared_in": {
+        "stage": "t01-stage-10b3d0b7601e-r11",
+        "arm": "extension",
+        "candidate": "n09",
+        "how": "Improve",
+        "recorded": "2026-12-14T10:56:39+08:00"
+      },
+      "first_confirmation": {
+        "stage": "t01-stage-10b3d0b7601e-r11",
+        "candidate": "n09",
+        "workload": [
+          "1.7B",
+          1,
+          512
+        ]
+      },
+      "in_S0": false,
+      "in_S+": true
+    },
+    {
+      "implementation_sha256": "d2f23b9e1de83a7d4ee0ff54c1ed21eb83d64c1302f9978fd2cbcd18e208d2e3",
+      "hook": "loss",
+      "skill_id": "auto-loss-n11-d2f23b9e",
+      "recorded_in_archived_stages_as": "auto-loss-n11",
+      "origin": "extracted automatically",
+      "first_appeared_in": {
+        "stage": "t01-stage-8e275d13f2c9-r15",
+        "arm": "extension",
+        "candidate": "n11",
+        "how": "Improve",
+        "recorded": "2026-12-12T10:39:43+08:00"
+      },
+      "first_confirmation": {
+        "stage": "t01-stage-8e275d13f2c9-r15",
+        "candidate": "n11",
+        "workload": [
+          "0.6B",
+          2,
+          512
+        ]
+      },
+      "in_S0": true,
+      "in_S+": true
+    },
+    {
+      "implementation_sha256": "45b4554f970e270a562ab6f9ee4302bf38d6807d13b292d20825e14b2a52fe33",
+      "hook": "clipped_adamw_step",
+      "skill_id": "fused-clip-adamw",
+      "recorded_in_archived_stages_as": "fused-clip-adamw",
+      "origin": "curated",
+      "first_appeared_in": {
+        "stage": "t01-stage-dd48a12b3a4e-r115",
+        "arm": "extension",
+        "candidate": "n111",
+        "how": "Improve",
+        "recorded": "2026-12-10T21:33:07+08:00"
+      },
+      "first_confirmation": {
+        "stage": "t01-stage-dd48a12b3a4e-r115",
+        "candidate": "n111",
+        "workload": [
+          "1.7B",
+          2,
+          512
+        ]
+      },
+      "in_S0": true,
+      "in_S+": true
+    },
+    {
+      "implementation_sha256": "T02:single-gpu-fsdp",
+      "hook": null,
+      "skill_id": "single-gpu-fsdp",
+      "recorded_in_archived_stages_as": "single-gpu-fsdp",
+      "origin": "curated",
+      "first_appeared_in": {
+        "stage": "curated from earlier verified plans",
+        "arm": null,
+        "candidate": null,
+        "how": null
+      },
+      "first_confirmation": {
+        "stage": "t01-stage-0f5f5d069dcd-r97",
+        "candidate": "n92",
+        "workload": [
+          "1.7B",
+          2,
+          512
+        ]
+      },
+      "in_S0": true,
+      "in_S+": true
+    }
+  ],
+  "added_in_S+": [
+    "auto-clipped_adamw_step-n04-56619cb3",
+    "auto-clipped_adamw_step-n04-ffe5331d",
+    "auto-clipped_adamw_step-n09-39835dd4"
+  ],
+  "rule": "S+ holds every implementation the automatic extraction rule produced; none was chosen or dropped for how it does on the experiment's workloads"
+}
