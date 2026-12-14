@@ -38,7 +38,44 @@
       "loss": 0.0006347317992152799,
       "grad_norm": 0.007691801627154944
     },
-    "optimizer_replay": null,
+    "optimizer_replay": {
+      "value": null,
+      "source": "not run in this stage (it predates the optimizer replay check)",
+      "same_code_measured_elsewhere": [
+        {
+          "workload": {
+            "model": "1.7B",
+            "batch": 2,
+            "seq": 1024
+          },
+          "optimizer_replay": {
+            "verdict": "accepted",
+            "max_fp32_ulp": {
+              "weight": 0.5,
+              "first_moment": 75.4,
+              "second_moment": 4.4
+            }
+          },
+          "source": "evidence/validation/skill-transfers.json: the identical implementation, replayed on that workload"
+        },
+        {
+          "workload": {
+            "model": "1.7B",
+            "batch": 1,
+            "seq": 512
+          },
+          "optimizer_replay": {
+            "verdict": "accepted",
+            "max_fp32_ulp": {
+              "weight": 0.5,
+              "first_moment": 78.8,
+              "second_moment": 4.5
+            }
+          },
+          "source": "evidence/validation/skill-transfers.json: the identical implementation, replayed on that workload"
+        }
+      ]
+    },
     "holdout_data": true,
     "interrupted_restart": true,
     "timing_pairs_steady": [

@@ -67,11 +67,20 @@ def stage_dirs():
     return [item[2] for item in sorted(found)]
 
 
-def candidate_summary(stage_name, node):
+def candidate_summary(stage_name, arm, node, check=None):
+    """One proposed implementation, identified by the stage and arm that produced it.
+
+    Node ids restart in every stage and in every arm (each arm has its own n01,
+    n02, ...), and each stage's record carries the nodes of earlier stages forward,
+    so the id alone names nothing. Rows are taken from the stage's own arms only;
+    nodes carried forward belong to the stage that produced them.
+    """
     recipe = node.get("recipe") or {}
     hooks = recipe.get("hooks") or {}
-    return {
+    review = (check or {}).get("source_review") or node.get("source_review") or {}
+    summary = {
         "stage": stage_name,
+        "arm": arm,
         "id": node["id"],
         "parent": node.get("parent"),
         "operation": node.get("operation"),
@@ -85,6 +94,23 @@ def candidate_summary(stage_name, node):
         "api_tokens": node.get("api_tokens"),
         "source_investigations": len(node.get("tool_calls") or []),
     }
+    if check is not None:
+        # An entry in `checks` exists only for candidates put through the full confirmation.
+        summary["confirmation"] = {
+            "verified": bool(check.get("verified")),
+            "steady_speedup": (check.get("aggregate") or {}).get("steady"),
+            "review_verdict": check.get("review_verdict") or review.get("verdict"),
+            "review_reused_from": review.get("reused_from") if check.get("review_reused") else None,
+            "promotion_blocked_by": check.get("promotion_blocked_by"),
+            "non_promotion_reason": check.get("reason"),
+        }
+    if node.get("strategy") is not None or node.get("reused_skill"):
+        summary["adaptive"] = {
+            "strategy": node.get("strategy"),
+            "reused_skill": node.get("reused_skill"),
+            "tokens_for_this_proposal": node.get("api_tokens"),
+        }
+    return summary
 
 
 def base_plan_of(stage_dir, stage, node):
@@ -138,15 +164,28 @@ def export(gpu_report=None):
                     "unit": stage["profile"].get("unit"),
                 }
             )
-        for node in state["nodes"]:
-            # Node ids restart in every lineage (the 0.6B experiments have their own
-            # n01, n02, ...) and in the control arms, so a candidate is identified by
-            # its lineage root together with its id.
-            lineage = (state.get("stage") or {}).get("root", directory.name)
-            key = (lineage, node["id"])
-            if key not in seen:
-                seen.add(key)
-                candidates.append(candidate_summary(directory.name, node))
+        if not state.get("stage"):
+            # The root experiment proposed its nodes outside the stage machinery.
+            for node in state["nodes"]:
+                candidates.append(candidate_summary(directory.name, "root", node))
+        else:
+            for arm, rows in stage["arms"].items():
+                checks = stage.get("checks", {}).get(arm, {})
+                for row in rows:
+                    key = (directory.name, arm, row["id"])
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    # The arm row is the proposal; the node list holds its final status.
+                    node = next((n for n in state["nodes"] if n["id"] == row["id"]), {})
+                    candidates.append(
+                        candidate_summary(
+                            directory.name,
+                            arm,
+                            {**row, "status": node.get("status", row["status"])},
+                            checks.get(row["id"]),
+                        )
+                    )
         if not state.get("stage"):
             # The root experiment confirmed its winner outside the stage machinery.
             for node in state["nodes"]:

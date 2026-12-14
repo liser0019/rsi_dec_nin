@@ -28,8 +28,11 @@ COMPARED = (
     "round_of_first_confirmed_improvement",
     "gpu_seconds_to_first_confirmation",
     "gpu_seconds_search",
+    "gpu_seconds_full_confirmation",
+    "gpu_seconds_shared_stage_cost",
     "gpu_seconds_total_including_controls_and_calibration",
-    "model_tokens",
+    "model_tokens_proposals",
+    "model_tokens_review",
     "best_confirmed_speedup",
     "round_of_first_measured_improvement",
     "gpu_seconds_to_first_measured_improvement",
@@ -114,8 +117,25 @@ def arm_report(folder):
         for hook in row.get("changed_hooks") or hooks:
             attempts[hook] = attempts.get(hook, 0) + 1
 
-    def seconds(arm):
-        return round(sum(job["seconds"] for job in ledger.values() if job["arm"] == arm))
+    def seconds_in(arm, buckets):
+        return round(
+            sum(job["seconds"] for job in ledger.values() if job["arm"] == arm and job["bucket"] in buckets)
+        )
+
+    # Model tokens, by what they were spent on. A proposal's tokens are on its row;
+    # a review's are on its check (a second review after a rejection is recorded
+    # as `first_review.api_tokens`). Stages that predate the recording show None.
+    review_tokens = []
+    for check in checks.values():
+        review = check.get("source_review") or {}
+        if check.get("review_reused"):
+            # An acceptance taken from the cache cost its review earlier, not in this stage.
+            continue
+        if review.get("api_tokens") is not None:
+            review_tokens.append(review["api_tokens"])
+        if (review.get("first_review") or {}).get("api_tokens") is not None:
+            review_tokens.append(review["first_review"]["api_tokens"])
+    reviews_run = sum(1 for check in checks.values() if not check.get("review_reused"))
 
     return {
         "stage": folder.name,
@@ -146,11 +166,31 @@ def arm_report(folder):
         "gpu_seconds_to_first_confirmation": (
             checks[first["id"]].get("gpu_seconds_at_decision") if first else None
         ),
-        "gpu_seconds_search": seconds("extension"),
+        # GPU time of the extension arm by what it bought: trying proposals (a
+        # short audit and one timing pair each) and the full confirmation of a
+        # candidate that passed (four pairs, fresh data, an interrupted restart).
+        "gpu_seconds_search": seconds_in("extension", {"search"}),
+        "gpu_seconds_full_confirmation": seconds_in("extension", {"confirmation"}),
+        # What every arm of the stage shares: numerical calibration, the noise
+        # measurement, the incumbent's profile and the final pairs against the
+        # original configuration. Not attributable to one proposal.
+        "gpu_seconds_shared_stage_cost": seconds_in("shared", {"setup", "final"}),
+        "gpu_seconds_by_arm_and_bucket": {
+            f"{arm}/{bucket}": round(
+                sum(
+                    job["seconds"] for job in ledger.values() if job["arm"] == arm and job["bucket"] == bucket
+                )
+            )
+            for arm, bucket in sorted({(job["arm"], job["bucket"]) for job in ledger.values()})
+        },
         "gpu_seconds_total_including_controls_and_calibration": round(
             sum(job["seconds"] for job in ledger.values())
         ),
-        "model_tokens": sum(row.get("api_tokens") or 0 for row in rows),
+        "model_tokens_proposals": sum(row.get("api_tokens") or 0 for row in rows),
+        "model_tokens_review": sum(review_tokens) if len(review_tokens) >= reviews_run else None,
+        "reviews_whose_tokens_are_recorded": f"{len(review_tokens)} of {reviews_run}",
+        "model_tokens": sum(row.get("api_tokens") or 0 for row in rows)
+        + (sum(review_tokens) if len(review_tokens) >= reviews_run else 0),
         "proposals_identical_to_an_earlier_rejected_one": repeats,
         "proposals_against_a_recorded_negative_result": against_record,
         "skill_reuse_attempts": sum(1 for row in rows if row.get("reused_skill")),

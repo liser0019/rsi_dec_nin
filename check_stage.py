@@ -297,7 +297,7 @@ def _verify_stage(folder, s, stage, contract=None):
                 # record cites must exist in this experiment with the reported result.
                 if ctx["experience"].get("lessons") != load_lessons():
                     raise ValueError("Experience lessons differ from the repository's")
-                from experiment.experience import load_reflections, load_skills
+                from experiment.experience import canonical_hook, load_reflections, load_skills
 
                 snapshot = stage.get("experience_snapshot")
                 if snapshot:
@@ -340,11 +340,18 @@ def _verify_stage(folder, s, stage, contract=None):
                 if bool(shown) != (mode in ("code", "skills")):
                     raise ValueError("Unexpected skills in the prompt context")
                 # Code shown as experience must be the repository's skill code, verbatim.
-                repository = {skill["id"]: skill["implementation"] for skill in load_skills()}
-                if any(
-                    skill["id"] not in repository or skill["implementation"] != repository[skill["id"]]
-                    for skill in shown
-                ):
+                # Matched by code, not by id: library ids were renamed once (two different
+                # implementations had been given the same id), and what the model saw
+                # is the code. Stages with a frozen snapshot were checked against it above.
+                repository = {
+                    (
+                        canonical_hook(item["hook"], item["implementation"])
+                        if item.get("hook")
+                        else item["implementation"]
+                    )
+                    for item in load_skills()
+                }
+                if any(skill["implementation"] not in repository for skill in shown):
                     raise ValueError("Skill code shown to the model differs from the repository's")
                 by_id = {n["id"]: n for n in s["nodes"]}
                 for entry in ctx["experience"].get("record", {}).get("verified_improvements", []):
@@ -402,16 +409,22 @@ def _verify_stage(folder, s, stage, contract=None):
                 raise ValueError("Incorrect parent or benchmark reference")
             if r.get("reused_skill"):
                 # A reused skill must be the repository's code, submitted unchanged.
-                from experiment.experience import load_skills
+                from experiment.experience import canonical_hook, load_skills
 
-                skill = next((item for item in load_skills() if item["id"] == r["reused_skill"]), None)
-                from experiment.experience import canonical_hook
-
-                if (
-                    not skill
-                    or not skill.get("hook")
-                    or r.get("recipe", {}).get("hooks", {}).get(skill["hook"])
-                    != canonical_hook(skill["hook"], skill["implementation"])
+                # The record cites the id the library had at the time; the library may
+                # since have renamed it, so accept the current id or the former name,
+                # and in either case require the row's hook code to be that skill's code.
+                name = r["reused_skill"]
+                candidates = [
+                    item
+                    for item in load_skills()
+                    if item["id"] == name or item.get("recorded_in_archived_stages_as") == name
+                ]
+                if not any(
+                    item.get("hook")
+                    and r.get("recipe", {}).get("hooks", {}).get(item["hook"])
+                    == canonical_hook(item["hook"], item["implementation"])
+                    for item in candidates
                 ):
                     raise ValueError(f"{r['id']}: reused skill differs from the repository's implementation")
             if r.get("recipe") and "hooks" in r["recipe"] and r.get("changed_hooks") is not None:
@@ -501,16 +514,40 @@ def _verify_stage(folder, s, stage, contract=None):
                     c.get("result") != "pass" for c in review["criteria"].values()
                 ):
                     raise ValueError(f"{r['id']}: review accepted with a non-pass criterion")
-                if review.get("split_decision") and not (
-                    review.get("first_review", {}).get("verdict") == "reject"
-                    and r["status"] == "verified"
-                    and r.get("holdout")
-                    and r.get("resume")
-                ):
-                    # A split decision may only promote a candidate that passed every
-                    # measured check, and both opinions must be on record.
+                if review.get("split_decision"):
+                    # A rejection overturned by a second review: the first opinion, the
+                    # objections it raised and an explicit, code-anchored resolution of
+                    # every one of them must be on record, and only a candidate that
+                    # passed every measured check may be promoted this way.
+                    objections = (review.get("first_review") or {}).get("objections") or {}
+                    resolutions = review.get("resolutions") or {}
+                    sources = [" ".join(str(value).split()) for value in r["recipe"]["hooks"].values()]
+                    anchored = all(
+                        isinstance(resolutions.get(name), dict)
+                        and resolutions[name].get("resolved") is True
+                        and any(
+                            len(" ".join(str(resolutions[name].get("code") or "").split())) >= 4
+                            and " ".join(str(resolutions[name]["code"]).split()) in source
+                            for source in sources
+                        )
+                        for name in objections
+                    )
+                    if (
+                        not objections
+                        or (review.get("first_review") or {}).get("verdict") != "reject"
+                        or not anchored
+                        or r["status"] != "verified"
+                        or not r.get("holdout")
+                        or not r.get("resume")
+                    ):
+                        raise ValueError(
+                            f"{r['id']}: a split review promoted a candidate without resolving every objection"
+                        )
+                if (stage["checks"].get(arm, {}).get(r["id"], {}) or {}).get("promotion_blocked_by") and r[
+                    "status"
+                ] == "verified":
                     raise ValueError(
-                        f"{r['id']}: a split review promoted a candidate without the measured checks"
+                        f"{r['id']}: promoted although a check run by the program blocked promotion"
                     )
                 if review["verdict"] == "reject" and r["status"] == "verified":
                     raise ValueError(

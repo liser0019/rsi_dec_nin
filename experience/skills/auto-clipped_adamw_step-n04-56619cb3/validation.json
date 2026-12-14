@@ -1,0 +1,22 @@
+{
+  "verified_uses": [
+    {
+      "stage": "t01-stage-a4f853246ace-r11",
+      "node": "n04",
+      "model": "1.7B",
+      "batch": 1,
+      "seq": 512,
+      "speedup": 1.0805,
+      "steady": 1.1034,
+      "measured_against": "n03",
+      "pairs_steady": [
+        1.1086,
+        1.1049,
+        1.1019,
+        1.1007
+      ]
+    }
+  ],
+  "negative_outcomes": [],
+  "transfer_results": []
+}

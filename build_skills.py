@@ -193,28 +193,67 @@ def negative_outcomes(skill):
     return outcomes
 
 
+def implementation_hash(skill):
+    """Identity of the skill's implementation, in the form the evaluator records it."""
+    from experiment.hooks_contract import code_identity
+
+    return code_identity({"hypothesis": "h", "claim": "c", "hooks": {skill["hook"]: skill["implementation"]}})
+
+
 def transfer_results(skill):
-    """Workloads where the unchanged implementation was measured to pay off."""
+    """Workloads where THIS implementation, unchanged, was measured to pay off.
+
+    A transfer record counts only if it names this skill and carries the hash of
+    the implementation it ran; a record without the hash cannot be tied to any
+    particular code and is not used. These are measurements, not confirmations.
+    """
     transfers = ROOT / "evidence" / "validation" / "skill-transfers.json"
     if skill["kind"] != "hook" or not transfers.is_file():
         return []
+    try:
+        identity = implementation_hash(skill)
+    except (KeyError, ValueError):
+        return []
     results = []
     for transfer in json.loads(transfers.read_text()):
-        if transfer.get("skill") != skill["id"] or transfer["outcome"] == "effective" and True:
-            if transfer["outcome"] != "effective":
-                continue
-            workload = transfer["workload"]
-            results.append(
-                {
-                    "model": workload["model"],
-                    "batch": workload["batch"],
-                    "seq": workload["seq"],
-                    "speedup": transfer["speed"]["median"],
-                    "pairs": transfer["speed"]["pairs"],
-                    "source": "the implementation transferred unchanged, without a model call; not a full confirmation",
-                }
-            )
+        if transfer.get("skill") != skill["id"] or transfer["outcome"] != "effective":
+            continue
+        if transfer.get("implementation_sha256") != identity:
+            continue
+        workload = transfer["workload"]
+        results.append(
+            {
+                "model": workload["model"],
+                "batch": workload["batch"],
+                "seq": workload["seq"],
+                "speedup": transfer["speed"]["median"],
+                "pairs": transfer["speed"]["pairs"],
+                "implementation_sha256": identity,
+                "base_plan_sha256": transfer.get("base_plan_sha256"),
+                "source": "the implementation transferred unchanged, without a model call; not a full confirmation",
+            }
+        )
     return results
+
+
+def operator_checks_for(skill):
+    """The evaluator's operator-level check entries that were run on THIS implementation.
+
+    The self-test checks several kernels (one to accept, one that must be caught);
+    only an entry whose hook and code hash are this skill's belongs in its record.
+    """
+    check = ROOT / "evidence" / "evaluator" / "operator-check.json"
+    if skill["kind"] != "hook" or not check.is_file():
+        return {}
+    try:
+        identity = implementation_hash(skill)
+    except (KeyError, ValueError):
+        return {}
+    return {
+        name: report
+        for name, report in json.loads(check.read_text()).items()
+        if report.get("hook") == skill["hook"] and report.get("code_sha256") == identity
+    }
 
 
 def write_skill(skill):
@@ -225,22 +264,29 @@ def write_skill(skill):
     folder = SKILLS / skill["id"]
     folder.mkdir(parents=True, exist_ok=True)
     (folder / skill["entry"]).write_text(source)
-    check = ROOT / "evidence" / "evaluator" / "operator-check.json"
     validation = {
         "verified_uses": uses,
         "negative_outcomes": negative_outcomes(skill),
         # Direct transfers that did pay off. These are measurements, not confirmations
         # (no hold-out data, restart or review), and they are never shown to the model:
         # a workload is screened with them before a search starts on it.
-        "transfer_results": transfer_results(skill),
+        "transfer_results": transfer_results({**skill, "implementation": source}),
     }
-    if skill["kind"] == "hook" and check.is_file():
-        validation["operator_level_check"] = json.loads(check.read_text())
+    operator = operator_checks_for({**skill, "implementation": source})
+    if operator:
+        validation["operator_level_check"] = {
+            "implementation_sha256": implementation_hash({**skill, "implementation": source}),
+            "source": "evidence/evaluator/operator-check.json, entries run on this implementation",
+            "results": operator,
+        }
     (folder / "validation.json").write_text(json.dumps(validation, indent=2, ensure_ascii=False) + "\n")
     manifest = {
         key: skill[key] for key in ("id", "kind", "hook", "summary", "applies_when", "origin", "entry")
     }
     manifest["principle"] = skill["principle"]
+    if skill.get("implementation_sha256"):
+        manifest["implementation_sha256"] = skill["implementation_sha256"]
+        manifest["recorded_in_archived_stages_as"] = skill["recorded_in_archived_stages_as"]
     manifest["usage"] = skill["usage"]
     manifest["interface"] = (
         "T03 hook clipped_adamw_step(params, grads, exp_avg, exp_avg_sq, step, lr, beta1, beta2, eps, weight_decay, clip_coef)"
@@ -315,6 +361,10 @@ def discover():
     Only the champion of a stage qualifies, and only with the full confirmation behind
     it. The explanatory text is generated from the record and marked as such: it has
     not been read or written by a person.
+
+    A skill's identity is its implementation. Two stages can each have a champion
+    called n04 with different code, so the id carries a short hash of the code;
+    the same code found twice yields the same id and is written once.
     """
     covered = set()
     for entry in CURATED:
@@ -323,7 +373,7 @@ def discover():
             covered.add(
                 code_identity({"hypothesis": "skill", "claim": "skill", "hooks": {entry["hook"]: source}})
             )
-    found = []
+    found = {}
     for stage, state in records():
         champion = (state.get("stage") or {}).get("champion")
         node = next((n for n in state["nodes"] if n["id"] == champion), None)
@@ -331,26 +381,30 @@ def discover():
             continue
         hooks = (node.get("recipe") or {}).get("hooks") or {}
         for hook, source in hooks.items():
-            if code_identity({"hypothesis": "skill", "claim": "skill", "hooks": {hook: source}}) in covered:
+            identity = code_identity({"hypothesis": "skill", "claim": "skill", "hooks": {hook: source}})
+            if identity in covered or identity in found:
+                # Same code as a curated skill, or as a champion of an earlier stage.
                 continue
             node_id = node["id"]
-            found.append(
-                {
-                    "id": f"auto-{hook}-{node_id}",
-                    "kind": "hook",
-                    "hook": hook,
-                    "source": (stage, node_id),
-                    "entry": "implementation.py",
-                    "summary": HOOK_SUMMARY.get(hook, f"hook {hook} 的一个实现。")
-                    + f"（自动提取自 {stage} 的 {node_id}）",
-                    "applies_when": f"契约允许实现 hook {hook}，且训练设置与提取时的条件相近。适用范围尚未经人工确认。",
-                    "principle": "程序未归纳原理。提出该实现的模型当时的说明："
-                    + str(node.get("hypothesis") or "")[:400],
-                    "usage": f"实现是 hook {hook} 的源码，可以直接复用或改写；改写后必须重新通过数值检查和独立重算。",
-                    "origin": f"自动提取：{stage} 的冠军方案 {node_id} 通过了完整确认。说明文字由程序根据记录生成，未经人工复核。",
-                }
-            )
-    return found
+            identifier = f"auto-{hook}-{node_id}-{identity[:8]}"
+            found[identity] = {
+                "id": identifier,
+                "kind": "hook",
+                "hook": hook,
+                "implementation_sha256": identity,
+                # The name earlier library versions used; archived stage records cite it.
+                "recorded_in_archived_stages_as": f"auto-{hook}-{node_id}",
+                "source": (stage, node_id),
+                "entry": "implementation.py",
+                "summary": HOOK_SUMMARY.get(hook, f"hook {hook} 的一个实现。")
+                + f"（自动提取自 {stage} 的 {node_id}）",
+                "applies_when": f"契约允许实现 hook {hook}，且训练设置与提取时的条件相近。适用范围尚未经人工确认。",
+                "principle": "程序未归纳原理。提出该实现的模型当时的说明："
+                + str(node.get("hypothesis") or "")[:400],
+                "usage": f"实现是 hook {hook} 的源码，可以直接复用或改写；改写后必须重新通过数值检查和独立重算。",
+                "origin": f"自动提取：{stage} 的冠军方案 {node_id} 通过了完整确认。说明文字由程序根据记录生成，未经人工复核。",
+            }
+    return list(found.values())
 
 
 if __name__ == "__main__":

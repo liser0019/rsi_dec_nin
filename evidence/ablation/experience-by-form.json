@@ -34,12 +34,32 @@
       },
       "gpu_seconds_search": {
         "values": [
-          589
+          321
         ],
-        "median": 589,
+        "median": 321,
         "range": [
-          589,
-          589
+          321,
+          321
+        ]
+      },
+      "gpu_seconds_full_confirmation": {
+        "values": [
+          268
+        ],
+        "median": 268,
+        "range": [
+          268,
+          268
+        ]
+      },
+      "gpu_seconds_shared_stage_cost": {
+        "values": [
+          435
+        ],
+        "median": 435,
+        "range": [
+          435,
+          435
         ]
       },
       "gpu_seconds_total_including_controls_and_calibration": {
@@ -52,7 +72,7 @@
           1352
         ]
       },
-      "model_tokens": {
+      "model_tokens_proposals": {
         "values": [
           58158
         ],
@@ -61,6 +81,11 @@
           58158,
           58158
         ]
+      },
+      "model_tokens_review": {
+        "values": [],
+        "median": null,
+        "range": null
       },
       "best_confirmed_speedup": {
         "values": [],
@@ -160,6 +185,26 @@
           111
         ]
       },
+      "gpu_seconds_full_confirmation": {
+        "values": [
+          0
+        ],
+        "median": 0,
+        "range": [
+          0,
+          0
+        ]
+      },
+      "gpu_seconds_shared_stage_cost": {
+        "values": [
+          431
+        ],
+        "median": 431,
+        "range": [
+          431,
+          431
+        ]
+      },
       "gpu_seconds_total_including_controls_and_calibration": {
         "values": [
           557
@@ -170,7 +215,7 @@
           557
         ]
       },
-      "model_tokens": {
+      "model_tokens_proposals": {
         "values": [
           174387
         ],
@@ -178,6 +223,16 @@
         "range": [
           174387,
           174387
+        ]
+      },
+      "model_tokens_review": {
+        "values": [
+          0
+        ],
+        "median": 0,
+        "range": [
+          0,
+          0
         ]
       },
       "best_confirmed_speedup": {
@@ -284,14 +339,38 @@
       },
       "gpu_seconds_search": {
         "values": [
-          914,
-          716,
-          927
+          245,
+          361,
+          276
         ],
-        "median": 914,
+        "median": 276,
         "range": [
-          716,
-          927
+          245,
+          361
+        ]
+      },
+      "gpu_seconds_full_confirmation": {
+        "values": [
+          670,
+          355,
+          650
+        ],
+        "median": 650,
+        "range": [
+          355,
+          670
+        ]
+      },
+      "gpu_seconds_shared_stage_cost": {
+        "values": [
+          682,
+          446,
+          643
+        ],
+        "median": 643,
+        "range": [
+          446,
+          682
         ]
       },
       "gpu_seconds_total_including_controls_and_calibration": {
@@ -306,7 +385,7 @@
           2327
         ]
       },
-      "model_tokens": {
+      "model_tokens_proposals": {
         "values": [
           267343,
           238519,
@@ -317,6 +396,11 @@
           238519,
           267343
         ]
+      },
+      "model_tokens_review": {
+        "values": [],
+        "median": null,
+        "range": null
       },
       "best_confirmed_speedup": {
         "values": [
@@ -459,14 +543,38 @@
       },
       "gpu_seconds_search": {
         "values": [
-          1136,
-          1157,
-          1061
+          449,
+          462,
+          421
         ],
-        "median": 1136,
+        "median": 449,
         "range": [
-          1061,
-          1157
+          421,
+          462
+        ]
+      },
+      "gpu_seconds_full_confirmation": {
+        "values": [
+          687,
+          696,
+          640
+        ],
+        "median": 687,
+        "range": [
+          640,
+          696
+        ]
+      },
+      "gpu_seconds_shared_stage_cost": {
+        "values": [
+          683,
+          938,
+          857
+        ],
+        "median": 857,
+        "range": [
+          683,
+          938
         ]
       },
       "gpu_seconds_total_including_controls_and_calibration": {
@@ -481,7 +589,7 @@
           2946
         ]
       },
-      "model_tokens": {
+      "model_tokens_proposals": {
         "values": [
           136530,
           179078,
@@ -492,6 +600,11 @@
           136530,
           179078
         ]
+      },
+      "model_tokens_review": {
+        "values": [],
+        "median": null,
+        "range": null
       },
       "best_confirmed_speedup": {
         "values": [
@@ -619,8 +732,21 @@
       "best_measured_steady_speedup": null,
       "round_of_first_confirmed_improvement": null,
       "gpu_seconds_to_first_confirmation": null,
-      "gpu_seconds_search": 589,
+      "gpu_seconds_search": 321,
+      "gpu_seconds_full_confirmation": 268,
+      "gpu_seconds_shared_stage_cost": 435,
+      "gpu_seconds_by_arm_and_bucket": {
+        "evolution/confirmation": 235,
+        "evolution/search": 79,
+        "extension/confirmation": 268,
+        "extension/search": 321,
+        "independent/search": 14,
+        "shared/setup": 435
+      },
       "gpu_seconds_total_including_controls_and_calibration": 1352,
+      "model_tokens_proposals": 58158,
+      "model_tokens_review": null,
+      "reviews_whose_tokens_are_recorded": "0 of 1",
       "model_tokens": 58158,
       "proposals_identical_to_an_earlier_rejected_one": 0,
       "proposals_against_a_recorded_negative_result": 0,
@@ -668,7 +794,17 @@
       "round_of_first_confirmed_improvement": null,
       "gpu_seconds_to_first_confirmation": null,
       "gpu_seconds_search": 111,
+      "gpu_seconds_full_confirmation": 0,
+      "gpu_seconds_shared_stage_cost": 431,
+      "gpu_seconds_by_arm_and_bucket": {
+        "evolution/search": 15,
+        "extension/search": 111,
+        "shared/setup": 431
+      },
       "gpu_seconds_total_including_controls_and_calibration": 557,
+      "model_tokens_proposals": 174387,
+      "model_tokens_review": 0,
+      "reviews_whose_tokens_are_recorded": "0 of 0",
       "model_tokens": 174387,
       "proposals_identical_to_an_earlier_rejected_one": 0,
       "proposals_against_a_recorded_negative_result": 0,
@@ -715,8 +851,23 @@
       "best_measured_steady_speedup": 1.1113904795457552,
       "round_of_first_confirmed_improvement": 1,
       "gpu_seconds_to_first_confirmation": 414.9447325330693,
-      "gpu_seconds_search": 914,
+      "gpu_seconds_search": 245,
+      "gpu_seconds_full_confirmation": 670,
+      "gpu_seconds_shared_stage_cost": 682,
+      "gpu_seconds_by_arm_and_bucket": {
+        "evolution/confirmation": 237,
+        "evolution/search": 80,
+        "extension/confirmation": 670,
+        "extension/search": 245,
+        "independent/confirmation": 337,
+        "independent/search": 78,
+        "shared/final": 249,
+        "shared/setup": 433
+      },
       "gpu_seconds_total_including_controls_and_calibration": 2327,
+      "model_tokens_proposals": 267343,
+      "model_tokens_review": null,
+      "reviews_whose_tokens_are_recorded": "0 of 2",
       "model_tokens": 267343,
       "proposals_identical_to_an_earlier_rejected_one": 0,
       "proposals_against_a_recorded_negative_result": 0,
@@ -763,8 +914,23 @@
       "best_measured_steady_speedup": 1.1054634094784812,
       "round_of_first_confirmed_improvement": 1,
       "gpu_seconds_to_first_confirmation": 418.12841424299404,
-      "gpu_seconds_search": 1136,
+      "gpu_seconds_search": 449,
+      "gpu_seconds_full_confirmation": 687,
+      "gpu_seconds_shared_stage_cost": 683,
+      "gpu_seconds_by_arm_and_bucket": {
+        "evolution/confirmation": 339,
+        "evolution/search": 77,
+        "extension/confirmation": 687,
+        "extension/search": 449,
+        "independent/confirmation": 237,
+        "independent/search": 80,
+        "shared/final": 249,
+        "shared/setup": 434
+      },
       "gpu_seconds_total_including_controls_and_calibration": 2551,
+      "model_tokens_proposals": 136530,
+      "model_tokens_review": null,
+      "reviews_whose_tokens_are_recorded": "0 of 2",
       "model_tokens": 136530,
       "proposals_identical_to_an_earlier_rejected_one": 0,
       "proposals_against_a_recorded_negative_result": 0,
@@ -811,8 +977,23 @@
       "best_measured_steady_speedup": 1.1151236274622658,
       "round_of_first_confirmed_improvement": 6,
       "gpu_seconds_to_first_confirmation": 1157.4343818835914,
-      "gpu_seconds_search": 1157,
+      "gpu_seconds_search": 462,
+      "gpu_seconds_full_confirmation": 696,
+      "gpu_seconds_shared_stage_cost": 938,
+      "gpu_seconds_by_arm_and_bucket": {
+        "evolution/confirmation": 345,
+        "evolution/search": 79,
+        "extension/confirmation": 696,
+        "extension/search": 462,
+        "independent/confirmation": 347,
+        "independent/search": 79,
+        "shared/final": 492,
+        "shared/setup": 445
+      },
       "gpu_seconds_total_including_controls_and_calibration": 2946,
+      "model_tokens_proposals": 179078,
+      "model_tokens_review": null,
+      "reviews_whose_tokens_are_recorded": "0 of 2",
       "model_tokens": 179078,
       "proposals_identical_to_an_earlier_rejected_one": 0,
       "proposals_against_a_recorded_negative_result": 0,
@@ -859,8 +1040,22 @@
       "best_measured_steady_speedup": 1.1086895917690995,
       "round_of_first_confirmed_improvement": null,
       "gpu_seconds_to_first_confirmation": null,
-      "gpu_seconds_search": 716,
+      "gpu_seconds_search": 361,
+      "gpu_seconds_full_confirmation": 355,
+      "gpu_seconds_shared_stage_cost": 446,
+      "gpu_seconds_by_arm_and_bucket": {
+        "evolution/confirmation": 321,
+        "evolution/search": 73,
+        "extension/confirmation": 355,
+        "extension/search": 361,
+        "independent/confirmation": 340,
+        "independent/search": 79,
+        "shared/setup": 446
+      },
       "gpu_seconds_total_including_controls_and_calibration": 1975,
+      "model_tokens_proposals": 238519,
+      "model_tokens_review": null,
+      "reviews_whose_tokens_are_recorded": "0 of 1",
       "model_tokens": 238519,
       "proposals_identical_to_an_earlier_rejected_one": 0,
       "proposals_against_a_recorded_negative_result": 0,
@@ -907,8 +1102,23 @@
       "best_measured_steady_speedup": 1.1034095513741962,
       "round_of_first_confirmed_improvement": 1,
       "gpu_seconds_to_first_confirmation": 393.78993720025755,
-      "gpu_seconds_search": 927,
+      "gpu_seconds_search": 276,
+      "gpu_seconds_full_confirmation": 650,
+      "gpu_seconds_shared_stage_cost": 643,
+      "gpu_seconds_by_arm_and_bucket": {
+        "evolution/confirmation": 215,
+        "evolution/search": 72,
+        "extension/confirmation": 650,
+        "extension/search": 276,
+        "independent/confirmation": 331,
+        "independent/search": 73,
+        "shared/final": 234,
+        "shared/setup": 409
+      },
       "gpu_seconds_total_including_controls_and_calibration": 2260,
+      "model_tokens_proposals": 252419,
+      "model_tokens_review": null,
+      "reviews_whose_tokens_are_recorded": "0 of 2",
       "model_tokens": 252419,
       "proposals_identical_to_an_earlier_rejected_one": 0,
       "proposals_against_a_recorded_negative_result": 0,
@@ -954,8 +1164,23 @@
       "best_measured_steady_speedup": 1.122555656771103,
       "round_of_first_confirmed_improvement": 1,
       "gpu_seconds_to_first_confirmation": 394.2890323421452,
-      "gpu_seconds_search": 1061,
+      "gpu_seconds_search": 421,
+      "gpu_seconds_full_confirmation": 640,
+      "gpu_seconds_shared_stage_cost": 857,
+      "gpu_seconds_by_arm_and_bucket": {
+        "evolution/confirmation": 319,
+        "evolution/search": 74,
+        "extension/confirmation": 640,
+        "extension/search": 421,
+        "independent/confirmation": 332,
+        "independent/search": 73,
+        "shared/final": 450,
+        "shared/setup": 407
+      },
       "gpu_seconds_total_including_controls_and_calibration": 2716,
+      "model_tokens_proposals": 149460,
+      "model_tokens_review": null,
+      "reviews_whose_tokens_are_recorded": "0 of 2",
       "model_tokens": 149460,
       "proposals_identical_to_an_earlier_rejected_one": 0,
       "proposals_against_a_recorded_negative_result": 0,

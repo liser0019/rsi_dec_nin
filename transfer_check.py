@@ -17,6 +17,7 @@ workload where the skill does not pay off is not searched again for its sake.
 """
 
 import argparse
+import hashlib
 import json
 import statistics
 import subprocess
@@ -83,6 +84,8 @@ def run(shape, skill):
         for quantity in ("weight", "first_moment", "second_moment")
     }
     incumbent_audit = audits["fused"]
+    # What the measurement is bound to: the exact implementation and the exact
+    # incumbent plan. A later change to either makes this record not apply.
     report = {
         "skill": skill["id"],
         "workload": workloads,
@@ -103,6 +106,11 @@ def run(shape, skill):
         "claim": "原样复用",
         "hooks": {skill["hook"]: skill["implementation"]},
     }
+
+    from experiment.hooks_contract import code_identity
+
+    report["implementation_sha256"] = code_identity(candidate)
+    report["base_plan_sha256"] = hashlib.sha256(json.dumps(incumbent, sort_keys=True).encode()).hexdigest()
 
     # 3. correctness
     candidate_audit = worker(

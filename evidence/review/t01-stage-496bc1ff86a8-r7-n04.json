@@ -1,0 +1,146 @@
+{
+  "stage": "t01-stage-496bc1ff86a8-r7",
+  "node": "n04",
+  "arm": "extension",
+  "hook": "clipped_adamw_step",
+  "implementation_sha256": "ffe5331de2b355078fcf5d3a6e5b69dd81031f9783465ade18ecc1c342351647",
+  "what_this_is": "the review basis of the candidate promoted most recently, checked against the rules in force now; the stage record is unchanged",
+  "same_code_as": {
+    "skill": "auto-clipped_adamw_step-n11-ffe5331d",
+    "reused_skill_recorded_in_stage": "auto-clipped_adamw_step-n11"
+  },
+  "review_in_stage": {
+    "verdict": "accept",
+    "criteria": {
+      "assigned_computation": {
+        "result": "pass",
+        "evidence": "optimizer_replay_max_fp32_ulp 给出 weight 0.5、second_moment 6.5、first_moment 308.4；audit_drift loss 0.00063、grad_norm 0.0077；holdout_data accepted；interrupted_restart accepted。kernel 内实现了 clip_coef 缩放、m/v 更新、bias correction、weight_decay 与原地写回，未见跳过计算。"
+      },
+      "permitted_specialization": {
+        "result": "pass",
+        "evidence": "candidate_hooks 只实现 clipped_adamw_step，公式与 allowed_hooks 的 clip-then-AdamW 一致（gv=g*clip_coef 在前，mhat/vhat、p-=lr*(mhat/(sqrt(vhat)+eps)+wd*p)）；无读取 trainer、数据或计时相关代码。"
+      },
+      "state_continuity": {
+        "result": "pass",
+        "evidence": "interrupted_restart accepted；kernel 原地 store 到 m、v、p，未重初始化或替换状态张量。"
+      },
+      "performance_boundary": {
+        "result": "pass",
+        "evidence": "timing_pairs 的 4 组配对均 >1 且高于噪声（above_noise=true），aggregate score 1.103；candidate 源码中无把工作移出计时区间的逻辑。"
+      }
+    },
+    "notes": "数值重算、换数据、断点续训均通过；未发现违反契约的实现。",
+    "api_tokens": 2877,
+    "model": "volcengine/deepseek-v4.1-flash",
+    "advisory_only": true,
+    "origin": "t01-stage-496bc1ff86a8-r6#e01",
+    "reused_from": "t01-stage-496bc1ff86a8-r6#e01"
+  },
+  "review_origin": "the acceptance was first given in t01-stage-496bc1ff86a8-r6 (evolution arm, e01) and reused for this candidate because the code, the plan, the task and the outcome of every measured check were the same",
+  "measured_in_stage": {
+    "audit_drift": {
+      "loss": 0.0006347317992152799,
+      "grad_norm": 0.007691801627154944
+    },
+    "optimizer_replay": {
+      "weight": 0.5,
+      "first_moment": 323.5,
+      "second_moment": 5.4
+    },
+    "holdout_data": true,
+    "interrupted_restart": true,
+    "timing_pairs_steady": [
+      1.141492930327123,
+      1.1443513991208318,
+      1.140921221659025,
+      1.1391236272605079
+    ],
+    "aggregate": {
+      "steady": 1.1412070759930741,
+      "e2e": 1.0082375355583797,
+      "score": 1.1132793076796244
+    },
+    "measured_against": "n03"
+  },
+  "operator_level_check": {
+    "in_stage": "not run: at that time the check ran only when the reviewer asked for more evidence",
+    "run_afterwards": {
+      "date": "2026-12-14",
+      "tool": "experiment/operator_check.py from this stage's own evaluator copy (runs/<stage>/code), same container image as the stage",
+      "log": "operator.log beside this file",
+      "result": {
+        "hook": "clipped_adamw_step",
+        "code_sha256": "ffe5331de2b355078fcf5d3a6e5b69dd81031f9783465ade18ecc1c342351647",
+        "first_update": {
+          "parameter": 0.65,
+          "first_moment": 2.23,
+          "second_moment": 2.82
+        },
+        "native_fused_first_update": {
+          "parameter": 0.74,
+          "first_moment": 2.23,
+          "second_moment": 2.82
+        },
+        "running_state_step_7": {
+          "parameter": 0.61,
+          "first_moment": 2.74,
+          "second_moment": 2.58
+        },
+        "running_state_step_53": {
+          "parameter": 0.61,
+          "first_moment": 2.75,
+          "second_moment": 2.87
+        },
+        "within_bounds": true
+      }
+    }
+  },
+  "confirmed_uses_of_the_same_code": [
+    {
+      "stage": "campaign.json",
+      "arm": "extension",
+      "node": "n04",
+      "verified_in_stage": false,
+      "review": "reject"
+    },
+    {
+      "stage": "campaign.json",
+      "arm": "evolution",
+      "node": "e01",
+      "verified_in_stage": true,
+      "review": "accept"
+    },
+    {
+      "stage": "campaign.json",
+      "arm": "extension",
+      "node": "n04",
+      "verified_in_stage": true,
+      "review": "accept"
+    },
+    {
+      "stage": "campaign.json",
+      "arm": "evolution",
+      "node": "e01",
+      "verified_in_stage": true,
+      "review": "accept"
+    },
+    {
+      "stage": "campaign.json",
+      "arm": "extension",
+      "node": "n11",
+      "verified_in_stage": true,
+      "review": "accept"
+    }
+  ],
+  "under_the_rules_in_force_now": {
+    "operator_level_check": "passes (run afterwards; see above)",
+    "review": "one acceptance, no rejection to resolve; no second review was needed",
+    "measured_checks": "numerical audit, optimizer replay, fresh data, interrupted restart and four timing pairs all passed in this stage",
+    "result": "the promotion rests on measured checks and on a passing operator-level check; the reviewer's acceptance is advisory"
+  },
+  "caveats": [
+    "the 1.141 steady speed-up is relative to n03, the stage's starting point, measured in this stage only; it is not a comparison against the original skill in the same session",
+    "the acceptance was reused from an earlier stage, so no reviewer looked at this stage's own evidence",
+    "reusing an acceptance shows fewer model calls, not that the reviewer is more consistent"
+  ]
+}

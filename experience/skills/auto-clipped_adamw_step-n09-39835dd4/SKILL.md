@@ -1,4 +1,4 @@
-# 技能：auto-clipped_adamw_step-n09
+# 技能：auto-clipped_adamw_step-n09-39835dd4
 
 **作用：** 把梯度裁剪的缩放并入 AdamW 更新内核。（自动提取自 t01-stage-10b3d0b7601e-r11 的 n09）
 

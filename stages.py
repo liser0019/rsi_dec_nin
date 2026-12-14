@@ -1146,7 +1146,10 @@ class Stage(Campaign):
             write(self.path / f"proposal-{identifier}.json", msg)
         else:
             # explore works from the lessons and the record only; adapt also sees code.
-            msg = self.propose_stage(arm, number, identifier, mode=Stage.EXPERIENCE_FOR[strategy])
+            if strategy:
+                msg = self.propose_stage(arm, number, identifier, mode=Stage.EXPERIENCE_FOR[strategy])
+            else:
+                msg = self.propose_stage(arm, number, identifier)
         # A gateway/auth outage must not silently burn the whole round budget. Only
         # genuine transport/auth failures count; a rejected *proposal* (validation
         # error) is a normal wasted turn, not an outage.
@@ -1281,16 +1284,21 @@ class Stage(Campaign):
         self.publish()
 
     def review_candidate(self, row, outcome):
-        """(review, reused) for a candidate that passed every measured check.
+        """(review, blocked_by) for a candidate that passed every measured check.
 
-        The reviewer gets all of it: the audit drift, the optimizer replay, fresh
-        data, the interrupted restart and the timing pairs. If it asks for evidence
-        and the candidate is an optimizer kernel, the operator-level check on
-        identical inputs is run and the review is asked again, once. An acceptance
-        is reused for identical code, plan and measured outcomes; a refusal is not.
-        A rejection is put to a second review before it withholds a candidate.
+        Order of authority, strictest first:
+          1. A measured check the program runs (here: the operator-level check on
+             identical inputs, run for every optimizer kernel). If it fails or does
+             not run, no model opinion promotes the candidate.
+          2. The reviewer, with every measured check in the evidence. A rejection
+             must quote the candidate's code.
+          3. A rejection is put to a second review that receives each objection and
+             may overturn it only by resolving every one of them explicitly.
+        An acceptance is reused for identical code, plan, task, rules and check
+        states; refusals are never reused. The second element names what, if
+        anything, blocks promotion independently of the reviewer.
         """
-        from experiment.source_review import cache_key
+        from experiment.source_review import cache_key, check_states
 
         numerical = {
             "audit_drift": row.get("numerical_drift_ulp"),
@@ -1302,6 +1310,11 @@ class Stage(Campaign):
         packet = {
             "plan": row["recipe"],
             "base_plan": None,
+            "task": {
+                "model": self.model_size,
+                "batch": self.state.get("batch"),
+                "seq": self.state.get("seq"),
+            },
             "diff": row.get("diff", ""),
             "numerical": numerical,
             "timing": {
@@ -1311,55 +1324,79 @@ class Stage(Campaign):
         }
         if self.impl_v3 and self.anchor_base_plan:
             packet["base_plan"] = {k: self.anchor_base_plan[k] for k in sorted(self.anchor_base_plan)}
-        key = cache_key(packet)
+        hooks = (row.get("recipe") or {}).get("hooks") or {}
+        optimizer_hook = next((h for h in ("clipped_adamw_step", "adamw_step") if h in hooks), None)
         cache_path = RUNS / ".review-cache.json"
         cache = read(cache_path) if cache_path.is_file() else {}
+
+        def reused(review):
+            return {**review, "reused_from": review.get("origin", "an earlier identical review")}, None
+
+        # 1. The program's own check of an optimizer kernel on identical inputs. It
+        #    decides before any opinion is asked for: if it fails or does not run,
+        #    the candidate is not promoted and the reviewer is not consulted.
+        if optimizer_hook:
+            numerical["operator_level_check"] = self.operator_check(row["id"], row["recipe"], optimizer_hook)
+            state = check_states(numerical)["operator_level_check"]
+            if state != "passed":
+                blocked = "operator_level_check" if state == "failed" else "operator_level_check did not run"
+                return (
+                    {
+                        "verdict": "needs_evidence",
+                        "criteria": {},
+                        "notes": "",
+                        "api_tokens": 0,
+                        "model": "none: the operator-level check decided; the reviewer was not asked",
+                        "advisory_only": True,
+                        "blocked_by": blocked,
+                        "operator_level_check": numerical["operator_level_check"],
+                    },
+                    blocked,
+                )
+        key = cache_key(packet)
         if key in cache:
-            return {
-                **cache[key],
-                "reused_from": cache[key].get("origin", "an earlier identical review"),
-            }, True
+            return reused(cache[key])
+
+        # 2. The reviewer, with every measured check in the evidence.
         review = self.ask_review(packet)
-        hooks = (row.get("recipe") or {}).get("hooks") or {}
-        if review["verdict"] == "needs_evidence" and any(
-            h in hooks for h in ("adamw_step", "clipped_adamw_step")
-        ):
-            hook = next(h for h in ("clipped_adamw_step", "adamw_step") if h in hooks)
-            packet["numerical"]["operator_level_check"] = self.operator_check(row["id"], row["recipe"], hook)
-            review = self.ask_review(packet)
-            review["supplementary_evidence"] = (
-                "the operator-level check on identical inputs was added before this review"
-            )
+        # (An optimizer kernel always has the check by now; nothing to add for other hooks.)
         if review["verdict"] == "reject":
-            # One session's refusal is not a veto. Every measured check has passed, so
-            # the refusal is put to a second, independent review of the same evidence.
-            # If that review accepts, the candidate is promoted with both opinions
-            # recorded; if it does not, the candidate stays unpromoted for a human.
-            second = self.ask_review(packet)
-            if second["verdict"] == "accept":
+            # 3. One session's refusal is not a veto, nor is a second session's
+            #    acceptance a rescue. A second, independent review receives each
+            #    objection and may overturn the refusal only by resolving every one
+            #    of them with the code or a recorded check; otherwise the candidate
+            #    stays unpromoted for a person to decide.
+            objections = {
+                name: criterion
+                for name, criterion in (review.get("criteria") or {}).items()
+                if criterion.get("result") == "fail"
+            }
+            second = self.ask_review({**packet, "objections": objections})
+            resolved = [
+                name for name, item in (second.get("resolutions") or {}).items() if item.get("resolved")
+            ]
+            if second["verdict"] == "accept" and objections and sorted(resolved) == sorted(objections):
                 review = {
                     **second,
                     "split_decision": True,
                     "first_review": {
-                        "verdict": review["verdict"],
+                        "verdict": "reject",
                         "notes": review.get("notes", ""),
-                        "failed_criteria": {
-                            name: criterion
-                            for name, criterion in (review.get("criteria") or {}).items()
-                            if criterion.get("result") == "fail"
-                        },
+                        "objections": objections,
+                        "api_tokens": review.get("api_tokens"),
                     },
                 }
             else:
                 review = {
                     **review,
                     "second_review": second["verdict"],
+                    "second_review_resolved": resolved,
                     "second_review_notes": second.get("notes", ""),
                 }
         if review["verdict"] == "accept":
-            cache[key] = {**review, "origin": f"{self.path.name}#{row['id']}"}
+            cache[cache_key(packet)] = {**review, "origin": f"{self.path.name}#{row['id']}"}
             write(cache_path, cache)
-        return review, False
+        return review, None
 
     def ask_review(self, packet):
         """One review request in the agent container; never raises into the search."""
@@ -1497,14 +1534,21 @@ class Stage(Campaign):
                 # code, and a request for evidence triggers the operator-level check.
                 # A reject or an unavailable reviewer leaves the candidate numerically
                 # correct but unpromoted pending human review; it never changes a score.
-                review, reused = self.review_candidate(row, outcome)
-                outcome.update(source_review=review, review_reused=reused)
+                review, blocked = self.review_candidate(row, outcome)
+                outcome.update(
+                    source_review=review,
+                    review_reused=bool(review.get("reused_from")),
+                    promotion_blocked_by=blocked,
+                )
                 row["source_review"] = review
                 verdict = review["verdict"]
                 outcome["review_verdict"] = verdict
                 outcome["verified"] = verdict == "accept"
                 if verdict != "accept":
-                    outcome["reason"] = f"数值与续训检查通过，但源码审核为 {verdict}，未自动晋升，待人工复核"
+                    outcome["reason"] = (
+                        f"数值与续训检查通过，但{'算子级检查未通过' if blocked and 'did not run' not in blocked else '算子级检查没有成功运行' if blocked else f'源码审核为 {verdict}'}，"
+                        "未自动晋升，待人工复核"
+                    )
             else:
                 outcome["reason"] = "未超过预设噪声门槛"
         except (CandidateFailure, BudgetExhausted, ValueError) as exc:

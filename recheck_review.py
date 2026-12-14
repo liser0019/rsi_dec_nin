@@ -6,8 +6,9 @@ pairs, fresh data, the interrupted restart, the optimizer replay. This script ex
 that candidate in full (source, identity, the original review and its reasons, the
 measured checks, and the verdicts other reviews gave to the very same code), and then
 asks the reviewer once more under the current rules: every measured check in the
-evidence, a rejection anchored to code found in the candidate, and the operator-level
-check on identical inputs when evidence is requested.
+evidence, including the operator-level check on identical inputs when the record
+holds one for this code, and a rejection anchored to code found in the candidate.
+The reviewer is asked once. Its verdict is advisory, as it was originally.
 
 The stage is not modified. The new review is recorded beside the original as a
 re-check for a human to compare.
@@ -83,6 +84,23 @@ def recheck(stage_name, node_id, hook):
         },
         "timing": {"pairs": [pair["steady"] for pair in check["pairs"]], "aggregate": check["aggregate"]},
     }
+    # The optimizer replay, with where it comes from. Stages that predate the check
+    # did not run it; the same implementation may have been replayed on the same
+    # workload elsewhere (the skill transfer measurement), which is recorded as such
+    # and never presented as this stage's own measurement.
+    replay = {"value": check.get("optimizer_replay"), "source": "measured in this stage"}
+    if replay["value"] is None:
+        replay["source"] = "not run in this stage (it predates the optimizer replay check)"
+        transfers = ROOT / "evidence" / "validation" / "skill-transfers.json"
+        if transfers.is_file():
+            for transfer in json.loads(transfers.read_text()):
+                if transfer.get("implementation_sha256") != digest:
+                    continue
+                replay["same_code_measured_elsewhere"] = {
+                    "workload": transfer["workload"],
+                    "optimizer_replay": (transfer.get("numerics") or {}).get("optimizer_replay"),
+                    "source": "evidence/validation/skill-transfers.json: the identical implementation, replayed on that workload",
+                }
     config = ROOT / "我的ai信息.md"
     config = config if config.is_file() else ROOT.parent / "我的ai信息.md"
     agent = state["agent"]["id"]
@@ -108,19 +126,15 @@ def recheck(stage_name, node_id, hook):
         "python",
         "/lab/source_review.py",
     ]
+    if operator and operator.get("within_bounds") is not None:
+        packet["numerical"]["operator_level_check"] = operator
+        packet["numerical"][
+            "operator_level_check_source"
+        ] = "the evaluator self-test's operator-level check of this exact code"
     reply = subprocess.run(
         command, input=json.dumps(packet, ensure_ascii=False), text=True, capture_output=True, timeout=300
     )
     again = json.loads(reply.stdout.strip().splitlines()[-1])
-    if again.get("verdict") == "needs_evidence" and operator and operator.get("within_bounds") is not None:
-        packet["numerical"]["operator_level_check"] = operator
-        reply = subprocess.run(
-            command, input=json.dumps(packet, ensure_ascii=False), text=True, capture_output=True, timeout=300
-        )
-        again = json.loads(reply.stdout.strip().splitlines()[-1])
-        again["supplementary_evidence"] = (
-            "the operator-level check on identical inputs was added before this review"
-        )
     return {
         "stage": stage_name,
         "node": node_id,
@@ -131,7 +145,7 @@ def recheck(stage_name, node_id, hook):
         "original_decision": {"promoted": check.get("verified"), "reason": check.get("reason")},
         "measured": {
             "audit_drift": row.get("numerical_drift_ulp"),
-            "optimizer_replay": check.get("optimizer_replay"),
+            "optimizer_replay": replay,
             "holdout_data": check.get("holdout"),
             "interrupted_restart": check.get("resume"),
             "timing_pairs_steady": [pair["steady"] for pair in check["pairs"]],

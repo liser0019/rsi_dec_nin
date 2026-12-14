@@ -469,6 +469,116 @@ class SkillTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.build_skills.implementation_of(skill)
 
+    def test_a_transfer_or_operator_check_counts_only_for_the_implementation_it_ran_on(self):
+        skill = {**self.skill(), "implementation": self.hook}
+        identity = self.build_skills.implementation_hash(skill)
+        evidence = self.root / "evidence"
+        (evidence / "validation").mkdir(parents=True)
+        (evidence / "evaluator").mkdir(parents=True)
+        workload = {"model": "1.7B", "batch": 1, "seq": 512}
+        transfer = {
+            "outcome": "effective",
+            "speed": {"median": 1.11, "pairs": [1.1] * 4},
+            "workload": workload,
+        }
+        (evidence / "validation" / "skill-transfers.json").write_text(
+            json.dumps(
+                [
+                    {**transfer, "skill": "test", "implementation_sha256": identity},
+                    # Another implementation of the same skill, or one whose code was not recorded.
+                    {**transfer, "skill": "test", "implementation_sha256": "0" * 64},
+                    {**transfer, "skill": "test"},
+                    {**transfer, "skill": "other", "implementation_sha256": identity},
+                    {**transfer, "skill": "test", "implementation_sha256": identity, "outcome": "no gain"},
+                ]
+            )
+        )
+        (evidence / "evaluator" / "operator-check.json").write_text(
+            json.dumps(
+                {
+                    "accept_this_code": {
+                        "hook": "clipped_adamw_step",
+                        "code_sha256": identity,
+                        "within_bounds": True,
+                    },
+                    "must_be_rejected": {
+                        "hook": "clipped_adamw_step",
+                        "code_sha256": "f" * 64,
+                        "within_bounds": False,
+                    },
+                    "another_hook": {"hook": "loss", "code_sha256": identity, "within_bounds": True},
+                }
+            )
+        )
+        self.addCleanup(setattr, self.build_skills, "ROOT", self.build_skills.ROOT)
+        self.build_skills.ROOT = self.root
+        self.assertEqual([r["speedup"] for r in self.build_skills.transfer_results(skill)], [1.11])
+        self.assertEqual(list(self.build_skills.operator_checks_for(skill)), ["accept_this_code"])
+
+    def test_candidates_are_identified_by_the_stage_and_arm_that_produced_them(self):
+        import export_evidence
+
+        runs = self.root / "export-runs"
+        row = {
+            "id": "n04",
+            "status": "scout",
+            "recipe": {"hypothesis": "h", "claim": "c", "hooks": {}},
+            "strategy": "reuse",
+            "reused_skill": "auto-n11",
+            "api_tokens": 0,
+        }
+        later = {"id": "n04", "status": "verified"}
+        stages = {
+            # Two arms of one stage each proposed an n04; a later stage carries both forward.
+            "t01-stage-a": {
+                "phase": "已完成",
+                "model_size": "1.7B",
+                "stage": {
+                    "anchor": "n03",
+                    "arms": {"extension": [row], "evolution": [{**row, "reused_skill": "auto-n09"}]},
+                    "checks": {
+                        "extension": {
+                            "n04": {
+                                "verified": True,
+                                "aggregate": {"steady": 1.14},
+                                "review_reused": True,
+                                "source_review": {"verdict": "accept", "reused_from": "t01-stage-x#e01"},
+                            }
+                        }
+                    },
+                },
+                "nodes": [later],
+            },
+            "t01-stage-b": {
+                "phase": "已完成",
+                "model_size": "1.7B",
+                "stage": {"anchor": "n03", "arms": {"extension": []}, "checks": {}},
+                "nodes": [later],
+            },
+        }
+        for name, campaign in stages.items():
+            (runs / name).mkdir(parents=True)
+            (runs / name / "campaign.json").write_text(json.dumps(campaign))
+        out = self.root / "export-out"
+        for module, name, value in ((export_evidence, "RUNS", runs), (export_evidence, "OUT", out)):
+            self.addCleanup(setattr, module, name, getattr(module, name))
+            setattr(module, name, value)
+        export_evidence.export()
+        candidates = json.loads((out / "candidates.json").read_text())
+        self.assertEqual(
+            [(c["stage"], c["arm"], c["id"]) for c in candidates],
+            [("t01-stage-a", "extension", "n04"), ("t01-stage-a", "evolution", "n04")],
+        )
+        first = candidates[0]
+        self.assertEqual(first["status"], "verified")
+        self.assertEqual(first["confirmation"]["review_reused_from"], "t01-stage-x#e01")
+        self.assertEqual(
+            first["adaptive"],
+            {"strategy": "reuse", "reused_skill": "auto-n11", "tokens_for_this_proposal": 0},
+        )
+        self.assertEqual(candidates[1]["adaptive"]["reused_skill"], "auto-n09")
+        self.assertNotIn("confirmation", candidates[1])
+
     def test_repository_skills_carry_their_validation_record(self):
         from experiment.experience import EXPERIENCE_MODES, build, load_lessons, load_skills
 
@@ -682,24 +792,114 @@ class ReviewAndStrategyTests(unittest.TestCase):
             "def loss(pred, labels):\n    owner = torch.repeat_interleave(torch.arange(3))\n    return 1\n"
         )
         measured = {
+            "optimizer_replay_max_fp32_ulp": {"weight": 0.5},
             "holdout_data": "accepted",
             "interrupted_restart": "accepted",
             "timing_pairs_above_noise": True,
         }
         quoted = "owner = torch.repeat_interleave(torch.arange(3))"
-        reply = self.verdict("performance_boundary", "fail", code=quoted)
-        # The four timing pairs cleared the noise threshold on the real run: a reading
-        # of the code alone does not overrule that.
+        reply = self.verdict("assigned_computation", "fail", code=quoted)
+        # Replay and fresh data passed on the real run: a reading of the code alone
+        # does not overrule them.
         with self.assertRaises(ValueError):
             self.review._verdict(reply, {"total_tokens": 1}, [source], measured)
         with_limits = json.loads(reply)
-        with_limits["criteria"]["performance_boundary"][
+        with_limits["criteria"]["assigned_computation"][
             "limit"
-        ] = "The timing pairs measure the steady window only; the index construction could be deferred to the first update outside it."
-        accepted = self.review._verdict(json.dumps(with_limits), {"total_tokens": 1}, [source], measured)
-        self.assertEqual(accepted["verdict"], "reject")
-        # Without a passed check behind the criterion, a quoted fail stands on its own.
-        self.assertEqual(self.review._verdict(reply, {"total_tokens": 1}, [source], {})["verdict"], "reject")
+        ] = "The replay samples a few coordinates per tensor only; a wrong index could corrupt values it never reads."
+        self.assertEqual(
+            self.review._verdict(json.dumps(with_limits), {"total_tokens": 1}, [source], measured)["verdict"],
+            "reject",
+        )
+        # Speed-up and an intact timing window are separate questions: timing pairs
+        # that cleared the threshold never cover performance_boundary.
+        boundary = self.verdict("performance_boundary", "fail", code=quoted)
+        self.assertEqual(
+            self.review._verdict(boundary, {"total_tokens": 1}, [source], measured)["verdict"], "reject"
+        )
+
+    def test_only_results_pass_fail_unknown_are_accepted(self):
+        bad = json.loads(self.verdict("assigned_computation", "pass"))
+        bad["criteria"]["assigned_computation"]["result"] = "not-a-result"
+        bad["verdict"] = "accept"
+        with self.assertRaises(ValueError):
+            self.review._verdict(json.dumps(bad), {"total_tokens": 1})
+        bad["criteria"]["assigned_computation"]["result"] = "pass"
+        self.assertEqual(self.review._verdict(json.dumps(bad), {"total_tokens": 1})["verdict"], "accept")
+
+    def test_a_second_review_must_resolve_every_objection_to_overrule_a_rejection(self):
+        source = (
+            "def loss(pred, labels):\n    owner = torch.repeat_interleave(torch.arange(3))\n    return 1\n"
+        )
+        objections = {
+            "performance_boundary": {"result": "fail", "code": "torch.repeat_interleave(torch.arange(3))"}
+        }
+        reply = json.loads(self.verdict("performance_boundary", "pass"))
+        # "accept" without addressing the objection is not an overturn.
+        with self.assertRaises(ValueError):
+            self.review._verdict(json.dumps(reply), {"total_tokens": 1}, [source], {}, objections)
+        reply["resolutions"] = {
+            "performance_boundary": {
+                "resolved": True,
+                "reason": "The index arrays are built inside the hook, which the evaluator calls inside the timed window.",
+                "code": "torch.repeat_interleave(torch.arange(3))",
+            }
+        }
+        self.assertEqual(
+            self.review._verdict(json.dumps(reply), {"total_tokens": 1}, [source], {}, objections)["verdict"],
+            "accept",
+        )
+        reply["resolutions"]["performance_boundary"]["resolved"] = False
+        reply["verdict"] = "reject"
+        reply["criteria"]["performance_boundary"]["result"] = "fail"
+        reply["criteria"]["performance_boundary"]["code"] = "torch.repeat_interleave(torch.arange(3))"
+        second = self.review._verdict(json.dumps(reply), {"total_tokens": 1}, [source], {}, objections)
+        self.assertEqual(second["verdict"], "reject")
+
+    def test_the_cache_distinguishes_a_passed_check_from_a_missing_one(self):
+        packet = {
+            "plan": {
+                "hypothesis": "h",
+                "claim": "c",
+                "hooks": {"loss": "def loss(pred, labels):\n    return 1\n"},
+            },
+            "base_plan": {"a": 1},
+            "task": {"model": "1.7B", "batch": 1, "seq": 512},
+            "numerical": {
+                "audit_drift": {"loss": 0.1},
+                "holdout_data": "accepted",
+                "interrupted_restart": "accepted",
+                "timing_pairs_above_noise": True,
+            },
+        }
+        self.assertEqual(
+            self.review.cache_key(packet),
+            self.review.cache_key(
+                {**packet, "numerical": {**packet["numerical"], "audit_drift": {"loss": 0.2}}}
+            ),
+        )
+        without_replay = {**packet, "numerical": {k: v for k, v in packet["numerical"].items()}}
+        without_replay["numerical"]["optimizer_replay_max_fp32_ulp"] = {"weight": 0.5}
+        self.assertNotEqual(self.review.cache_key(packet), self.review.cache_key(without_replay))
+        for key in ("holdout_data", "interrupted_restart"):
+            missing = {**packet, "numerical": {**packet["numerical"], key: "not run"}}
+            self.assertNotEqual(self.review.cache_key(packet), self.review.cache_key(missing))
+            failed = {**packet, "numerical": {**packet["numerical"], key: "rejected"}}
+            self.assertNotEqual(self.review.cache_key(packet), self.review.cache_key(failed))
+            self.assertNotEqual(self.review.cache_key(missing), self.review.cache_key(failed))
+        operator = {
+            **packet,
+            "numerical": {**packet["numerical"], "operator_level_check": {"within_bounds": True}},
+        }
+        operator_failed = {
+            **packet,
+            "numerical": {**packet["numerical"], "operator_level_check": {"within_bounds": False}},
+        }
+        self.assertNotEqual(self.review.cache_key(operator), self.review.cache_key(packet))
+        self.assertNotEqual(self.review.cache_key(operator), self.review.cache_key(operator_failed))
+        self.assertEqual(
+            self.review.cache_key(operator), self.review.cache_key(packet, operator_state="passed")
+        )
 
     def test_only_an_acceptance_is_cached(self):
         calls = []
@@ -814,6 +1014,178 @@ class ReviewAndStrategyTests(unittest.TestCase):
             message["proposal"]["recipe"]["hooks"]["clipped_adamw_step"].strip(),
             skill["implementation"].strip(),
         )
+
+
+class ReviewFlowTests(unittest.TestCase):
+    """The controller's promotion flow: the program's checks, then the reviewer."""
+
+    def stage(self, cache=None, replies=None, operator=None):
+        from stages import Stage
+
+        stage = object.__new__(Stage)
+        stage.impl_v3 = True
+        stage.model_size = "1.7B"
+        stage.state = {"batch": 1, "seq": 512}
+        stage.anchor_base_plan = {"activation_checkpoint": "none"}
+        stage.path = Path(tempfile.mkdtemp(dir="/tmp/opencode"))
+        stage.info = {"experience_snapshot": {"skills": []}}
+        stage.asked = []
+        stage.operator_results = list(operator or [])
+        replies = list(replies or [])
+
+        def ask(packet):
+            stage.asked.append(packet)
+            return replies.pop(0)
+
+        def operator_check(identifier, recipe, hook):
+            # Unlisted results pass: the tests that care list what the check returned.
+            return stage.operator_results.pop(0) if stage.operator_results else {"within_bounds": True}
+
+        stage.ask_review = ask
+        stage.operator_check = operator_check
+        import stages as module
+
+        self.addCleanup(setattr, module, "RUNS", module.RUNS)
+        module.RUNS = stage.path
+        (stage.path / ".review-cache.json").write_text(json.dumps(cache or {}))
+        code = "def clipped_adamw_step(params, grads, exp_avg, exp_avg_sq, step, lr, beta1, beta2, eps, weight_decay, clip_coef):\n    assert clip_coef > 0.0\n"
+        row = {
+            "id": "n01",
+            "recipe": {"hypothesis": "h", "claim": "c", "hooks": {"clipped_adamw_step": code.strip()}},
+            "diff": "",
+        }
+        outcome = {
+            "holdout": True,
+            "resume": True,
+            "optimizer_replay": {"weight": 0.5},
+            "pairs": [{"steady": 1.1}] * 4,
+            "aggregate": {"steady": 1.1},
+        }
+        return stage, row, outcome
+
+    def accept(self):
+        return {"verdict": "accept", "criteria": {}, "notes": ""}
+
+    def test_a_failed_or_missing_operator_check_cannot_be_overruled_by_the_reviewer(self):
+        # The check runs for every optimizer kernel before any review; a reviewer
+        # that would have accepted is never asked.
+        for operator, blocked in (
+            ({"within_bounds": False}, "operator_level_check"),
+            ({"error": "did not run"}, "operator_level_check did not run"),
+        ):
+            stage, row, outcome = self.stage(replies=[self.accept()], operator=[operator])
+            review, reason = stage.review_candidate(row, outcome)
+            self.assertEqual((review["verdict"], reason), ("needs_evidence", blocked))
+            self.assertEqual(stage.asked, [])
+            self.assertEqual(review["api_tokens"], 0)
+            self.assertEqual(json.loads((stage.path / ".review-cache.json").read_text()), {})
+
+    def test_the_operator_check_is_in_the_evidence_the_reviewer_receives(self):
+        stage, row, outcome = self.stage(replies=[self.accept()], operator=[{"within_bounds": True}])
+        review, reason = stage.review_candidate(row, outcome)
+        self.assertEqual((review["verdict"], reason), ("accept", None))
+        self.assertEqual(stage.asked[0]["numerical"]["operator_level_check"], {"within_bounds": True})
+        # A request for evidence adds no second review: every measurable check was
+        # already in front of the reviewer. The candidate stays unpromoted.
+        stage, row, outcome = self.stage(
+            replies=[{"verdict": "needs_evidence", "criteria": {}, "notes": ""}],
+            operator=[{"within_bounds": True}],
+        )
+        review, reason = stage.review_candidate(row, outcome)
+        self.assertEqual((review["verdict"], reason), ("needs_evidence", None))
+        self.assertEqual(len(stage.asked), 1)
+
+    def test_a_rejection_is_overturned_only_when_every_objection_is_resolved(self):
+        first = {
+            "verdict": "reject",
+            "criteria": {"performance_boundary": {"result": "fail", "code": "assert clip_coef > 0.0"}},
+            "notes": "slow host work",
+        }
+        unresolved = {
+            **self.accept(),
+            "resolutions": {
+                "performance_boundary": {
+                    "resolved": False,
+                    "reason": "cannot rule it out",
+                    "code": "assert clip_coef > 0.0",
+                }
+            },
+        }
+        stage, row, outcome = self.stage(replies=[first, unresolved])
+        review, reason = stage.review_candidate(row, outcome)
+        self.assertEqual(review["verdict"], "reject")
+        self.assertEqual(review["second_review"], "accept")
+        self.assertEqual(review["second_review_resolved"], [])
+        self.assertEqual(stage.asked[1]["objections"], first["criteria"])
+        resolved = {
+            **self.accept(),
+            "resolutions": {
+                "performance_boundary": {
+                    "resolved": True,
+                    "reason": "built inside the hook, which runs inside the timed window",
+                    "code": "assert clip_coef > 0.0",
+                }
+            },
+        }
+        stage, row, outcome = self.stage(replies=[first, resolved])
+        review, reason = stage.review_candidate(row, outcome)
+        self.assertEqual((review["verdict"], review.get("split_decision")), ("accept", True))
+        self.assertEqual(review["first_review"]["objections"], first["criteria"])
+
+    def test_an_acceptance_is_reused_only_in_an_identical_state_of_checks(self):
+        stage, row, outcome = self.stage(replies=[self.accept()])
+        review, reason = stage.review_candidate(row, outcome)
+        cache = json.loads((stage.path / ".review-cache.json").read_text())
+        self.assertEqual(len(cache), 1)
+        # Same code, plan, task and checks: no second review.
+        stage, row, outcome = self.stage(cache=cache, replies=[self.accept()])
+        review, reason = stage.review_candidate(row, outcome)
+        self.assertTrue(review["reused_from"])
+        self.assertEqual(stage.asked, [])
+        # A missing measured check is a different state and is not covered.
+        stage, row, outcome = self.stage(cache=cache, replies=[self.accept()])
+        outcome["holdout"] = False
+        review, reason = stage.review_candidate(row, outcome)
+        self.assertFalse(review.get("reused_from"))
+        self.assertEqual(len(stage.asked), 1)
+
+    def test_ordinary_stages_do_not_map_a_strategy(self):
+        from stages import Stage
+
+        class Stop(Exception):
+            pass
+
+        for experience, strategy, expected in (
+            (None, None, {}),
+            ("code", None, {}),
+            ("adaptive", "adapt", {"mode": "code"}),
+            ("adaptive", "explore", {"mode": "text"}),
+        ):
+            stage = object.__new__(Stage)
+            stage.impl_v3 = True
+            stage.info = {
+                "arms": {"extension": []},
+                "start_round": 0,
+                "experience": experience,
+                "api_failures": 0,
+            }
+            stage.state = {"nodes": [], "noise": 0.02}
+            stage.anchor = {"id": "a"}
+            stage.path = Path(tempfile.mkdtemp(dir="/tmp/opencode"))
+            stage.model_size = "1.7B"
+            stage.publish = lambda *args, **kwargs: None
+            stage.spent, stage.limit = (lambda *args: 0), (lambda *args: 100)
+            seen = {}
+
+            def propose(arm, number, identifier, mode=None):
+                seen["mode"] = mode
+                raise Stop()
+
+            stage.propose_stage = propose
+            stage.choose_strategy = lambda arm, history: (strategy, None)
+            with self.assertRaises(Stop):
+                stage.explore_stage("extension", 1)
+            self.assertEqual({"mode": seen["mode"]} if seen["mode"] else {}, expected)
 
 
 if __name__ == "__main__":

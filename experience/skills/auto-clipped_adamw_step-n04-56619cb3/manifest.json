@@ -1,5 +1,5 @@
 {
-  "id": "auto-clipped_adamw_step-n04",
+  "id": "auto-clipped_adamw_step-n04-56619cb3",
   "kind": "hook",
   "hook": "clipped_adamw_step",
   "summary": "把梯度裁剪的缩放并入 AdamW 更新内核。（自动提取自 t01-stage-a4f853246ace-r11 的 n04）",
@@ -7,6 +7,8 @@
   "origin": "自动提取：t01-stage-a4f853246ace-r11 的冠军方案 n04 通过了完整确认。说明文字由程序根据记录生成，未经人工复核。",
   "entry": "implementation.py",
   "principle": "程序未归纳原理。提出该实现的模型当时的说明：当前 n03 的瓶颈已经转移到 aten::_fused_adamw_（38.68%，全部来自 AdamW.step），其次是 _foreach_mul_/_foreach_norm（梯度裁剪缩放与范数）。基线计划 grad_clipping_impl=foreach 意味着裁剪需要对全部梯度做一遍 _foreach_mul_ 写回，然后再由原生 fused AdamW 读一遍。把推理得到的 fused-clip-adamw 技能用于本配置：改用 clipped_adamw_step hook，在 Triton 内核里把 clip_coef 折进 g 的第一步计算，省掉对全部梯度的一遍读写（约 11.5% 的 _foreach_mul_ 中的裁剪部分），同时用单个 multi-tensor 内核替代 aten::_fused_adamw_ 的 per-tensor 调度开销。",
+  "implementation_sha256": "56619cb3e4ef29336323be69bafdfaa0e3a5c94eba785a0443c60500402c68ae",
+  "recorded_in_archived_stages_as": "auto-clipped_adamw_step-n04",
   "usage": "实现是 hook clipped_adamw_step 的源码，可以直接复用或改写；改写后必须重新通过数值检查和独立重算。",
   "interface": "T03 hook clipped_adamw_step(params, grads, exp_avg, exp_avg_sq, step, lr, beta1, beta2, eps, weight_decay, clip_coef)"
 }

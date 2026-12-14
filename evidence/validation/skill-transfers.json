@@ -80,7 +80,10 @@
         18.508
       ]
     },
-    "outcome": "effective"
+    "outcome": "effective",
+    "implementation_sha256": "45b4554f970e270a562ab6f9ee4302bf38d6807d13b292d20825e14b2a52fe33",
+    "base_plan_sha256": "5877a073435c4a95a20c14bcd61e3a1eff8aefe2e44fc043e930d7c66ebcae8d",
+    "binding_source": "computed after the run from the recipe and base plan saved in the run's candidate-audit directory"
   },
   {
     "skill": "fused-clip-adamw",
@@ -181,6 +184,9 @@
       },
       "confirmed": true,
       "note": "the same checks a stage requires for promotion; the only model call is the advisory review of the code"
-    }
+    },
+    "implementation_sha256": "45b4554f970e270a562ab6f9ee4302bf38d6807d13b292d20825e14b2a52fe33",
+    "base_plan_sha256": "5877a073435c4a95a20c14bcd61e3a1eff8aefe2e44fc043e930d7c66ebcae8d",
+    "binding_source": "computed after the run from the recipe and base plan saved in the run's candidate-audit directory"
   }
 ]

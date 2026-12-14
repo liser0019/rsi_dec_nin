@@ -113,40 +113,93 @@ def _normalise(text):
     return " ".join(str(text).split())
 
 
-def _verdict(reply, usage, sources=(), packet_numerical=None):
+RESULTS = ("pass", "fail", "unknown")
+# Bumped whenever what a review is asked, or how its answer is checked, changes. An
+# acceptance stored under older rules is not reused.
+REVIEW_RULES = "review-r2"
+
+
+def check_states(numerical):
+    """Every measured check as the program sees it: 'passed', 'failed' or 'missing'.
+
+    A review may lean on a check only in the state it is actually in; a missing
+    result is never the same thing as a passed one.
+    """
+    numerical = numerical or {}
+
+    def status(value):
+        if value in ("accepted", True):
+            return "passed"
+        if value in (None, "not run"):
+            return "missing"
+        return "failed"
+
+    operator = numerical.get("operator_level_check")
+    if isinstance(operator, dict) and isinstance(operator.get("within_bounds"), bool):
+        operator_state = "passed" if operator["within_bounds"] else "failed"
+    else:
+        # Not run, or it failed to produce a result: there is nothing to lean on.
+        operator_state = "missing"
+    pairs = numerical.get("timing_pairs_above_noise")
+    return {
+        "audit": "passed" if numerical.get("audit_drift") is not None else "missing",
+        # The replay raises on a mismatch, so a recorded figure means it passed.
+        "optimizer_replay": (
+            "passed" if numerical.get("optimizer_replay_max_fp32_ulp") is not None else "missing"
+        ),
+        "holdout_data": status(numerical.get("holdout_data")),
+        "interrupted_restart": status(numerical.get("interrupted_restart")),
+        "timing_pairs": "passed" if pairs is True else "failed" if pairs is False else "missing",
+        "operator_level_check": operator_state,
+    }
+
+
+def _verdict(reply, usage, sources=(), packet_numerical=None, objections=None):
     """Parse one reviewer reply and check it against its own criteria and the code.
 
-    Raises ValueError / KeyError / TypeError when the reply cannot be used: an
-    unknown criterion, a verdict that contradicts the per-criterion results, or a
-    rejection that does not quote code found in the candidate.
+    Raises ValueError / KeyError / TypeError when the reply cannot be used: a result
+    outside pass / fail / unknown, an unknown criterion, a verdict that contradicts
+    the per-criterion results, a rejection that does not quote code found in the
+    candidate, or a second review that does not resolve each objection put to it.
     """
     verdict = json.loads(reply)
+    if not isinstance(verdict, dict) or not isinstance(verdict.get("verdict"), str):
+        raise ValueError("verdict must be a JSON object with a string 'verdict'")
     criteria = verdict.get("criteria", {})
-    results = {k: criteria.get(k, {}).get("result", "unknown") for k in CRITERIA}
+    if not isinstance(criteria, dict):
+        raise ValueError("criteria must be an object")
     if set(criteria) - set(CRITERIA):
         raise ValueError("reviewer cited an unknown criterion")
+    for name, criterion in criteria.items():
+        if not isinstance(criterion, dict) or criterion.get("result") not in RESULTS:
+            raise ValueError(f"{name}: result must be one of {list(RESULTS)}")
+    results = {k: criteria.get(k, {}).get("result", "unknown") for k in CRITERIA}
     quoted = [_normalise(source) for source in sources if source]
-    # The measured check that stands behind each criterion, and when it has passed.
-    numerical = packet_numerical or {}
+
+    def cited(name):
+        text = _normalise((criteria.get(name) or {}).get("code") or "")
+        return text if len(text) >= 4 and any(text in source for source in quoted) else None
+
+    states = check_states(packet_numerical)
+    # The measured checks that stand behind a correctness criterion, and when they
+    # have all passed. Timing pairs show a speed-up; they do not show that no work
+    # left the timed window, so they back no criterion here.
     covered_by = {
-        "assigned_computation": numerical.get("holdout_data") == "accepted",
-        "state_continuity": numerical.get("interrupted_restart") == "accepted",
-        "performance_boundary": numerical.get("timing_pairs_above_noise") is True,
+        "assigned_computation": states["optimizer_replay"] == "passed" and states["holdout_data"] == "passed",
+        "state_continuity": states["interrupted_restart"] == "passed",
     }
     for name, result in results.items():
         if result != "fail":
             continue
         if covered_by.get(name) and len(_normalise(criteria[name].get("limit") or "")) < 20:
-            # The check that covers this criterion passed on the real training run.
-            # Overruling it takes more than a reading of the code: the review has to
-            # say what that check cannot see.
+            # The checks behind this criterion passed on the real training run.
+            # Overruling them takes more than a reading of the code: the review has
+            # to say what those checks cannot see.
             raise ValueError(
-                f"{name}: its measured check passed; a fail must explain, in 'limit', what that check cannot see"
+                f"{name}: its measured checks passed; a fail must explain, in 'limit', what those checks cannot see"
             )
-        # A rejection has to point at code that is really in the candidate: a claim
-        # about what the code does is anchored to a line the program can find.
-        cited = _normalise(criteria[name].get("code") or "")
-        if len(cited) < 4 or not any(cited in source for source in quoted):
+        # A rejection has to point at code that is really in the candidate.
+        if not cited(name):
             raise ValueError(
                 f"{name}: a fail must quote, in 'code', a fragment copied verbatim from the candidate source"
             )
@@ -155,11 +208,28 @@ def _verdict(reply, usage, sources=(), packet_numerical=None):
         if "fail" in results.values()
         else "needs_evidence" if "unknown" in results.values() else "accept"
     )
-    if verdict.get("verdict") != computed:
-        raise ValueError(f"verdict {verdict.get('verdict')} inconsistent with criteria {results}")
+    if verdict["verdict"] != computed:
+        raise ValueError(f"verdict {verdict['verdict']} inconsistent with criteria {results}")
+    resolutions = None
+    if objections:
+        # A second review may overturn a rejection only by dealing with each
+        # objection: say whether it is resolved, why, and where in the code.
+        resolutions = verdict.get("resolutions")
+        if not isinstance(resolutions, dict) or set(resolutions) != set(objections):
+            raise ValueError(f"resolutions must address exactly the objections {sorted(objections)}")
+        for name, item in resolutions.items():
+            if not isinstance(item, dict) or not isinstance(item.get("resolved"), bool):
+                raise ValueError(f"{name}: a resolution needs a boolean 'resolved'")
+            if item["resolved"] and (
+                len(_normalise(item.get("reason") or "")) < 20 or not cited_in(item.get("code"), quoted)
+            ):
+                raise ValueError(
+                    f"{name}: a resolved objection needs a reason and a code fragment from the candidate"
+                )
     return {
         "verdict": computed,
         "criteria": criteria,
+        "resolutions": resolutions,
         "notes": str(verdict.get("notes", ""))[:600],
         "api_tokens": usage["total_tokens"],
         "model": os.environ["OPENMLE_MODEL_ID"],
@@ -167,27 +237,46 @@ def _verdict(reply, usage, sources=(), packet_numerical=None):
     }
 
 
-def cache_key(packet):
-    """What makes two reviews the same question: the contract, the candidate code,
-    the plan it rides on, and the outcome of every measured check."""
+def cited_in(text, quoted):
+    text = _normalise(text or "")
+    return len(text) >= 4 and any(text in source for source in quoted)
+
+
+def signature(packet, operator_state=None):
+    """What makes two reviews the same question.
+
+    The candidate implementation and the plan it rides on, the task it runs on, the
+    contract and the review rules, and the state of every measured check. A check
+    that is missing is a different state from one that passed; timing figures, which
+    vary run to run, are not part of it.
+    """
+    try:
+        from hooks_contract import VERSION as HOOK_VERSION, code_identity
+    except ImportError:  # the controller imports this module as a package
+        from experiment.hooks_contract import VERSION as HOOK_VERSION, code_identity
+
+    plan = packet["plan"]
+    states = check_states(packet.get("numerical"))
+    if operator_state:
+        states["operator_level_check"] = operator_state
+    return {
+        "review_rules": REVIEW_RULES,
+        "contract": HOOK_VERSION if plan.get("hooks") else VERSION,
+        "code": code_identity(plan) if plan.get("hooks") else None,
+        "base_plan": packet.get("base_plan"),
+        "task": packet.get("task"),
+        "checks": states,
+    }
+
+
+def _digest(value):
     import hashlib
 
-    try:
-        from hooks_contract import code_identity
-    except ImportError:  # the controller imports this module as a package
-        from experiment.hooks_contract import code_identity
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
-    numerical = packet.get("numerical") or {}
-    signature = {
-        "contract": VERSION if not packet["plan"].get("hooks") else "T03",
-        "code": code_identity(packet["plan"]) if packet["plan"].get("hooks") else None,
-        "base_plan": packet.get("base_plan"),
-        "measured": {
-            key: (value if isinstance(value, (str, bool, int)) else "recorded")
-            for key, value in sorted(numerical.items())
-        },
-    }
-    return hashlib.sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
+
+def cache_key(packet, operator_state=None):
+    return _digest(signature(packet, operator_state))
 
 
 def review(packet):
@@ -196,10 +285,10 @@ def review(packet):
 
 
 def review_with(packet, cache=None):
-    """(review, reused). `cache` maps `cache_key(packet)` to an earlier acceptance: an
-    identical candidate with identical measured evidence is not asked again. Only
-    acceptances are reused. A rejection or a request for evidence is always a fresh
-    judgement, so one wrong refusal is never repeated for the same code."""
+    """(review, reused). `cache` maps a key of code, plan, task, rules and check
+    states to an earlier acceptance; an identical candidate in an identical state is
+    not asked again. Only acceptances are reused: a rejection or a request for
+    evidence is always a fresh judgement."""
     from dojo.core.solvers.llm_helpers.backends.lite_llm import LiteLLMClient
 
     key = cache_key(packet)
@@ -217,19 +306,29 @@ def review_with(packet, cache=None):
         )
     )
     evidence, prompt_text = evidence_for(packet)
+    sources = [str(value) for value in (packet["plan"].get("hooks") or {}).values()]
+    objections = packet.get("objections")
+    if objections:
+        prompt_text += (
+            "\n\n上一位审核员拒绝了这份候选，异议如下。你的任务是逐条处理这些异议，而不是重新给出一份完整审核："
+            '对每一条异议，在 resolutions 中以该准则名为键给出 {"resolved": true 或 false, "reason": 说明, '
+            '"code": 你依据的候选源码片段（原样复制）}。'
+            "只有当你能用代码语义或 numerical_evidence 中已有的检查结果明确说明这条异议不成立时，才标记 resolved 为 true；"
+            "无法排除的异议保持 false。全部异议都被排除时 verdict 才可以是 accept，否则应为 reject。"
+            "criteria 仍需按原格式给出四项结果，并与你的结论一致。\n"
+        )
     messages = [
         {"role": "user", "content": prompt_text + "\n证据：\n" + json.dumps(evidence, ensure_ascii=False)}
     ]
-    sources = [str(value) for value in (packet["plan"].get("hooks") or {}).values()]
     for attempt in range(3):
         reply, usage = client.query(
             messages,
-            max_tokens=900,
+            max_tokens=1200,
             response_format={"type": "json_object"},
             extra_body={"thinking": {"type": "disabled"}},
         )
         try:
-            verdict = _verdict(reply, usage, sources, packet.get("numerical"))
+            verdict = _verdict(reply, usage, sources, packet.get("numerical"), objections)
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             if attempt == 2:
                 return (
@@ -249,7 +348,7 @@ def review_with(packet, cache=None):
                     "content": f"上一版审核输出无法使用（{type(exc).__name__}: {str(exc)[:200]}）。"
                     "请严格按格式重新输出：verdict 为 accept|reject|needs_evidence；criteria 只包含这四个准则名："
                     + ", ".join(CRITERIA)
-                    + "；每项 result 为 pass|fail|unknown，并引用具体字段；result 为 fail 的项必须带有从候选源码中"
+                    + "；每项 result 只能是 pass、fail 或 unknown，并引用具体字段；result 为 fail 的项必须带有从候选源码中"
                     "原样复制的 code 片段。",
                 }
             )
