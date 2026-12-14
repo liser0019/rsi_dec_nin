@@ -401,7 +401,13 @@ class Stage(Campaign):
                     # A T03 stage, like a T02 one, may extend an experiment that
                     # still records its plans in the T01 three-switch form.
                     if (self.impl_v2 or self.impl_v3) and n.get("recipe") and "optimizer" in n["recipe"]:
-                        n["recipe"] = self._migrate_plan(n["recipe"])
+                        try:
+                            n["recipe"] = self._migrate_plan(n["recipe"])
+                        except ValueError:
+                            # A rejected proposal outside the T02 contract (say, a
+                            # for-loop optimizer) stays as recorded. It is never the
+                            # incumbent; the incumbent is checked below.
+                            pass
                 state.update(
                     id=self.path.name,
                     rounds=start + additional,
@@ -440,6 +446,8 @@ class Stage(Campaign):
                         )
                     },
                 )
+                if any("optimizer" in n.get("recipe", {}) for n in state["nodes"] if n["id"] == anchor["id"]):
+                    raise ValueError("该实验的当前最优方案不是 T02 契约可表达的配置，无法在其上安装 hook")
                 write(staging / "campaign.json", state)
                 staging.rename(self.path)
             finally:
