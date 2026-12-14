@@ -331,6 +331,43 @@
       }
     },
     {
+      "stage": "t01-stage-496bc1ff86a8-r6",
+      "arm": "evolution",
+      "node": "e01",
+      "measured_against": "n03",
+      "passed_full_confirmation": true,
+      "holdout_data_passed": true,
+      "interrupted_restart_passed": true,
+      "review": "accept",
+      "pairs": [
+        {
+          "order": "BC",
+          "steady_speedup": 1.123542735354424,
+          "end_to_end_speedup": 1.0214076063088429
+        },
+        {
+          "order": "CB",
+          "steady_speedup": 1.1253468621827256,
+          "end_to_end_speedup": 0.9968910514058478
+        },
+        {
+          "order": "BC",
+          "steady_speedup": 1.1291900399563317,
+          "end_to_end_speedup": 1.0132386546387262
+        },
+        {
+          "order": "CB",
+          "steady_speedup": 1.1331696823218638,
+          "end_to_end_speedup": 1.0116708811092086
+        }
+      ],
+      "aggregate": {
+        "steady": 1.1272684510695288,
+        "e2e": 1.0124547678739675,
+        "score": 1.1033086117254196
+      }
+    },
+    {
       "stage": "t01-stage-9500da50f8e4-r11",
       "arm": "independent",
       "node": "d01",
@@ -1328,6 +1365,80 @@
         "steady": 1.1071993486668354,
         "e2e": 1.0016714824967186,
         "score": 1.0852398164044665
+      }
+    },
+    {
+      "stage": "t01-stage-496bc1ff86a8-r6",
+      "arm": "extension",
+      "node": "n04",
+      "measured_against": "n03",
+      "passed_full_confirmation": false,
+      "holdout_data_passed": true,
+      "interrupted_restart_passed": true,
+      "review": "reject",
+      "pairs": [
+        {
+          "order": "BC",
+          "steady_speedup": 1.131034723233788,
+          "end_to_end_speedup": 1.0244876890652834
+        },
+        {
+          "order": "CB",
+          "steady_speedup": 1.1409550482205444,
+          "end_to_end_speedup": 0.9887180803481465
+        },
+        {
+          "order": "BC",
+          "steady_speedup": 1.1382115033193754,
+          "end_to_end_speedup": 1.0379971341377678
+        },
+        {
+          "order": "CB",
+          "steady_speedup": 1.1305376152527842,
+          "end_to_end_speedup": 1.00306409889249
+        }
+      ],
+      "aggregate": {
+        "steady": 1.1346231132765818,
+        "e2e": 1.0137758939788868,
+        "score": 1.1093528234801242
+      }
+    },
+    {
+      "stage": "t01-stage-496bc1ff86a8-r6",
+      "arm": "extension",
+      "node": "n05",
+      "measured_against": "n03",
+      "passed_full_confirmation": false,
+      "holdout_data_passed": true,
+      "interrupted_restart_passed": true,
+      "review": "needs_evidence",
+      "pairs": [
+        {
+          "order": "BC",
+          "steady_speedup": 1.1200570230158273,
+          "end_to_end_speedup": 0.977760120377444
+        },
+        {
+          "order": "CB",
+          "steady_speedup": 1.1227872818657816,
+          "end_to_end_speedup": 0.9854355002734478
+        },
+        {
+          "order": "BC",
+          "steady_speedup": 1.1219076500395362,
+          "end_to_end_speedup": 1.0062757103601327
+        },
+        {
+          "order": "CB",
+          "steady_speedup": 1.1077186047490337,
+          "end_to_end_speedup": 1.0101253285387894
+        }
+      ],
+      "aggregate": {
+        "steady": 1.1209823365276819,
+        "e2e": 0.9958556053167903,
+        "score": 1.0947584095345468
       }
     },
     {

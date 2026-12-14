@@ -288,6 +288,19 @@ def export(gpu_report=None):
     from compare_arms import arm_report
 
     by_form = [arm_report(RUNS / name) for name in BY_FORM if (RUNS / name / "campaign.json").is_file()]
+    from compare_arms import by_strategy
+
+    adaptive = [
+        {"stage": name, "by_strategy": by_strategy(RUNS / name)}
+        for name in sorted(
+            path.name for path in RUNS.glob("t01-stage-*") if (path / "campaign.json").is_file()
+        )
+        if (json.loads((RUNS / name / "campaign.json").read_text()).get("stage") or {}).get("experience")
+        == "adaptive"
+        and json.loads((RUNS / name / "campaign.json").read_text()).get("phase") == "已完成"
+    ]
+    if adaptive:
+        write(OUT / "ablation" / "adaptive-strategy.json", adaptive)
     if by_form:
         from compare_arms import by_form as summarise
 

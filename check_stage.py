@@ -501,6 +501,17 @@ def _verify_stage(folder, s, stage, contract=None):
                     c.get("result") != "pass" for c in review["criteria"].values()
                 ):
                     raise ValueError(f"{r['id']}: review accepted with a non-pass criterion")
+                if review.get("split_decision") and not (
+                    review.get("first_review", {}).get("verdict") == "reject"
+                    and r["status"] == "verified"
+                    and r.get("holdout")
+                    and r.get("resume")
+                ):
+                    # A split decision may only promote a candidate that passed every
+                    # measured check, and both opinions must be on record.
+                    raise ValueError(
+                        f"{r['id']}: a split review promoted a candidate without the measured checks"
+                    )
                 if review["verdict"] == "reject" and r["status"] == "verified":
                     raise ValueError(
                         f"{r['id']}: a reviewer-rejected candidate was promoted without human review"

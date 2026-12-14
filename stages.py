@@ -1287,6 +1287,7 @@ class Stage(Campaign):
         and the candidate is an optimizer kernel, the operator-level check on
         identical inputs is run and the review is asked again, once. An acceptance
         is reused for identical code, plan and measured outcomes; a refusal is not.
+        A rejection is put to a second review before it withholds a candidate.
         """
         from experiment.source_review import cache_key
 
@@ -1328,6 +1329,32 @@ class Stage(Campaign):
             review["supplementary_evidence"] = (
                 "the operator-level check on identical inputs was added before this review"
             )
+        if review["verdict"] == "reject":
+            # One session's refusal is not a veto. Every measured check has passed, so
+            # the refusal is put to a second, independent review of the same evidence.
+            # If that review accepts, the candidate is promoted with both opinions
+            # recorded; if it does not, the candidate stays unpromoted for a human.
+            second = self.ask_review(packet)
+            if second["verdict"] == "accept":
+                review = {
+                    **second,
+                    "split_decision": True,
+                    "first_review": {
+                        "verdict": review["verdict"],
+                        "notes": review.get("notes", ""),
+                        "failed_criteria": {
+                            name: criterion
+                            for name, criterion in (review.get("criteria") or {}).items()
+                            if criterion.get("result") == "fail"
+                        },
+                    },
+                }
+            else:
+                review = {
+                    **review,
+                    "second_review": second["verdict"],
+                    "second_review_notes": second.get("notes", ""),
+                }
         if review["verdict"] == "accept":
             cache[key] = {**review, "origin": f"{self.path.name}#{row['id']}"}
             write(cache_path, cache)

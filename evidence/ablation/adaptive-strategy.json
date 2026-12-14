@@ -1,0 +1,16 @@
+[
+  {
+    "stage": "t01-stage-496bc1ff86a8-r6",
+    "by_strategy": {
+      "reuse": {
+        "proposals": 3,
+        "numerically_correct": 3,
+        "measured_improvements": 2,
+        "promoted": 0,
+        "best_measured_steady_speedup": 1.1346231132765818,
+        "model_tokens": 0,
+        "gpu_seconds_audit_and_first_timing": 186
+      }
+    }
+  }
+]

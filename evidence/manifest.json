@@ -72,6 +72,16 @@
       "investigation_tools": "experience-skills-repeat-2"
     },
     {
+      "stage": "t01-stage-496bc1ff86a8-r6",
+      "campaign_sha256": "aded8fb93f601d26299de9402b0e6627a34d4c94e7c1e04942e40146286bd361",
+      "model": "1.7B",
+      "contract": "T03-qwen3-1.7b-v11",
+      "anchor": "n03",
+      "champion": "n03",
+      "rounds_in_stage": 3,
+      "investigation_tools": "experience-adaptive"
+    },
+    {
       "stage": "t01-stage-52caad9c4d94-r11",
       "campaign_sha256": "b4d12f84d40a3fa2c24c072a4ca91e38ec4e7e2c565c41ebb0e2078641c571b0",
       "model": "1.7B",
