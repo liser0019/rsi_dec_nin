@@ -139,5 +139,92 @@
       }
     ],
     "origin": "由研发模型撰写；所依据的事实来自实验记录，数字和因果表述由可信程序检查"
+  },
+  {
+    "insight": "技能 auto-clipped_adamw_step-n04 的实现已通过完整确认，确认环境为 1.7B（batch 1，seq 512）；综合提速为 1.0805，稳定运行阶段提速为 1.1034，对比基准是 n03；四组交替测速、留出数据重跑和中断后续跑检查均全部通过。",
+    "speculation": "提速可能主要来自稳定运行阶段的收益，而综合提速被起止或非稳定阶段拉低；四组交替测速与重跑检查通过可能说明结果对测量顺序和中断条件不敏感。这是猜测，尚未验证。",
+    "strategy": "同类任务中应继续采用对照基准的交替测速、留出数据重跑和中断后续跑检查，并分别记录综合与稳定运行阶段的提速，确保确认结论可复核。",
+    "facts_used": [
+      "c1",
+      "c2",
+      "c3"
+    ],
+    "model": "volcengine/deepseek-v4.1-flash",
+    "id": "skill-confirmed:auto-clipped_adamw_step-n04:1.7B:1x512",
+    "event": "技能 auto-clipped_adamw_step-n04 通过完整确认",
+    "skill": "auto-clipped_adamw_step-n04",
+    "facts": [
+      {
+        "id": "c1",
+        "text": "技能 auto-clipped_adamw_step-n04 的实现通过完整确认：1.7B（batch 1，seq 512）"
+      },
+      {
+        "id": "c2",
+        "text": "综合提速 1.0805，稳定运行阶段提速 1.1034，对比基准是 n03"
+      },
+      {
+        "id": "c3",
+        "text": "四组交替测速、留出数据重跑和中断后续跑检查全部通过"
+      }
+    ],
+    "origin": "由研发模型撰写；所依据的事实来自实验记录，数字和因果表述由可信程序检查"
+  },
+  {
+    "insight": "技能 auto-clipped_adamw_step-n09 的实现已在 1.7B（batch 1，seq 512）配置下通过完整确认。与基准 n03 对比，综合提速为 1.0906，稳定运行阶段提速为 1.1151。四组交替测速、留出数据重跑和中断后续跑检查均全部通过。",
+    "speculation": "该技能在稳定运行阶段比综合测速阶段表现出更高提速，可能是测量区间和负载特征不同导致，但这是猜测，尚未验证。",
+    "strategy": "今后在同类任务中，应保持完整的确认流程，包括与基准的对比测速、四组交替测速、留出数据重跑以及中断后续跑检查，并在报告中同时记录综合与稳定运行阶段的测速结果。",
+    "facts_used": [
+      "c1",
+      "c2",
+      "c3"
+    ],
+    "model": "volcengine/deepseek-v4.1-flash",
+    "id": "skill-confirmed:auto-clipped_adamw_step-n09:1.7B:1x512",
+    "event": "技能 auto-clipped_adamw_step-n09 通过完整确认",
+    "skill": "auto-clipped_adamw_step-n09",
+    "facts": [
+      {
+        "id": "c1",
+        "text": "技能 auto-clipped_adamw_step-n09 的实现通过完整确认：1.7B（batch 1，seq 512）"
+      },
+      {
+        "id": "c2",
+        "text": "综合提速 1.0906，稳定运行阶段提速 1.1151，对比基准是 n03"
+      },
+      {
+        "id": "c3",
+        "text": "四组交替测速、留出数据重跑和中断后续跑检查全部通过"
+      }
+    ],
+    "origin": "由研发模型撰写；所依据的事实来自实验记录，数字和因果表述由可信程序检查"
+  },
+  {
+    "insight": "技能 auto-clipped_adamw_step-n11 的实现已通过完整确认，确认场景为 1.7B（batch 1，seq 512）；综合提速 1.0975，稳定运行阶段提速 1.1226，对比基准是 n03；四组交替测速、留出数据重跑和中断后续跑检查均通过。",
+    "speculation": "该技能可能因 auto-clipped AdamW 步骤优化而在稳定运行阶段获得更明显提速，且通过交替测速与中断续跑检查说明结果具有一定稳健性。这是猜测，尚未验证。",
+    "strategy": "今后在同类任务上，应沿用完整确认流程：明确模型规模与运行配置，与既定基准对比并分别记录综合与稳定阶段表现，同时执行交替测速、留出数据重跑和中断后续跑检查后再给出确认结论。",
+    "facts_used": [
+      "c1",
+      "c2",
+      "c3"
+    ],
+    "model": "volcengine/deepseek-v4.1-flash",
+    "id": "skill-confirmed:auto-clipped_adamw_step-n11:1.7B:1x512",
+    "event": "技能 auto-clipped_adamw_step-n11 通过完整确认",
+    "skill": "auto-clipped_adamw_step-n11",
+    "facts": [
+      {
+        "id": "c1",
+        "text": "技能 auto-clipped_adamw_step-n11 的实现通过完整确认：1.7B（batch 1，seq 512）"
+      },
+      {
+        "id": "c2",
+        "text": "综合提速 1.0975，稳定运行阶段提速 1.1226，对比基准是 n03"
+      },
+      {
+        "id": "c3",
+        "text": "四组交替测速、留出数据重跑和中断后续跑检查全部通过"
+      }
+    ],
+    "origin": "由研发模型撰写；所依据的事实来自实验记录，数字和因果表述由可信程序检查"
   }
 ]

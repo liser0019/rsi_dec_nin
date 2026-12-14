@@ -30,6 +30,9 @@ COMPARED = (
     "gpu_seconds_total_including_controls_and_calibration",
     "model_tokens",
     "best_confirmed_speedup",
+    "round_of_first_measured_improvement",
+    "gpu_seconds_to_first_measured_improvement",
+    "best_measured_steady_speedup",
     "confirmed_improvements_also_within_the_archived_bounds",
     "proposals_identical_to_an_earlier_rejected_one",
     "proposals_against_a_recorded_negative_result",
@@ -60,6 +63,14 @@ def arm_report(folder):
     checks = stage["checks"].get("extension", {})
     verified = [row for row in rows if checks.get(row["id"], {}).get("verified")]
     first = verified[0] if verified else None
+    # Everything a promotion needs except the advisory review: the four timing pairs
+    # above the noise threshold, fresh data and an interrupted restart. The review is
+    # a separate model session and its verdict varies between runs, so the two are
+    # reported apart.
+    measured = [
+        row for row in rows if (checks.get(row["id"], {}).get("holdout") and checks[row["id"]].get("resume"))
+    ]
+    first_measured = measured[0] if measured else None
     # A proposal repeats earlier work when its code is identical to a proposal this
     # arm already had rejected.
     seen, repeats = {}, 0
@@ -111,6 +122,13 @@ def arm_report(folder):
         "confirmed_improvements_also_within_the_archived_bounds": sum(
             within_archived_bounds(folder, checks[row["id"]]["pairs"]) for row in verified
         ),
+        "round_of_first_measured_improvement": rows.index(first_measured) + 1 if first_measured else None,
+        "gpu_seconds_to_first_measured_improvement": (
+            checks[first_measured["id"]].get("gpu_seconds_at_decision") if first_measured else None
+        ),
+        "best_measured_steady_speedup": max(
+            (checks[row["id"]]["aggregate"]["steady"] for row in measured), default=None
+        ),
         "round_of_first_confirmed_improvement": rows.index(first) + 1 if first else None,
         "gpu_seconds_to_first_confirmation": (
             checks[first["id"]].get("gpu_seconds_at_decision") if first else None
@@ -145,6 +163,9 @@ def by_form(reports):
             "runs": len(runs),
             "proposals_per_run": sorted({run["proposals"] for run in runs}),
             "runs_with_a_confirmed_improvement": sum(1 for run in runs if run["confirmed_improvement"]),
+            "runs_with_a_measured_improvement": sum(
+                1 for run in runs if run["round_of_first_measured_improvement"]
+            ),
             **values,
         }
     return summary

@@ -1,0 +1,9 @@
+{
+  "parent_sha256": "952383a68fb7d99b54e439ea462686980048ca6c1f6e3bd5fd1a9903abd3674f",
+  "profile_sha256": "b9068921554c888432a6f6dd3ff177e379739b2a6f380551d1fd8f77613b102a",
+  "external_model": "volcengine/deepseek-v4.1-flash",
+  "prompt_envelopes": 10,
+  "debug_nodes": [],
+  "preflight_rejected": [],
+  "independent_pairs_reconstructed": 20
+}

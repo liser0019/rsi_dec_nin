@@ -54,7 +54,61 @@
     "rule": "measured on this task before the first candidate: bounds are twice the largest drift between three known-correct PyTorch optimizers (fused, foreach, for-loop) under the incumbent plan; the step-1 tolerance is fixed; frozen, never adjusted for a candidate"
   },
   {
+    "stage": "t01-stage-10b3d0b7601e-r11",
+    "model": "1.7B",
+    "bounds": {
+      "step1_rel_tol": 0.001,
+      "late_loss_rel_max_6": 0.05769276487210021,
+      "late_loss_rel_per_step_20": 0.0028846382436050104,
+      "late_grad_norm_rel_max": 15.996455043121282
+    },
+    "members": [
+      "fused",
+      "foreach",
+      "for-loop"
+    ],
+    "measured": {
+      "loss_rel_max_first_6_updates": 0.028846382436050106,
+      "loss_rel_max_20_updates": 0.028846382436050106,
+      "grad_norm_rel_max_first_6_updates": 0.3348840190889605,
+      "grad_norm_rel_max_20_updates": 7.998227521560641
+    },
+    "optimizer_baseline_ulp": {
+      "weight": 743827106.0,
+      "first_moment": 49549086144.0,
+      "second_moment": 1964517019.0
+    },
+    "rule": "measured on this task before the first candidate: bounds are twice the largest drift between three known-correct PyTorch optimizers (fused, foreach, for-loop) under the incumbent plan; the step-1 tolerance is fixed; frozen, never adjusted for a candidate"
+  },
+  {
     "stage": "t01-stage-52caad9c4d94-r11",
+    "model": "1.7B",
+    "bounds": {
+      "step1_rel_tol": 0.001,
+      "late_loss_rel_max_6": 0.05769276487210021,
+      "late_loss_rel_per_step_20": 0.0028846382436050104,
+      "late_grad_norm_rel_max": 15.996455043121282
+    },
+    "members": [
+      "fused",
+      "foreach",
+      "for-loop"
+    ],
+    "measured": {
+      "loss_rel_max_first_6_updates": 0.028846382436050106,
+      "loss_rel_max_20_updates": 0.028846382436050106,
+      "grad_norm_rel_max_first_6_updates": 0.3348840190889605,
+      "grad_norm_rel_max_20_updates": 7.998227521560641
+    },
+    "optimizer_baseline_ulp": {
+      "weight": 743827106.0,
+      "first_moment": 49549086144.0,
+      "second_moment": 1964517019.0
+    },
+    "rule": "measured on this task before the first candidate: bounds are twice the largest drift between three known-correct PyTorch optimizers (fused, foreach, for-loop) under the incumbent plan; the step-1 tolerance is fixed; frozen, never adjusted for a candidate"
+  },
+  {
+    "stage": "t01-stage-9500da50f8e4-r11",
     "model": "1.7B",
     "bounds": {
       "step1_rel_tol": 0.001,
@@ -108,7 +162,61 @@
     "rule": "measured on this task before the first candidate: bounds are twice the largest drift between three known-correct PyTorch optimizers (fused, foreach, for-loop) under the incumbent plan; the step-1 tolerance is fixed; frozen, never adjusted for a candidate"
   },
   {
+    "stage": "t01-stage-a4f853246ace-r11",
+    "model": "1.7B",
+    "bounds": {
+      "step1_rel_tol": 0.001,
+      "late_loss_rel_max_6": 0.05769276487210021,
+      "late_loss_rel_per_step_20": 0.0028846382436050104,
+      "late_grad_norm_rel_max": 15.996455043121282
+    },
+    "members": [
+      "fused",
+      "foreach",
+      "for-loop"
+    ],
+    "measured": {
+      "loss_rel_max_first_6_updates": 0.028846382436050106,
+      "loss_rel_max_20_updates": 0.028846382436050106,
+      "grad_norm_rel_max_first_6_updates": 0.3348840190889605,
+      "grad_norm_rel_max_20_updates": 7.998227521560641
+    },
+    "optimizer_baseline_ulp": {
+      "weight": 743827106.0,
+      "first_moment": 49549086144.0,
+      "second_moment": 1964517019.0
+    },
+    "rule": "measured on this task before the first candidate: bounds are twice the largest drift between three known-correct PyTorch optimizers (fused, foreach, for-loop) under the incumbent plan; the step-1 tolerance is fixed; frozen, never adjusted for a candidate"
+  },
+  {
     "stage": "t01-stage-e69185e4948a-r11",
+    "model": "1.7B",
+    "bounds": {
+      "step1_rel_tol": 0.001,
+      "late_loss_rel_max_6": 0.05769276487210021,
+      "late_loss_rel_per_step_20": 0.0028846382436050104,
+      "late_grad_norm_rel_max": 15.996455043121282
+    },
+    "members": [
+      "fused",
+      "foreach",
+      "for-loop"
+    ],
+    "measured": {
+      "loss_rel_max_first_6_updates": 0.028846382436050106,
+      "loss_rel_max_20_updates": 0.028846382436050106,
+      "grad_norm_rel_max_first_6_updates": 0.3348840190889605,
+      "grad_norm_rel_max_20_updates": 7.998227521560641
+    },
+    "optimizer_baseline_ulp": {
+      "weight": 743827106.0,
+      "first_moment": 49549086144.0,
+      "second_moment": 1964517019.0
+    },
+    "rule": "measured on this task before the first candidate: bounds are twice the largest drift between three known-correct PyTorch optimizers (fused, foreach, for-loop) under the incumbent plan; the step-1 tolerance is fixed; frozen, never adjusted for a candidate"
+  },
+  {
+    "stage": "t01-stage-ff3309d86493-r11",
     "model": "1.7B",
     "bounds": {
       "step1_rel_tol": 0.001,

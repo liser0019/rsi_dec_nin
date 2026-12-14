@@ -62,6 +62,16 @@
       "investigation_tools": "experience-text"
     },
     {
+      "stage": "t01-stage-10b3d0b7601e-r11",
+      "campaign_sha256": "40e658724e94fd5722401922ac5d1c1352e9e30317b7c9eb11c104fa676c5190",
+      "model": "1.7B",
+      "contract": "T03-qwen3-1.7b-v10",
+      "anchor": "n03",
+      "champion": "n09",
+      "rounds_in_stage": 8,
+      "investigation_tools": "experience-skills-repeat-2"
+    },
+    {
       "stage": "t01-stage-52caad9c4d94-r11",
       "campaign_sha256": "b4d12f84d40a3fa2c24c072a4ca91e38ec4e7e2c565c41ebb0e2078641c571b0",
       "model": "1.7B",
@@ -70,6 +80,16 @@
       "champion": "n03",
       "rounds_in_stage": 8,
       "investigation_tools": "none"
+    },
+    {
+      "stage": "t01-stage-9500da50f8e4-r11",
+      "campaign_sha256": "ee4177c33f562048631fe2fb36b99df57a9931efbef48d570323737e4e614c47",
+      "model": "1.7B",
+      "contract": "T03-qwen3-1.7b-v10",
+      "anchor": "n03",
+      "champion": "n03",
+      "rounds_in_stage": 8,
+      "investigation_tools": "experience-code-repeat-2"
     },
     {
       "stage": "t01-stage-a253b09f038a-r11",
@@ -82,6 +102,16 @@
       "investigation_tools": "experience-code"
     },
     {
+      "stage": "t01-stage-a4f853246ace-r11",
+      "campaign_sha256": "2a08a6a0ef9836a389f056623f80dd765948c63b87f4884ea9550997af58f434",
+      "model": "1.7B",
+      "contract": "T03-qwen3-1.7b-v10",
+      "anchor": "n03",
+      "champion": "n04",
+      "rounds_in_stage": 8,
+      "investigation_tools": "experience-code-repeat-3"
+    },
+    {
       "stage": "t01-stage-e69185e4948a-r11",
       "campaign_sha256": "0c9408dbd8197a677d7ecec743ed5fe67f2f85f3aaed3fca514b739e52d880d9",
       "model": "1.7B",
@@ -90,6 +120,16 @@
       "champion": "n04",
       "rounds_in_stage": 8,
       "investigation_tools": "experience-skills"
+    },
+    {
+      "stage": "t01-stage-ff3309d86493-r11",
+      "campaign_sha256": "8070c8626c4c12e614477e57cf1b9b93ef9bc47b5e065cd52584e5907253f4d9",
+      "model": "1.7B",
+      "contract": "T03-qwen3-1.7b-v10",
+      "anchor": "n03",
+      "champion": "n11",
+      "rounds_in_stage": 8,
+      "investigation_tools": "experience-skills-repeat-3"
     },
     {
       "stage": "t01-stage-da5c3d99f806-r9",

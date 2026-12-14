@@ -4,7 +4,594 @@
     "batch": 1,
     "seq": 512
   },
-  "note": "one run per form, eight proposals each; read compare_arms.py for what each number means",
+  "by_form": {
+    "none": {
+      "runs": 1,
+      "proposals_per_run": [
+        8
+      ],
+      "runs_with_a_confirmed_improvement": 0,
+      "runs_with_a_measured_improvement": 0,
+      "numerically_correct": {
+        "values": [
+          3
+        ],
+        "median": 3,
+        "range": [
+          3,
+          3
+        ]
+      },
+      "round_of_first_confirmed_improvement": {
+        "values": [],
+        "median": null,
+        "range": null
+      },
+      "gpu_seconds_to_first_confirmation": {
+        "values": [],
+        "median": null,
+        "range": null
+      },
+      "gpu_seconds_search": {
+        "values": [
+          589
+        ],
+        "median": 589,
+        "range": [
+          589,
+          589
+        ]
+      },
+      "gpu_seconds_total_including_controls_and_calibration": {
+        "values": [
+          1352
+        ],
+        "median": 1352,
+        "range": [
+          1352,
+          1352
+        ]
+      },
+      "model_tokens": {
+        "values": [
+          58158
+        ],
+        "median": 58158,
+        "range": [
+          58158,
+          58158
+        ]
+      },
+      "best_confirmed_speedup": {
+        "values": [],
+        "median": null,
+        "range": null
+      },
+      "round_of_first_measured_improvement": {
+        "values": [],
+        "median": null,
+        "range": null
+      },
+      "gpu_seconds_to_first_measured_improvement": {
+        "values": [],
+        "median": null,
+        "range": null
+      },
+      "best_measured_steady_speedup": {
+        "values": [],
+        "median": null,
+        "range": null
+      },
+      "confirmed_improvements_also_within_the_archived_bounds": {
+        "values": [
+          0
+        ],
+        "median": 0,
+        "range": [
+          0,
+          0
+        ]
+      },
+      "proposals_identical_to_an_earlier_rejected_one": {
+        "values": [
+          0
+        ],
+        "median": 0,
+        "range": [
+          0,
+          0
+        ]
+      },
+      "proposals_against_a_recorded_negative_result": {
+        "values": [
+          0
+        ],
+        "median": 0,
+        "range": [
+          0,
+          0
+        ]
+      },
+      "skill_reuse_attempts": {
+        "values": [
+          0
+        ],
+        "median": 0,
+        "range": [
+          0,
+          0
+        ]
+      }
+    },
+    "text": {
+      "runs": 1,
+      "proposals_per_run": [
+        8
+      ],
+      "runs_with_a_confirmed_improvement": 0,
+      "runs_with_a_measured_improvement": 0,
+      "numerically_correct": {
+        "values": [
+          0
+        ],
+        "median": 0,
+        "range": [
+          0,
+          0
+        ]
+      },
+      "round_of_first_confirmed_improvement": {
+        "values": [],
+        "median": null,
+        "range": null
+      },
+      "gpu_seconds_to_first_confirmation": {
+        "values": [],
+        "median": null,
+        "range": null
+      },
+      "gpu_seconds_search": {
+        "values": [
+          111
+        ],
+        "median": 111,
+        "range": [
+          111,
+          111
+        ]
+      },
+      "gpu_seconds_total_including_controls_and_calibration": {
+        "values": [
+          557
+        ],
+        "median": 557,
+        "range": [
+          557,
+          557
+        ]
+      },
+      "model_tokens": {
+        "values": [
+          174387
+        ],
+        "median": 174387,
+        "range": [
+          174387,
+          174387
+        ]
+      },
+      "best_confirmed_speedup": {
+        "values": [],
+        "median": null,
+        "range": null
+      },
+      "round_of_first_measured_improvement": {
+        "values": [],
+        "median": null,
+        "range": null
+      },
+      "gpu_seconds_to_first_measured_improvement": {
+        "values": [],
+        "median": null,
+        "range": null
+      },
+      "best_measured_steady_speedup": {
+        "values": [],
+        "median": null,
+        "range": null
+      },
+      "confirmed_improvements_also_within_the_archived_bounds": {
+        "values": [
+          0
+        ],
+        "median": 0,
+        "range": [
+          0,
+          0
+        ]
+      },
+      "proposals_identical_to_an_earlier_rejected_one": {
+        "values": [
+          0
+        ],
+        "median": 0,
+        "range": [
+          0,
+          0
+        ]
+      },
+      "proposals_against_a_recorded_negative_result": {
+        "values": [
+          0
+        ],
+        "median": 0,
+        "range": [
+          0,
+          0
+        ]
+      },
+      "skill_reuse_attempts": {
+        "values": [
+          0
+        ],
+        "median": 0,
+        "range": [
+          0,
+          0
+        ]
+      }
+    },
+    "code": {
+      "runs": 3,
+      "proposals_per_run": [
+        8
+      ],
+      "runs_with_a_confirmed_improvement": 2,
+      "runs_with_a_measured_improvement": 3,
+      "numerically_correct": {
+        "values": [
+          2,
+          4,
+          3
+        ],
+        "median": 3,
+        "range": [
+          2,
+          4
+        ]
+      },
+      "round_of_first_confirmed_improvement": {
+        "values": [
+          1,
+          1
+        ],
+        "median": 1.0,
+        "range": [
+          1,
+          1
+        ]
+      },
+      "gpu_seconds_to_first_confirmation": {
+        "values": [
+          414.9447325330693,
+          393.78993720025755
+        ],
+        "median": 404.36733486666344,
+        "range": [
+          393.78993720025755,
+          414.9447325330693
+        ]
+      },
+      "gpu_seconds_search": {
+        "values": [
+          914,
+          716,
+          927
+        ],
+        "median": 914,
+        "range": [
+          716,
+          927
+        ]
+      },
+      "gpu_seconds_total_including_controls_and_calibration": {
+        "values": [
+          2327,
+          1975,
+          2260
+        ],
+        "median": 2260,
+        "range": [
+          1975,
+          2327
+        ]
+      },
+      "model_tokens": {
+        "values": [
+          267343,
+          238519,
+          252419
+        ],
+        "median": 252419,
+        "range": [
+          238519,
+          267343
+        ]
+      },
+      "best_confirmed_speedup": {
+        "values": [
+          1.0786327966928242,
+          1.0805059661040126
+        ],
+        "median": 1.0795693813984184,
+        "range": [
+          1.0786327966928242,
+          1.0805059661040126
+        ]
+      },
+      "round_of_first_measured_improvement": {
+        "values": [
+          1,
+          1,
+          1
+        ],
+        "median": 1,
+        "range": [
+          1,
+          1
+        ]
+      },
+      "gpu_seconds_to_first_measured_improvement": {
+        "values": [
+          414.9447325330693,
+          434.1802111964207,
+          393.78993720025755
+        ],
+        "median": 414.9447325330693,
+        "range": [
+          393.78993720025755,
+          434.1802111964207
+        ]
+      },
+      "best_measured_steady_speedup": {
+        "values": [
+          1.1113904795457552,
+          1.1086895917690995,
+          1.1034095513741962
+        ],
+        "median": 1.1086895917690995,
+        "range": [
+          1.1034095513741962,
+          1.1113904795457552
+        ]
+      },
+      "confirmed_improvements_also_within_the_archived_bounds": {
+        "values": [
+          1,
+          0,
+          2
+        ],
+        "median": 1,
+        "range": [
+          0,
+          2
+        ]
+      },
+      "proposals_identical_to_an_earlier_rejected_one": {
+        "values": [
+          0,
+          0,
+          0
+        ],
+        "median": 0,
+        "range": [
+          0,
+          0
+        ]
+      },
+      "proposals_against_a_recorded_negative_result": {
+        "values": [
+          0,
+          0,
+          0
+        ],
+        "median": 0,
+        "range": [
+          0,
+          0
+        ]
+      },
+      "skill_reuse_attempts": {
+        "values": [
+          0,
+          0,
+          0
+        ],
+        "median": 0,
+        "range": [
+          0,
+          0
+        ]
+      }
+    },
+    "skills": {
+      "runs": 3,
+      "proposals_per_run": [
+        8
+      ],
+      "runs_with_a_confirmed_improvement": 3,
+      "runs_with_a_measured_improvement": 3,
+      "numerically_correct": {
+        "values": [
+          5,
+          5,
+          5
+        ],
+        "median": 5,
+        "range": [
+          5,
+          5
+        ]
+      },
+      "round_of_first_confirmed_improvement": {
+        "values": [
+          1,
+          6,
+          1
+        ],
+        "median": 1,
+        "range": [
+          1,
+          6
+        ]
+      },
+      "gpu_seconds_to_first_confirmation": {
+        "values": [
+          418.12841424299404,
+          1157.4343818835914,
+          394.2890323421452
+        ],
+        "median": 418.12841424299404,
+        "range": [
+          394.2890323421452,
+          1157.4343818835914
+        ]
+      },
+      "gpu_seconds_search": {
+        "values": [
+          1136,
+          1157,
+          1061
+        ],
+        "median": 1136,
+        "range": [
+          1061,
+          1157
+        ]
+      },
+      "gpu_seconds_total_including_controls_and_calibration": {
+        "values": [
+          2551,
+          2946,
+          2716
+        ],
+        "median": 2716,
+        "range": [
+          2551,
+          2946
+        ]
+      },
+      "model_tokens": {
+        "values": [
+          136530,
+          179078,
+          149460
+        ],
+        "median": 149460,
+        "range": [
+          136530,
+          179078
+        ]
+      },
+      "best_confirmed_speedup": {
+        "values": [
+          1.0821868481688177,
+          1.0905709078375494,
+          1.0975271845375083
+        ],
+        "median": 1.0905709078375494,
+        "range": [
+          1.0821868481688177,
+          1.0975271845375083
+        ]
+      },
+      "round_of_first_measured_improvement": {
+        "values": [
+          1,
+          1,
+          1
+        ],
+        "median": 1,
+        "range": [
+          1,
+          1
+        ]
+      },
+      "gpu_seconds_to_first_measured_improvement": {
+        "values": [
+          418.12841424299404,
+          429.06586971273646,
+          394.2890323421452
+        ],
+        "median": 418.12841424299404,
+        "range": [
+          394.2890323421452,
+          429.06586971273646
+        ]
+      },
+      "best_measured_steady_speedup": {
+        "values": [
+          1.1054634094784812,
+          1.1151236274622658,
+          1.122555656771103
+        ],
+        "median": 1.1151236274622658,
+        "range": [
+          1.1054634094784812,
+          1.122555656771103
+        ]
+      },
+      "confirmed_improvements_also_within_the_archived_bounds": {
+        "values": [
+          2,
+          1,
+          2
+        ],
+        "median": 2,
+        "range": [
+          1,
+          2
+        ]
+      },
+      "proposals_identical_to_an_earlier_rejected_one": {
+        "values": [
+          0,
+          0,
+          0
+        ],
+        "median": 0,
+        "range": [
+          0,
+          0
+        ]
+      },
+      "proposals_against_a_recorded_negative_result": {
+        "values": [
+          0,
+          0,
+          0
+        ],
+        "median": 0,
+        "range": [
+          0,
+          0
+        ]
+      },
+      "skill_reuse_attempts": {
+        "values": [
+          2,
+          2,
+          1
+        ],
+        "median": 2,
+        "range": [
+          1,
+          2
+        ]
+      }
+    }
+  },
+  "note": "eight proposals per run; one run for the first two forms, three runs for reference code and skills; read compare_arms.py for what each number means",
   "arms": [
     {
       "stage": "t01-stage-52caad9c4d94-r11",
@@ -25,6 +612,11 @@
       "numerically_correct": 3,
       "confirmed_improvement": false,
       "best_confirmed_speedup": null,
+      "best_confirmed_steady_speedup": null,
+      "confirmed_improvements_also_within_the_archived_bounds": 0,
+      "round_of_first_measured_improvement": null,
+      "gpu_seconds_to_first_measured_improvement": null,
+      "best_measured_steady_speedup": null,
       "round_of_first_confirmed_improvement": null,
       "gpu_seconds_to_first_confirmation": null,
       "gpu_seconds_search": 589,
@@ -57,6 +649,11 @@
       "numerically_correct": 0,
       "confirmed_improvement": false,
       "best_confirmed_speedup": null,
+      "best_confirmed_steady_speedup": null,
+      "confirmed_improvements_also_within_the_archived_bounds": 0,
+      "round_of_first_measured_improvement": null,
+      "gpu_seconds_to_first_measured_improvement": null,
+      "best_measured_steady_speedup": null,
       "round_of_first_confirmed_improvement": null,
       "gpu_seconds_to_first_confirmation": null,
       "gpu_seconds_search": 111,
@@ -89,6 +686,11 @@
       "numerically_correct": 2,
       "confirmed_improvement": true,
       "best_confirmed_speedup": 1.0786327966928242,
+      "best_confirmed_steady_speedup": 1.1027727825260425,
+      "confirmed_improvements_also_within_the_archived_bounds": 1,
+      "round_of_first_measured_improvement": 1,
+      "gpu_seconds_to_first_measured_improvement": 414.9447325330693,
+      "best_measured_steady_speedup": 1.1113904795457552,
       "round_of_first_confirmed_improvement": 1,
       "gpu_seconds_to_first_confirmation": 414.9447325330693,
       "gpu_seconds_search": 914,
@@ -121,6 +723,11 @@
       "numerically_correct": 5,
       "confirmed_improvement": true,
       "best_confirmed_speedup": 1.0821868481688177,
+      "best_confirmed_steady_speedup": 1.1054634094784812,
+      "confirmed_improvements_also_within_the_archived_bounds": 2,
+      "round_of_first_measured_improvement": 1,
+      "gpu_seconds_to_first_measured_improvement": 418.12841424299404,
+      "best_measured_steady_speedup": 1.1054634094784812,
       "round_of_first_confirmed_improvement": 1,
       "gpu_seconds_to_first_confirmation": 418.12841424299404,
       "gpu_seconds_search": 1136,
@@ -132,6 +739,152 @@
       "attempts_on_each_hook": {
         "clipped_adamw_step": 7,
         "loss": 1
+      }
+    },
+    {
+      "stage": "t01-stage-10b3d0b7601e-r11",
+      "experience": "skills",
+      "workload": {
+        "model": "1.7B",
+        "batch": 1,
+        "seq": 512
+      },
+      "tolerance_bounds": {
+        "step1_rel_tol": 0.001,
+        "late_loss_rel_max_6": 0.05769276487210021,
+        "late_loss_rel_per_step_20": 0.0028846382436050104,
+        "late_grad_norm_rel_max": 15.996455043121282
+      },
+      "experience_snapshot_sha256": "5a20611d433c",
+      "proposals": 8,
+      "numerically_correct": 5,
+      "confirmed_improvement": true,
+      "best_confirmed_speedup": 1.0905709078375494,
+      "best_confirmed_steady_speedup": 1.1151236274622658,
+      "confirmed_improvements_also_within_the_archived_bounds": 1,
+      "round_of_first_measured_improvement": 1,
+      "gpu_seconds_to_first_measured_improvement": 429.06586971273646,
+      "best_measured_steady_speedup": 1.1151236274622658,
+      "round_of_first_confirmed_improvement": 6,
+      "gpu_seconds_to_first_confirmation": 1157.4343818835914,
+      "gpu_seconds_search": 1157,
+      "gpu_seconds_total_including_controls_and_calibration": 2946,
+      "model_tokens": 179078,
+      "proposals_identical_to_an_earlier_rejected_one": 0,
+      "proposals_against_a_recorded_negative_result": 0,
+      "skill_reuse_attempts": 2,
+      "attempts_on_each_hook": {
+        "clipped_adamw_step": 7,
+        "loss": 2
+      }
+    },
+    {
+      "stage": "t01-stage-9500da50f8e4-r11",
+      "experience": "code",
+      "workload": {
+        "model": "1.7B",
+        "batch": 1,
+        "seq": 512
+      },
+      "tolerance_bounds": {
+        "step1_rel_tol": 0.001,
+        "late_loss_rel_max_6": 0.05769276487210021,
+        "late_loss_rel_per_step_20": 0.0028846382436050104,
+        "late_grad_norm_rel_max": 15.996455043121282
+      },
+      "experience_snapshot_sha256": "5a20611d433c",
+      "proposals": 8,
+      "numerically_correct": 4,
+      "confirmed_improvement": false,
+      "best_confirmed_speedup": null,
+      "best_confirmed_steady_speedup": null,
+      "confirmed_improvements_also_within_the_archived_bounds": 0,
+      "round_of_first_measured_improvement": 1,
+      "gpu_seconds_to_first_measured_improvement": 434.1802111964207,
+      "best_measured_steady_speedup": 1.1086895917690995,
+      "round_of_first_confirmed_improvement": null,
+      "gpu_seconds_to_first_confirmation": null,
+      "gpu_seconds_search": 716,
+      "gpu_seconds_total_including_controls_and_calibration": 1975,
+      "model_tokens": 238519,
+      "proposals_identical_to_an_earlier_rejected_one": 0,
+      "proposals_against_a_recorded_negative_result": 0,
+      "skill_reuse_attempts": 0,
+      "attempts_on_each_hook": {
+        "clipped_adamw_step": 6,
+        "loss": 1
+      }
+    },
+    {
+      "stage": "t01-stage-a4f853246ace-r11",
+      "experience": "code",
+      "workload": {
+        "model": "1.7B",
+        "batch": 1,
+        "seq": 512
+      },
+      "tolerance_bounds": {
+        "step1_rel_tol": 0.001,
+        "late_loss_rel_max_6": 0.05769276487210021,
+        "late_loss_rel_per_step_20": 0.0028846382436050104,
+        "late_grad_norm_rel_max": 15.996455043121282
+      },
+      "experience_snapshot_sha256": "5a20611d433c",
+      "proposals": 8,
+      "numerically_correct": 3,
+      "confirmed_improvement": true,
+      "best_confirmed_speedup": 1.0805059661040126,
+      "best_confirmed_steady_speedup": 1.1034095513741962,
+      "confirmed_improvements_also_within_the_archived_bounds": 2,
+      "round_of_first_measured_improvement": 1,
+      "gpu_seconds_to_first_measured_improvement": 393.78993720025755,
+      "best_measured_steady_speedup": 1.1034095513741962,
+      "round_of_first_confirmed_improvement": 1,
+      "gpu_seconds_to_first_confirmation": 393.78993720025755,
+      "gpu_seconds_search": 927,
+      "gpu_seconds_total_including_controls_and_calibration": 2260,
+      "model_tokens": 252419,
+      "proposals_identical_to_an_earlier_rejected_one": 0,
+      "proposals_against_a_recorded_negative_result": 0,
+      "skill_reuse_attempts": 0,
+      "attempts_on_each_hook": {
+        "clipped_adamw_step": 7
+      }
+    },
+    {
+      "stage": "t01-stage-ff3309d86493-r11",
+      "experience": "skills",
+      "workload": {
+        "model": "1.7B",
+        "batch": 1,
+        "seq": 512
+      },
+      "tolerance_bounds": {
+        "step1_rel_tol": 0.001,
+        "late_loss_rel_max_6": 0.05769276487210021,
+        "late_loss_rel_per_step_20": 0.0028846382436050104,
+        "late_grad_norm_rel_max": 15.996455043121282
+      },
+      "experience_snapshot_sha256": "5a20611d433c",
+      "proposals": 8,
+      "numerically_correct": 5,
+      "confirmed_improvement": true,
+      "best_confirmed_speedup": 1.0975271845375083,
+      "best_confirmed_steady_speedup": 1.122555656771103,
+      "confirmed_improvements_also_within_the_archived_bounds": 2,
+      "round_of_first_measured_improvement": 1,
+      "gpu_seconds_to_first_measured_improvement": 394.2890323421452,
+      "best_measured_steady_speedup": 1.122555656771103,
+      "round_of_first_confirmed_improvement": 1,
+      "gpu_seconds_to_first_confirmation": 394.2890323421452,
+      "gpu_seconds_search": 1061,
+      "gpu_seconds_total_including_controls_and_calibration": 2716,
+      "model_tokens": 149460,
+      "proposals_identical_to_an_earlier_rejected_one": 0,
+      "proposals_against_a_recorded_negative_result": 0,
+      "skill_reuse_attempts": 1,
+      "attempts_on_each_hook": {
+        "clipped_adamw_step": 8
       }
     }
   ]

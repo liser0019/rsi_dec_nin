@@ -39,6 +39,11 @@ BY_FORM = [
     "t01-stage-054a38eadfb8-r11",
     "t01-stage-a253b09f038a-r11",
     "t01-stage-e69185e4948a-r11",
+    # Two repeats of the two forms that found an improvement, in alternating order.
+    "t01-stage-10b3d0b7601e-r11",
+    "t01-stage-9500da50f8e4-r11",
+    "t01-stage-a4f853246ace-r11",
+    "t01-stage-ff3309d86493-r11",
 ]
 # The same new workload (Qwen3-0.6B) with and without the experience base.
 TRANSFER = [
@@ -284,11 +289,14 @@ def export(gpu_report=None):
 
     by_form = [arm_report(RUNS / name) for name in BY_FORM if (RUNS / name / "campaign.json").is_file()]
     if by_form:
+        from compare_arms import by_form as summarise
+
         write(
             OUT / "ablation" / "experience-by-form.json",
             {
                 "workload": by_form[0]["workload"],
-                "note": "one run per form, eight proposals each; read compare_arms.py for what each number means",
+                "by_form": summarise(by_form),
+                "note": "eight proposals per run; one run for the first two forms, three runs for reference code and skills; read compare_arms.py for what each number means",
                 "arms": by_form,
             },
         )
