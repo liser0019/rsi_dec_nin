@@ -3,89 +3,6 @@
     "skill": "fused-clip-adamw",
     "workload": {
       "model": "1.7B",
-      "batch": 1,
-      "seq": 512
-    },
-    "device": "NVIDIA GB10",
-    "torch": "2.12.1+cu130",
-    "measured_against": "the incumbent plan of the 1.7B task",
-    "calibration": {
-      "members": [
-        "fused",
-        "foreach",
-        "for-loop"
-      ],
-      "measured": {
-        "loss_rel_max_first_6_updates": 0.028846382436050106,
-        "loss_rel_max_20_updates": 0.028846382436050106,
-        "grad_norm_rel_max_first_6_updates": 0.3348840190889605,
-        "grad_norm_rel_max_20_updates": 7.998227521560641
-      },
-      "bounds": {
-        "step1_rel_tol": 0.001,
-        "late_loss_rel_max_6": 0.05769276487210021,
-        "late_loss_rel_per_step_20": 0.0028846382436050104,
-        "late_grad_norm_rel_max": 15.996455043121282
-      }
-    },
-    "numerics": {
-      "audit_6_updates": "accepted",
-      "optimizer_replay": {
-        "verdict": "accepted",
-        "max_fp32_ulp": {
-          "weight": 0.5,
-          "first_moment": 78.8,
-          "second_moment": 4.5
-        }
-      },
-      "timing_pairs_20_updates": [
-        "accepted",
-        "accepted",
-        "accepted",
-        "accepted"
-      ],
-      "audit_6_updates_under_the_archived_bounds": "accepted",
-      "timing_pairs_under_the_archived_bounds": [
-        "accepted",
-        "accepted",
-        "accepted",
-        "accepted"
-      ]
-    },
-    "speed": {
-      "pairs": [
-        1.1159,
-        1.1117,
-        1.1087,
-        1.0983
-      ],
-      "orders": [
-        "BC",
-        "CB",
-        "BC",
-        "CB"
-      ],
-      "median": 1.1102,
-      "noise_threshold": 1.02,
-      "incumbent_seconds": [
-        10.848,
-        10.825,
-        11.758,
-        11.547
-      ],
-      "candidate_seconds": [
-        9.722,
-        9.737,
-        10.605,
-        10.514
-      ]
-    },
-    "outcome": "effective"
-  },
-  {
-    "skill": "fused-clip-adamw",
-    "workload": {
-      "model": "1.7B",
       "batch": 2,
       "seq": 1024
     },
@@ -164,5 +81,106 @@
       ]
     },
     "outcome": "effective"
+  },
+  {
+    "skill": "fused-clip-adamw",
+    "workload": {
+      "model": "1.7B",
+      "batch": 1,
+      "seq": 512
+    },
+    "device": "NVIDIA GB10",
+    "torch": "2.12.1+cu130",
+    "measured_against": "the incumbent plan of the 1.7B task",
+    "calibration": {
+      "members": [
+        "fused",
+        "foreach",
+        "for-loop"
+      ],
+      "measured": {
+        "loss_rel_max_first_6_updates": 0.028846382436050106,
+        "loss_rel_max_20_updates": 0.028846382436050106,
+        "grad_norm_rel_max_first_6_updates": 0.3348840190889605,
+        "grad_norm_rel_max_20_updates": 7.998227521560641
+      },
+      "bounds": {
+        "step1_rel_tol": 0.001,
+        "late_loss_rel_max_6": 0.05769276487210021,
+        "late_loss_rel_per_step_20": 0.0028846382436050104,
+        "late_grad_norm_rel_max": 15.996455043121282
+      }
+    },
+    "numerics": {
+      "audit_6_updates": "accepted",
+      "optimizer_replay": {
+        "verdict": "accepted",
+        "max_fp32_ulp": {
+          "weight": 0.5,
+          "first_moment": 78.8,
+          "second_moment": 4.5
+        }
+      },
+      "timing_pairs_20_updates": [
+        "accepted",
+        "accepted",
+        "accepted",
+        "accepted"
+      ],
+      "audit_6_updates_under_the_archived_bounds": "accepted",
+      "timing_pairs_under_the_archived_bounds": [
+        "accepted",
+        "accepted",
+        "accepted",
+        "accepted"
+      ]
+    },
+    "speed": {
+      "pairs": [
+        1.1159,
+        1.1117,
+        1.1087,
+        1.0983
+      ],
+      "orders": [
+        "BC",
+        "CB",
+        "BC",
+        "CB"
+      ],
+      "median": 1.1102,
+      "noise_threshold": 1.02,
+      "incumbent_seconds": [
+        10.848,
+        10.825,
+        11.758,
+        11.547
+      ],
+      "candidate_seconds": [
+        9.722,
+        9.737,
+        10.605,
+        10.514
+      ]
+    },
+    "outcome": "effective",
+    "full_confirmation": {
+      "holdout_data": "accepted",
+      "interrupted_restart": "accepted",
+      "optimizer_replay": {
+        "verdict": "accepted",
+        "max_fp32_ulp": {
+          "weight": 0.5,
+          "first_moment": 78.8,
+          "second_moment": 4.5
+        }
+      },
+      "source_review": {
+        "verdict": "accept",
+        "notes": "clipped_adamw_step 使用整组单次多张量 Triton launch，梯度先乘 clip_coef，数值重放与续训均通过；无越界访问 trainer 或计时逻辑。"
+      },
+      "confirmed": true,
+      "note": "the same checks a stage requires for promotion; the only model call is the advisory review of the code"
+    }
   }
 ]

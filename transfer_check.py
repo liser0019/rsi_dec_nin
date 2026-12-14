@@ -19,6 +19,7 @@ workload where the skill does not pay off is not searched again for its sake.
 import argparse
 import json
 import statistics
+import subprocess
 import sys
 from pathlib import Path
 
@@ -219,6 +220,112 @@ def reread(shape, skill):
     )
 
 
+def confirm(shape, skill):
+    """Complete the confirmation a stage would require, still without the model.
+
+    The timing pairs and the audit already exist (they are what `run` measured). What
+    a promoted candidate additionally needs: fresh data, an interrupted restart, the
+    optimizer replay, and the advisory source review. Only the review calls a model,
+    and it reviews code; no code is generated.
+    """
+    from validate_long_run import worker
+
+    work = Path("/tmp/opencode/transfer") / f"{shape}-{skill['id']}"
+    incumbent = json.loads(INCUMBENT.read_text())["recipe"]
+    candidate = {
+        "hypothesis": f"技能 {skill['id']}",
+        "claim": "原样复用",
+        "hooks": {skill["hook"]: skill["implementation"]},
+    }
+    entries = [
+        e
+        for e in json.loads(OUT.read_text())
+        if e["skill"] == skill["id"] and f"{e['workload']['batch']}x{e['workload']['seq']}" == shape
+    ]
+    if not entries:
+        sys.exit("no transfer measurement for this workload; run the check first")
+    report = entries[0]
+    bounds = report["calibration"]["bounds"]
+    kw = {"model": report["workload"]["model"], "shape": shape}
+    gold = worker(work / "confirm-hold-base", FREE, incumbent, "audit", holdout=True, **kw)[0]
+    actual = worker(work / "confirm-hold-candidate", candidate, incumbent, "audit", holdout=True, **kw)[0]
+    holdout = verdict(gold, actual, bounds)
+    first = worker(work / "confirm-restart", candidate, incumbent, "save", holdout=True, **kw)[0]
+    second = worker(work / "confirm-restart", candidate, incumbent, "resume", holdout=True, **kw)[0]
+    restart = verdict(
+        gold,
+        {
+            **second,
+            "metrics": first["metrics"] + second["metrics"],
+            "samples": first["samples"] + second["samples"],
+        },
+        bounds,
+    )
+    audits = {m: json.loads((work / f"calibration-{m}-audit" / "audit.json").read_text()) for m in MEMBERS}
+    baseline = {
+        q: max(adamw_replay(a)["max_ulp"][q] for a in audits.values())
+        for q in ("weight", "first_moment", "second_moment")
+    }
+    candidate_audit = json.loads((work / "candidate-audit" / "audit.json").read_text())
+    try:
+        replay = {
+            "verdict": "accepted",
+            "max_fp32_ulp": adamw_replay(candidate_audit, baseline)["max_fp32_ulp"],
+        }
+    except ValueError as exc:
+        replay = {"verdict": f"rejected: {str(exc)[:160]}"}
+    config = ROOT / "我的ai信息.md"
+    config = config if config.is_file() else ROOT.parent / "我的ai信息.md"
+    agent = json.loads((ROOT / "runs/t01-stage-dd48a12b3a4e-r115/campaign.json").read_text())["agent"]["id"]
+    packet = {
+        "plan": candidate,
+        "diff": "",
+        "numerical": {
+            "audit_6_updates": report["numerics"]["audit_6_updates"],
+            "holdout_data": holdout,
+            "interrupted_restart": restart,
+            "optimizer_replay": replay,
+        },
+        "timing": {"steady_speedup_over_four_pairs": report["speed"]["median"]},
+    }
+    command = [
+        "docker",
+        "run",
+        "--rm",
+        "-i",
+        "--read-only",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
+        "--tmpfs",
+        "/tmp:rw,nosuid,nodev,size=512m",
+        "-v",
+        f"{ROOT / 'experiment'}:/lab:ro",
+        "-v",
+        f"{config}:/run/secrets/model_config:ro",
+        agent,
+        "python",
+        "/lab/source_review.py",
+    ]
+    reply = subprocess.run(
+        command, input=json.dumps(packet, ensure_ascii=False), text=True, capture_output=True, timeout=300
+    )
+    review = json.loads(reply.stdout.strip().splitlines()[-1])
+    report["full_confirmation"] = {
+        "holdout_data": holdout,
+        "interrupted_restart": restart,
+        "optimizer_replay": replay,
+        "source_review": {"verdict": review.get("verdict"), "notes": str(review.get("notes", ""))[:300]},
+        "confirmed": holdout == "accepted"
+        and restart == "accepted"
+        and replay["verdict"] == "accepted"
+        and review.get("verdict") == "accept",
+        "note": "the same checks a stage requires for promotion; the only model call is the advisory review of the code",
+    }
+    return report
+
+
 def record(report):
     entries = json.loads(OUT.read_text()) if OUT.is_file() else []
     key = (report["skill"], report["workload"]["batch"], report["workload"]["seq"])
@@ -232,11 +339,18 @@ if __name__ == "__main__":
     parser.add_argument("--shape", required=True, help="BATCHxSEQ, for example 1x512")
     parser.add_argument("--skill", default="fused-clip-adamw")
     parser.add_argument("--reread", action="store_true", help="judge an earlier run again, no GPU")
+    parser.add_argument(
+        "--confirm", action="store_true", help="complete the full confirmation of an earlier transfer"
+    )
     args = parser.parse_args()
     chosen = next((skill for skill in load_skills() if skill["id"] == args.skill and skill.get("hook")), None)
     if chosen is None:
         sys.exit(f"no reusable skill named {args.skill!r}")
-    result = reread(args.shape, chosen) if args.reread else run(args.shape, chosen)
+    result = (
+        confirm(args.shape, chosen)
+        if args.confirm
+        else reread(args.shape, chosen) if args.reread else run(args.shape, chosen)
+    )
     record(result)
     print(
         json.dumps(

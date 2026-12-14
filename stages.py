@@ -329,6 +329,9 @@ class Stage(Campaign):
         )
         if experience:
             variant = (variant + "-" if variant else "") + "experience-" + experience
+        if os.environ.get("T03_REPEAT"):
+            # A repeat of an arm is a separate stage with its own directory.
+            variant = (variant + "-" if variant else "") + "repeat-" + os.environ["T03_REPEAT"]
         self.path = RUNS / stage_name(parent, start + additional, variant)
         self.code = self.path / "code"
         self.state_path = self.path / "campaign.json"
@@ -854,22 +857,25 @@ class Stage(Campaign):
         else:
             req["history"] = [self.dev_row(r) for r in history if r.get("recipe")]
         req["noise"] = self.state.get("noise", 0.02)
-        if self.impl_v3 and self.info.get("experience") and "experience_snapshot" not in self.info:
-            # One frozen copy of the experience base for the whole stage: whatever is
-            # added to the repository later does not reach a stage already running.
-            from experiment.experience import load_lessons, load_reflections, load_skills
-
-            skills = load_skills()
-            for skill in skills:
-                # Screening results of direct transfers are not shown: a workload is
-                # searched precisely to find out whether the model gets there itself.
-                (skill.get("validation") or {}).pop("transfer_results", None)
-            snapshot = {"lessons": load_lessons(), "skills": skills, "reflections": load_reflections()}
-            (self.path / "experience-snapshot.json").write_text(
-                json.dumps(snapshot, indent=2, ensure_ascii=False) + "\n"
-            )
-            self.info["experience_snapshot_sha256"] = sha(self.path / "experience-snapshot.json")
-            self.info["experience_snapshot"] = snapshot
+        adopted = os.environ.get("T03_EXPERIENCE_SNAPSHOT")
+        if (
+            self.impl_v3
+            and self.info.get("experience")
+            and "experience_snapshot" not in self.info
+            and adopted
+        ):
+            # A repeat of an earlier stage sees exactly the experience that stage froze,
+            # not whatever has been added to the repository since.
+            origin = Path(adopted).parent
+            expected = read(origin / "campaign.json")["stage"]["experience_snapshot_sha256"]
+            # The file as it was frozen, byte for byte.
+            payload = (origin / "experience-snapshot.json").read_bytes()
+            if hashlib.sha256(payload).hexdigest() != expected:
+                raise ValueError("the snapshot to adopt does not match its recorded digest")
+            (self.path / "experience-snapshot.json").write_bytes(payload)
+            self.info["experience_snapshot"] = json.loads(payload)
+            self.info["experience_snapshot_sha256"] = expected
+            self.info["experience_snapshot_adopted_from"] = Path(adopted).parent.name
             write(self.state_path, self.state)
         if self.impl_v3:
             # The lineage's T02 plan (shown to the model as the part it cannot change)
@@ -880,7 +886,6 @@ class Stage(Campaign):
             )
             if self.info.get("experience"):
                 from experiment.experience import build as build_experience
-                from experiment.experience import load_lessons
 
                 req["experience"] = build_experience(
                     self.state["nodes"],

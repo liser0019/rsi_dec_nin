@@ -46,6 +46,7 @@ def worker(
     model="1.7B",
     shape="2x512",
     optimizer=None,
+    holdout=False,
 ):
     """One evaluator run; returns the worker's result and the container's wall time."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -98,7 +99,8 @@ def worker(
         "/lab/worker.py",
         "--mode",
         mode,
-    ]
+    ] + (["--holdout"] if holdout else [])
+
     started = time.monotonic()
     with (folder / f"{mode}.log").open("w") as log:
         code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=1200).returncode
