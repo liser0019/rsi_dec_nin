@@ -2,22 +2,50 @@
 
 Reads finished stages and reports, per arm, what the search cost and what it found.
 The final speed-up is only one of the numbers; the others say how much research it
-took to get there.
+took to get there. With several runs of the same arm, each value is listed with its
+median and range, so one lucky or unlucky run shows up as such.
 
-    python3 compare_arms.py <stage> [<stage> ...] [--baseline SHAPE]
+    python3 compare_arms.py <stage> [<stage> ...] [--baseline BxS]
 
-A stage is one arm. The direct reuse of a skill without any model call, when it was
-measured on the same workload, is listed beside the arms as the baseline.
+A stage is one run of one arm. The direct reuse of a skill without any model call,
+when it was measured on the same workload, is listed beside the arms as a baseline.
 """
 
 import argparse
 import json
+import statistics
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
+from experiment import numerics  # noqa: E402
 from experiment.hooks_contract import code_identity  # noqa: E402
+
+COMPARED = (
+    "numerically_correct",
+    "round_of_first_confirmed_improvement",
+    "gpu_seconds_to_first_confirmation",
+    "gpu_seconds_search",
+    "gpu_seconds_total_including_controls_and_calibration",
+    "model_tokens",
+    "best_confirmed_speedup",
+)
+
+
+def within_archived_bounds(folder, pairs):
+    """Would the timing pairs of a confirmed candidate also pass the bounds archived
+    for the original 2x512 task, which are tighter than what some workloads calibrate?"""
+    for pair in pairs:
+        try:
+            runs = [
+                json.loads((folder / pair[key]).with_name("time-accepted.json").read_text())
+                for key in ("b_artifact", "c_artifact")
+            ]
+            numerics.compare_trajectory(*runs)
+        except (ValueError, KeyError, OSError):
+            return False
+    return True
 
 
 def arm_report(folder):
@@ -29,40 +57,38 @@ def arm_report(folder):
     verified = [row for row in rows if checks.get(row["id"], {}).get("verified")]
     first = verified[0] if verified else None
     # A proposal repeats earlier work when its code is identical to a proposal this
-    # arm (or its control arms) already had rejected, or when every hook it changed
-    # was already recorded as not recommended for this workload.
+    # arm already had rejected.
     seen, repeats = {}, 0
     for row in rows:
-        hooks = (row.get("recipe") or {}).get("hooks") or {}
-        if not hooks:
+        if not ((row.get("recipe") or {}).get("hooks") or {}):
             continue
         digest = code_identity(row["recipe"])
-        if digest in seen and seen[digest]:
+        if seen.get(digest):
             repeats += 1
         seen.setdefault(digest, row.get("scout") is None)
-    snapshot_skills = {
-        skill["id"]: skill for skill in ((stage.get("experience_snapshot") or {}).get("skills") or [])
-    }
+    # Working against the record: reusing a skill that is not recommended here, or
+    # rewriting a hook for which the record holds a negative result on this workload.
+    skills = (stage.get("experience_snapshot") or {}).get("skills") or []
     against_record = 0
     for row in rows:
         changed = row.get("changed_hooks") or []
         reused = row.get("reused_skill")
-        if reused and str(snapshot_skills.get(reused, {}).get("applicability", "")).startswith(
-            "not_recommended"
-        ):
+        not_recommended = [
+            skill for skill in skills if str(skill.get("applicability", "")).startswith("not_recommended")
+        ]
+        if reused and any(skill["id"] == reused for skill in not_recommended):
             against_record += 1
-        elif not reused and any(
-            str(skill.get("applicability", "")).startswith("not_recommended") and skill.get("hook") in changed
-            for skill in snapshot_skills.values()
-        ):
+        elif not reused and any(skill.get("hook") in changed for skill in not_recommended):
             against_record += 1
-    gpu = lambda arm: round(sum(job["seconds"] for job in ledger.values() if job["arm"] == arm))
-    # What the arm worked on: the hooks each proposal changed (inherited hooks excluded).
     attempts = {}
     for row in rows:
         hooks = (row.get("recipe") or {}).get("hooks") or {}
         for hook in row.get("changed_hooks") or hooks:
             attempts[hook] = attempts.get(hook, 0) + 1
+
+    def seconds(arm):
+        return round(sum(job["seconds"] for job in ledger.values() if job["arm"] == arm))
+
     return {
         "stage": folder.name,
         "experience": stage.get("experience") or "none",
@@ -75,11 +101,17 @@ def arm_report(folder):
         "best_confirmed_speedup": max(
             (checks[row["id"]]["aggregate"]["score"] for row in verified), default=None
         ),
+        "best_confirmed_steady_speedup": max(
+            (checks[row["id"]]["aggregate"]["steady"] for row in verified), default=None
+        ),
+        "confirmed_improvements_also_within_the_archived_bounds": sum(
+            within_archived_bounds(folder, checks[row["id"]]["pairs"]) for row in verified
+        ),
         "round_of_first_confirmed_improvement": rows.index(first) + 1 if first else None,
         "gpu_seconds_to_first_confirmation": (
             checks[first["id"]].get("gpu_seconds_at_decision") if first else None
         ),
-        "gpu_seconds_search": gpu("extension"),
+        "gpu_seconds_search": seconds("extension"),
         "gpu_seconds_total_including_controls_and_calibration": round(
             sum(job["seconds"] for job in ledger.values())
         ),
@@ -89,6 +121,29 @@ def arm_report(folder):
         "skill_reuse_attempts": sum(1 for row in rows if row.get("reused_skill")),
         "attempts_on_each_hook": attempts,
     }
+
+
+def by_form(reports):
+    groups = {}
+    for report in reports:
+        groups.setdefault(report["experience"], []).append(report)
+    summary = {}
+    for form, runs in groups.items():
+        values = {}
+        for key in COMPARED:
+            found = [run[key] for run in runs if run[key] is not None]
+            values[key] = {
+                "values": found,
+                "median": statistics.median(found) if found else None,
+                "range": [min(found), max(found)] if found else None,
+            }
+        summary[form] = {
+            "runs": len(runs),
+            "proposals_per_run": sorted({run["proposals"] for run in runs}),
+            "runs_with_a_confirmed_improvement": sum(1 for run in runs if run["confirmed_improvement"]),
+            **values,
+        }
+    return summary
 
 
 def baseline(shape):
@@ -102,6 +157,7 @@ def baseline(shape):
             "speedup": item["speed"]["median"],
             "pairs": item["speed"]["pairs"],
             "outcome": item["outcome"],
+            "full_confirmation": item.get("full_confirmation"),
         }
         for item in json.loads(path.read_text())
         if (item["workload"]["batch"], item["workload"]["seq"]) == (batch, seq)
@@ -122,7 +178,11 @@ if __name__ == "__main__":
         },
         "snapshot": {r["experience_snapshot_sha256"] for r in reports if r["experience_snapshot_sha256"]},
     }
-    output = {"arms": reports, "shared": {key: sorted(value) for key, value in shared.items()}}
+    output = {
+        "arms": reports,
+        "by_form": by_form(reports),
+        "shared": {key: sorted(value) for key, value in shared.items()},
+    }
     if args.baseline:
         output["direct_reuse_without_the_model"] = baseline(args.baseline)
     print(json.dumps(output, indent=2, ensure_ascii=False))
