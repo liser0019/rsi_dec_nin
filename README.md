@@ -7,6 +7,8 @@
 | `agent` | 本地 OpenRSI 的 OpenMLE-Evo 和 TorchTitan 代码 | `py12_base` + 已安装的 OpenMLE-Evo `.venv` | 通过 Evo 实际使用的 LiteLLM 客户端请求外部模型，验证回答 |
 | `evaluator` | 本地 TorchTitan 及随仓库提供的测试数据和 tokenizer | `torchtitan` Conda 环境，包括 CUDA 版 PyTorch | 在单张 GB10 上离线运行确定性连续训练和断点续训 |
 
+阶段性成果的汇总见 [REPORT.md](REPORT.md)。
+
 ## 仓库内容与运行前置
 
 这个仓库是**实验框架和源码**，不是自包含的镜像。克隆后可以直接阅读、跑 CPU 自检，但要真正训练/测速，还需要下面这些本机环境。

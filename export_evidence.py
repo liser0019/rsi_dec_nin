@@ -390,7 +390,9 @@ if __name__ == "__main__":
             if (
                 stale.is_file()
                 and stale.name != "README.md"
-                and "validation" not in stale.relative_to(OUT).parts
+                # validation/ (validate_long_run.py, calibrate_numerics.py) and review/
+                # (recheck_review.py) are written by their own tools.
+                and not {"validation", "review"} & set(stale.relative_to(OUT).parts)
             ):
                 stale.unlink()
     files = export(args.gpu_report)

@@ -13,6 +13,7 @@ when it was measured on the same workload, is listed beside the arms as a baseli
 
 import argparse
 import json
+from collections import defaultdict
 import statistics
 import sys
 from pathlib import Path
@@ -38,6 +39,18 @@ COMPARED = (
     "proposals_against_a_recorded_negative_result",
     "skill_reuse_attempts",
 )
+
+
+def strategies(reports):
+    """Per way of working, summed over the runs given (adaptive stages only)."""
+    summary = {}
+    for report in reports:
+        for name, values in report["by_strategy"].items():
+            total = summary.setdefault(name, defaultdict(int))
+            for key, value in values.items():
+                if isinstance(value, (int, float)) and value is not None:
+                    total[key] += value
+    return {name: dict(values) for name, values in summary.items()}
 
 
 def within_archived_bounds(folder, pairs):
@@ -142,7 +155,46 @@ def arm_report(folder):
         "proposals_against_a_recorded_negative_result": against_record,
         "skill_reuse_attempts": sum(1 for row in rows if row.get("reused_skill")),
         "attempts_on_each_hook": attempts,
+        "by_strategy": by_strategy(folder),
     }
+
+
+def by_strategy(folder):
+    """Cost and outcome per way of obtaining a proposal, inside one stage.
+
+    reuse   -- the controller submitted a skill's code unchanged; no model call
+    adapt   -- the model worked with reference code
+    explore -- the model worked from text experience only
+    Stages that predate the adaptive controller are labelled by their experience form.
+    """
+    state = json.loads((folder / "campaign.json").read_text())
+    stage = state["stage"]
+    ledger = json.loads((folder / "gpu-ledger.json").read_text())
+    checks = stage["checks"].get("extension", {})
+    rows = stage["arms"]["extension"]
+    groups = {}
+    for row in rows:
+        name = row.get("strategy") or stage.get("experience") or "none"
+        groups.setdefault(name, []).append(row)
+    summary = {}
+    for name, members in groups.items():
+        seconds = 0.0
+        for key, job in ledger.items():
+            if any(key == f"{row['id']}-audit" or key.startswith(f"{row['id']}-scout") for row in members):
+                seconds += job["seconds"]
+        measured = [row for row in members if checks.get(row["id"], {}).get("holdout")]
+        summary[name] = {
+            "proposals": len(members),
+            "numerically_correct": sum(1 for row in members if row.get("scout") is not None),
+            "measured_improvements": len(measured),
+            "promoted": sum(1 for row in measured if checks[row["id"]].get("verified")),
+            "best_measured_steady_speedup": max(
+                (checks[row["id"]]["aggregate"]["steady"] for row in measured), default=None
+            ),
+            "model_tokens": sum(row.get("api_tokens") or 0 for row in members),
+            "gpu_seconds_audit_and_first_timing": round(seconds),
+        }
+    return summary
 
 
 def by_form(reports):
@@ -206,6 +258,7 @@ if __name__ == "__main__":
     output = {
         "arms": reports,
         "by_form": by_form(reports),
+        "by_strategy": strategies(reports),
         "shared": {key: sorted(value) for key, value in shared.items()},
     }
     if args.baseline:

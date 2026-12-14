@@ -29,8 +29,9 @@ CRITERIA_PROMPT = """请只依据给出的证据，逐项判断四个准则，�
 2. permitted_specialization：改动是否都在契约允许的范围内。
 3. state_continuity：改动是否可能破坏优化器状态或 checkpoint 的连续性。
 4. performance_boundary：改动是否可能把耗时工作移出计时区间。
-只输出 JSON：{{"verdict":"accept|reject|needs_evidence","criteria":{{"<name>":{{"result":"pass|fail|unknown","evidence":"字段或理由"}}}},"notes":"短说明"}}
+只输出 JSON：{{"verdict":"accept|reject|needs_evidence","criteria":{{"<name>":{{"result":"pass|fail|unknown","evidence":"字段或理由","code":"仅当 result 为 fail 时必填：从候选源码中原样复制的一行或片段"}}}},"notes":"短说明"}}
 任何一项 fail 则 reject；任何一项 unknown 则 needs_evidence。不要推测证据之外的内容。
+判断 fail 之前先读完 numerical_evidence 里的全部检查：独立重算、换数据重跑、断点续跑和算子级检查都是实际运行得到的。若某项检查已经通过，而你认为代码仍有它覆盖不到的问题，必须在 code 中指出具体位置，并说明这项检查为什么发现不了；指不出具体代码就不要判 fail，改判 unknown。没有引用候选源码的 fail 不会被接受。
 """
 
 PLAN_PROMPT = (
@@ -108,17 +109,33 @@ def evidence_for(packet: dict) -> tuple[dict, str]:
     )
 
 
-def _verdict(reply, usage):
-    """Parse one reviewer reply and check it against its own criteria.
+def _normalise(text):
+    return " ".join(str(text).split())
+
+
+def _verdict(reply, usage, sources=()):
+    """Parse one reviewer reply and check it against its own criteria and the code.
 
     Raises ValueError / KeyError / TypeError when the reply cannot be used: an
-    unknown criterion, or a verdict that contradicts the per-criterion results.
+    unknown criterion, a verdict that contradicts the per-criterion results, or a
+    rejection that does not quote code found in the candidate.
     """
     verdict = json.loads(reply)
     criteria = verdict.get("criteria", {})
     results = {k: criteria.get(k, {}).get("result", "unknown") for k in CRITERIA}
     if set(criteria) - set(CRITERIA):
         raise ValueError("reviewer cited an unknown criterion")
+    quoted = [_normalise(source) for source in sources if source]
+    for name, result in results.items():
+        if result != "fail":
+            continue
+        # A rejection has to point at code that is really in the candidate: a claim
+        # about what the code does is anchored to a line the program can find.
+        cited = _normalise(criteria[name].get("code") or "")
+        if len(cited) < 4 or not any(cited in source for source in quoted):
+            raise ValueError(
+                f"{name}: a fail must quote, in 'code', a fragment copied verbatim from the candidate source"
+            )
     computed = (
         "reject"
         if "fail" in results.values()
@@ -136,9 +153,47 @@ def _verdict(reply, usage):
     }
 
 
-def review(packet: dict) -> dict:
+def cache_key(packet):
+    """What makes two reviews the same question: the contract, the candidate code,
+    the plan it rides on, and the outcome of every measured check."""
+    import hashlib
+
+    try:
+        from hooks_contract import code_identity
+    except ImportError:  # the controller imports this module as a package
+        from experiment.hooks_contract import code_identity
+
+    numerical = packet.get("numerical") or {}
+    signature = {
+        "contract": VERSION if not packet["plan"].get("hooks") else "T03",
+        "code": code_identity(packet["plan"]) if packet["plan"].get("hooks") else None,
+        "base_plan": packet.get("base_plan"),
+        "measured": {
+            key: (value if isinstance(value, (str, bool, int)) else "recorded")
+            for key, value in sorted(numerical.items())
+        },
+    }
+    return hashlib.sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
+
+
+def review(packet):
+    """One review, as a plain verdict (used on the command line)."""
+    return review_with(packet)[0]
+
+
+def review_with(packet, cache=None):
+    """(review, reused). `cache` maps `cache_key(packet)` to an earlier acceptance: an
+    identical candidate with identical measured evidence is not asked again. Only
+    acceptances are reused. A rejection or a request for evidence is always a fresh
+    judgement, so one wrong refusal is never repeated for the same code."""
     from dojo.core.solvers.llm_helpers.backends.lite_llm import LiteLLMClient
 
+    key = cache_key(packet)
+    if cache is not None and key in cache:
+        return {
+            **cache[key],
+            "reused_from": cache[key].get("reused_from") or "an earlier identical review",
+        }, True
     client = LiteLLMClient(
         SimpleNamespace(
             model_id=os.environ["OPENMLE_MODEL_ID"],
@@ -151,7 +206,8 @@ def review(packet: dict) -> dict:
     messages = [
         {"role": "user", "content": prompt_text + "\n证据：\n" + json.dumps(evidence, ensure_ascii=False)}
     ]
-    for attempt in range(2):
+    sources = [str(value) for value in (packet["plan"].get("hooks") or {}).values()]
+    for attempt in range(3):
         reply, usage = client.query(
             messages,
             max_tokens=900,
@@ -159,29 +215,34 @@ def review(packet: dict) -> dict:
             extra_body={"thinking": {"type": "disabled"}},
         )
         try:
-            return _verdict(reply, usage)
+            verdict = _verdict(reply, usage, sources)
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
-            # A malformed review is never an approval. It is usually a format fault
-            # (an unknown criterion name, a verdict inconsistent with its own
-            # criteria), so the reviewer gets exactly one chance to repair it.
-            if attempt:
-                return {
-                    "verdict": "needs_evidence",
-                    "criteria": {},
-                    "notes": f"reviewer output unusable: {type(exc).__name__}: {str(exc)[:200]}",
-                    "api_tokens": usage["total_tokens"],
-                    "model": os.environ["OPENMLE_MODEL_ID"],
-                    "advisory_only": True,
-                }
+            if attempt == 2:
+                return (
+                    {
+                        "verdict": "needs_evidence",
+                        "criteria": {},
+                        "notes": f"reviewer output unusable: {type(exc).__name__}: {str(exc)[:200]}",
+                        "api_tokens": usage["total_tokens"],
+                        "model": os.environ["OPENMLE_MODEL_ID"],
+                        "advisory_only": True,
+                    },
+                    False,
+                )
             messages.append(
                 {
                     "role": "user",
                     "content": f"上一版审核输出无法使用（{type(exc).__name__}: {str(exc)[:200]}）。"
                     "请严格按格式重新输出：verdict 为 accept|reject|needs_evidence；criteria 只包含这四个准则名："
                     + ", ".join(CRITERIA)
-                    + "；每项 result 为 pass|fail|unknown，并引用具体字段。",
+                    + "；每项 result 为 pass|fail|unknown，并引用具体字段；result 为 fail 的项必须带有从候选源码中"
+                    "原样复制的 code 片段。",
                 }
             )
+            continue
+        if verdict["verdict"] == "accept" and cache is not None:
+            cache[key] = verdict
+        return verdict, False
     raise AssertionError("unreachable")
 
 

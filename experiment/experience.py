@@ -141,6 +141,16 @@ def load_reflections(path=REFLECTIONS_FILE):
     return json.loads(Path(path).read_text()) if Path(path).is_file() else []
 
 
+def canonical_hook(hook, source):
+    """A hook source in the form the contract stores (parsed and printed again), so
+    a recorded implementation and a candidate's code can be compared for equality."""
+    try:
+        from hooks_contract import validate
+    except ImportError:
+        from experiment.hooks_contract import validate
+    return validate({"hypothesis": "compare", "claim": "compare", "hooks": {hook: source}})["hooks"][hook]
+
+
 def applicability(skill, model, batch=None, seq=None):
     """Whether a skill may be reused unchanged on a workload, decided by program.
 

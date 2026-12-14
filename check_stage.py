@@ -188,6 +188,35 @@ def _verify_stage(folder, s, stage, contract=None):
                 if r.get("scout") is not None or r.get("recipe"):
                     raise ValueError(f"Wasted round {r['id']} unexpectedly has a result")
                 continue
+            if msg.get("strategy") == "reuse":
+                # A proposal the controller made by reusing a skill: no prompt was
+                # sent. The code must be the frozen snapshot's, verbatim, on top of the
+                # anchor, and nothing may have been charged to the model.
+                skill = next(
+                    (
+                        item
+                        for item in (stage.get("experience_snapshot") or {}).get("skills") or []
+                        if item["id"] == msg["proposal"].get("reused_skill")
+                    ),
+                    None,
+                )
+                from experiment.experience import canonical_hook
+
+                hooks = msg["proposal"]["recipe"].get("hooks") or {}
+                if (
+                    not skill
+                    or msg["api_tokens"]
+                    or msg["messages"]
+                    or skill["hook"] not in hooks
+                    or hooks[skill["hook"]] != canonical_hook(skill["hook"], skill["implementation"])
+                    or r.get("strategy") != "reuse"
+                    or r["operation"] != "Reuse"
+                ):
+                    raise ValueError(
+                        f"{r['id']}: a reused skill must be the snapshot's code, submitted without a model call"
+                    )
+                seen.add(_cid(contract, msg["proposal"]["recipe"]))
+                continue
             encoded = json.dumps(msg["messages"], ensure_ascii=False).encode()
             ctx = msg["context"]
             if (
@@ -297,7 +326,13 @@ def _verify_stage(folder, s, stage, contract=None):
                         ):
                             raise ValueError("A reflection shown to the model differs from the repository's")
                 mode = stage.get("experience")
-                if isinstance(mode, str):
+                if mode == "adaptive":
+                    # The controller chooses per round; the model is offered code or
+                    # text only, never the right to reuse (the controller does that).
+                    if ctx["experience"].get("mode") not in ("text", "code"):
+                        raise ValueError("Unexpected experience mode in an adaptive stage")
+                    mode = ctx["experience"].get("mode")
+                if isinstance(mode, str) and stage.get("experience") != "adaptive":
                     # (The first experience stage predates modes and recorded `True`.)
                     if ctx["experience"].get("mode") != mode:
                         raise ValueError("Experience mode differs from the stage record")
@@ -370,10 +405,13 @@ def _verify_stage(folder, s, stage, contract=None):
                 from experiment.experience import load_skills
 
                 skill = next((item for item in load_skills() if item["id"] == r["reused_skill"]), None)
+                from experiment.experience import canonical_hook
+
                 if (
                     not skill
                     or not skill.get("hook")
-                    or r.get("recipe", {}).get("hooks", {}).get(skill["hook"]) != skill["implementation"]
+                    or r.get("recipe", {}).get("hooks", {}).get(skill["hook"])
+                    != canonical_hook(skill["hook"], skill["implementation"])
                 ):
                     raise ValueError(f"{r['id']}: reused skill differs from the repository's implementation")
             if r.get("recipe") and "hooks" in r["recipe"] and r.get("changed_hooks") is not None:

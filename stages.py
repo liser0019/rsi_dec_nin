@@ -324,9 +324,13 @@ class Stage(Campaign):
         # T03_SOURCE_TOOLS=1 offers the read-only investigation tools; =2 also insists
         # on at least one investigation before a proposal.
         variant = {"1": "tools", "2": "tools-require"}.get(os.environ.get("T03_SOURCE_TOOLS"), "")
-        experience = {"1": "text", "text": "text", "code": "code", "skills": "skills"}.get(
-            os.environ.get("T03_EXPERIENCE"), ""
-        )
+        experience = {
+            "1": "text",
+            "text": "text",
+            "code": "code",
+            "skills": "skills",
+            "adaptive": "adaptive",
+        }.get(os.environ.get("T03_EXPERIENCE"), "")
         if experience:
             variant = (variant + "-" if variant else "") + "experience-" + experience
         if os.environ.get("T03_REPEAT"):
@@ -829,7 +833,103 @@ class Stage(Campaign):
                 return ranked[0], ranked[1]
         return ranked[0], None
 
-    def propose_stage(self, arm, number, identifier):
+    def choose_strategy(self, arm, history):
+        """How the next proposal of a T03 round is obtained, decided by the program.
+
+        reuse   -- a skill is recorded as effective on this exact workload and its
+                   code is not already in the lineage: the controller submits it
+                   unchanged. No model is called.
+        adapt   -- skills exist for this model but are unverified here (or not
+                   recommended): the model works with their code as reference.
+        explore -- nothing relevant to offer: the model works from the lessons and
+                   the record alone.
+        The independent arm always explores: it is the arm that must not benefit
+        from the stage's search history.
+        """
+        from experiment.experience import applicability, canonical_hook
+
+        skills = [
+            {
+                **skill,
+                "applicability": applicability(
+                    skill, self.model_size, self.state.get("batch"), self.state.get("seq")
+                ),
+            }
+            for skill in (self.info.get("experience_snapshot") or {}).get("skills") or []
+        ]
+        if arm == "independent":
+            return "explore", None
+        offerable = {"verified_on_this_workload", "measured_effective_on_this_workload"}
+        already = set()
+        for node in [self.anchor, *history]:
+            for hook, source in ((node.get("recipe") or {}).get("hooks") or {}).items():
+                already.add((hook, source))
+        reusable = [
+            skill
+            for skill in skills
+            if skill.get("applicability") in offerable
+            and (skill.get("hook"), canonical_hook(skill["hook"], skill.get("implementation", "")))
+            not in already
+        ]
+        if reusable:
+            best = max(reusable, key=lambda skill: self.recorded_speedup(skill))
+            return "reuse", best
+        if any(
+            not str(skill.get("applicability")).startswith("not_recommended") and skill.get("hook")
+            for skill in skills
+        ):
+            return "adapt", None
+        return "explore", None
+
+    @staticmethod
+    def recorded_speedup(skill):
+        validation = skill.get("validation") or {}
+        uses = validation.get("verified_uses") or validation.get("transfer_results") or []
+        return max((use.get("speedup") or 0) for use in uses) if uses else 0
+
+    def reuse_proposal(self, identifier, skill):
+        """A candidate made by the controller: the skill's code, unchanged, on top of
+        the anchor. It is only a candidate; it goes through the same audit, timing,
+        confirmation and review as any proposal the model writes."""
+        recipe = stage_validate(
+            {
+                "hypothesis": f"直接复用技能 {skill['id']}（{skill['applicability']}）",
+                "claim": "实现与技能库中通过确认的代码逐字相同",
+                "hooks": {
+                    **(self.anchor["recipe"].get("hooks") or {}),
+                    skill["hook"]: skill["implementation"],
+                },
+            }
+        )
+        context = {
+            "operation": "Reuse",
+            "reference_id": self.anchor["id"],
+            "strategy": "reuse",
+            "skill": {"id": skill["id"], "applicability": skill["applicability"], "hook": skill["hook"]},
+        }
+        envelope = json.dumps([], ensure_ascii=False)
+        return {
+            "parent": self.anchor["id"],
+            "operation": "Reuse",
+            "proposal": {
+                "recipe": recipe,
+                "hypothesis": recipe["hypothesis"],
+                "changed_hooks": [skill["hook"]],
+                "reused_skill": skill["id"],
+            },
+            "changed_hooks": [skill["hook"]],
+            "error": None,
+            "context": context,
+            "tool_calls": [],
+            "messages": [],
+            "prompt_bytes": len(envelope.encode()),
+            "prompt_sha256": hashlib.sha256(envelope.encode()).hexdigest(),
+            "model": "none: the controller reused a skill without calling the model",
+            "api_tokens": 0,
+            "api_calls": 0,
+        }
+
+    def propose_stage(self, arm, number, identifier, mode=None):
         path = self.path / f"proposal-{identifier}.json"
         if path.exists():
             return read(path)
@@ -890,7 +990,7 @@ class Stage(Campaign):
                 req["experience"] = build_experience(
                     self.state["nodes"],
                     self.info["experience_snapshot"]["lessons"],
-                    self.info["experience"],
+                    mode or self.info["experience"],
                     self.model_size,
                     self.state.get("batch"),
                     self.state.get("seq"),
@@ -1019,7 +1119,17 @@ class Stage(Campaign):
         index = self.info["start_round"] + number if arm == "extension" else number
         identifier = {"extension": "n", "evolution": "e", "independent": "d"}[arm] + f"{index:02d}"
         self.publish(f"{arm} · {identifier} 提案与验证")
-        msg = self.propose_stage(arm, number, identifier)
+        strategy, skill = None, None
+        if self.impl_v3 and self.info.get("experience") == "adaptive":
+            strategy, skill = self.choose_strategy(arm, self.state["nodes"] if arm == "extension" else rows)
+        if strategy == "reuse":
+            msg = self.reuse_proposal(identifier, skill)
+            write(self.path / f"proposal-{identifier}.json", msg)
+        else:
+            # explore works from the lessons and the record only; adapt also sees code.
+            msg = self.propose_stage(
+                arm, number, identifier, mode="text" if strategy == "explore" else strategy
+            )
         # A gateway/auth outage must not silently burn the whole round budget. Only
         # genuine transport/auth failures count; a rejected *proposal* (validation
         # error) is a normal wasted turn, not an outage.
@@ -1055,6 +1165,8 @@ class Stage(Campaign):
             feedback=msg.get("error") or "",
             # Read-only source investigations the model made before proposing (v8 tools).
             tool_calls=[call["tool"] for call in msg.get("tool_calls") or []],
+            # How this proposal was obtained (adaptive stages): reuse, adapt or explore.
+            strategy=strategy,
         )
         if msg["proposal"]:
             recipe = stage_validate(msg["proposal"]["recipe"])
@@ -1125,9 +1237,10 @@ class Stage(Campaign):
                     # Tolerant on floating-point rounding (loss, grad norm, sampled
                     # tensors); exact on work performed (inputs, token/update counts).
                     drift = numerics.compare_trajectory(self.reference, actual, getattr(self, "bounds", None))
-                    adamw_replay(actual, self.baseline_ulp)
+                    replay = adamw_replay(actual, self.baseline_ulp)["max_fp32_ulp"]
                     row["audit"] = actual["artifact"]
                     row["numerical_drift_ulp"] = drift
+                    row["optimizer_replay_fp32_ulp"] = replay
                     pair = self.measure_pair(identifier + "-scout", self.anchor, row, index)
                     row.update(
                         scout=scores([pair])["score"],
@@ -1135,10 +1248,11 @@ class Stage(Campaign):
                         status="scout",
                         feedback="开发审计通过；单对相对阶段起点测速",
                     )
-                    if self.impl_mode:
-                        # Advisory only: a separate model session reviews the diff
-                        # against the four criteria. It never alters the score.
-                        row["source_review"] = self.source_review(row)
+                    # The advisory source review is not requested here. It used to be
+                    # asked as soon as a proposal was numerically valid, with only the
+                    # audit drift as evidence, and it then judged optimizer-state
+                    # continuity by reading code. It is now requested once, at the
+                    # promotion decision, with every measured check in hand.
             except (ValueError, CandidateFailure, BudgetExhausted) as exc:
                 message = (
                     diagnose_hook_error(str(exc), (recipe or {}).get("hooks")) if self.impl_v3 else str(exc)
@@ -1149,16 +1263,62 @@ class Stage(Campaign):
             self.state["nodes"].append(copy.deepcopy(row))
         self.publish()
 
-    def source_review(self, row):
-        """Advisory review by a separate model session. Never raises into the search."""
-        if not row.get("recipe"):
-            return None
+    def review_candidate(self, row, outcome):
+        """(review, reused) for a candidate that passed every measured check.
+
+        The reviewer gets all of it: the audit drift, the optimizer replay, fresh
+        data, the interrupted restart and the timing pairs. If it asks for evidence
+        and the candidate is an optimizer kernel, the operator-level check on
+        identical inputs is run and the review is asked again, once. An acceptance
+        is reused for identical code, plan and measured outcomes; a refusal is not.
+        """
+        from experiment.source_review import cache_key
+
+        numerical = {
+            "audit_drift": row.get("numerical_drift_ulp"),
+            "optimizer_replay_max_fp32_ulp": outcome.get("optimizer_replay"),
+            "holdout_data": "accepted" if outcome.get("holdout") else "not run",
+            "interrupted_restart": "accepted" if outcome.get("resume") else "not run",
+            "timing_pairs_above_noise": True,
+        }
         packet = {
             "plan": row["recipe"],
+            "base_plan": None,
             "diff": row.get("diff", ""),
-            "numerical": {"drift_ulp": row.get("numerical_drift_ulp"), "audit": "passed"},
-            "timing": {k: row["pair"][k] for k in ("steady", "e2e")} if row.get("pair") else {},
+            "numerical": numerical,
+            "timing": {
+                "pairs": [pair["steady"] for pair in outcome["pairs"]],
+                "aggregate": outcome["aggregate"],
+            },
         }
+        if self.impl_v3 and self.anchor_base_plan:
+            packet["base_plan"] = {k: self.anchor_base_plan[k] for k in sorted(self.anchor_base_plan)}
+        key = cache_key(packet)
+        cache_path = RUNS / ".review-cache.json"
+        cache = read(cache_path) if cache_path.is_file() else {}
+        if key in cache:
+            return {
+                **cache[key],
+                "reused_from": cache[key].get("origin", "an earlier identical review"),
+            }, True
+        review = self.ask_review(packet)
+        hooks = (row.get("recipe") or {}).get("hooks") or {}
+        if review["verdict"] == "needs_evidence" and any(
+            h in hooks for h in ("adamw_step", "clipped_adamw_step")
+        ):
+            hook = next(h for h in ("clipped_adamw_step", "adamw_step") if h in hooks)
+            packet["numerical"]["operator_level_check"] = self.operator_check(row["id"], row["recipe"], hook)
+            review = self.ask_review(packet)
+            review["supplementary_evidence"] = (
+                "the operator-level check on identical inputs was added before this review"
+            )
+        if review["verdict"] == "accept":
+            cache[key] = {**review, "origin": f"{self.path.name}#{row['id']}"}
+            write(cache_path, cache)
+        return review, False
+
+    def ask_review(self, packet):
+        """One review request in the agent container; never raises into the search."""
         cmd = [
             "docker",
             "run",
@@ -1174,7 +1334,7 @@ class Stage(Campaign):
             "-e",
             f"T01_MODEL={self.model_size}",
             "-e",
-            "T01_IMPL=2",
+            "T01_IMPL=3",
             "-v",
             f"{self.code}:/lab:ro",
             "-v",
@@ -1184,7 +1344,9 @@ class Stage(Campaign):
             "/lab/source_review.py",
         ]
         try:
-            out = subprocess.run(cmd, input=json.dumps(packet), text=True, capture_output=True, timeout=120)
+            out = subprocess.run(
+                cmd, input=json.dumps(packet, ensure_ascii=False), text=True, capture_output=True, timeout=240
+            )
             verdict = (
                 json.loads(out.stdout.strip().splitlines()[-1])
                 if out.returncode == 0 and out.stdout.strip()
@@ -1200,6 +1362,62 @@ class Stage(Campaign):
             "model": "unavailable",
             "advisory_only": True,
         }
+
+    def operator_check(self, identifier, recipe, hook):
+        """The operator-level check (experiment/operator_check.py) on the candidate."""
+        out = self.path / "trials" / f"{identifier}-operator"
+        out.mkdir(parents=True, exist_ok=True)
+        write(out / "plan.json", recipe)
+        key = f"{identifier}-operator/check"
+        self.ledger[key] = dict(arm=self.arm, bucket=self.bucket, status="started", seconds=60)
+        write(self.ledger_path, self.ledger)
+        then = time.monotonic()
+        cmd = [
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--read-only",
+            "--device",
+            "nvidia.com/gpu=0",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
+            "--shm-size",
+            "1g",
+            "--tmpfs",
+            "/tmp:rw,exec,nosuid,nodev,mode=1777,size=2g",
+            "-e",
+            "TRITON_CACHE_DIR=/tmp/triton",
+            "-e",
+            "HOME=/tmp",
+            "-v",
+            f"{self.code}:/lab:ro",
+            "-v",
+            f"{out}:/out",
+            self.state["evaluator"]["id"],
+            "python",
+            "/lab/operator_check.py",
+            "/out/plan.json",
+            hook,
+        ]
+        try:
+            with (out / "operator.log").open("w") as log:
+                code = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, timeout=240).returncode
+            text = (out / "operator.log").read_text(errors="replace")
+            line = next((item for item in text.splitlines() if item.startswith("RESULT ")), "{}")
+            result = (
+                json.loads(line[len("RESULT ") :]) if code == 0 else {"error": "operator check did not run"}
+            )
+        except (subprocess.SubprocessError, ValueError, OSError) as exc:
+            result = {"error": f"operator check failed: {type(exc).__name__}"}
+        self.ledger[key].update(
+            status="ok" if "error" not in result else "failed", seconds=time.monotonic() - then
+        )
+        write(self.ledger_path, self.ledger)
+        return result
 
     def confirm(self, arm, row):
         checks = self.info["checks"].setdefault(arm, {})
@@ -1217,7 +1435,7 @@ class Stage(Campaign):
                 gold = self.trial(prefix + "-hold-base", self.base_plan, "audit", True)
                 actual = self.trial(prefix + "-hold", row["recipe"], "audit", True)
                 numerics.compare_trajectory(gold, actual, getattr(self, "bounds", None))
-                adamw_replay(actual, self.baseline_ulp)
+                replay = adamw_replay(actual, self.baseline_ulp)
                 p1 = self.trial(prefix + "-save", row["recipe"], "save", True, prefix + "-restart")
                 p2 = self.trial(prefix + "-resume", row["recipe"], "resume", True, prefix + "-restart")
                 numerics.compare_trajectory(
@@ -1229,11 +1447,16 @@ class Stage(Campaign):
                     },
                     getattr(self, "bounds", None),
                 )
-                outcome.update(holdout=True, resume=True)
-                # Promotion requires the advisory review not to reject. A reject or
-                # an unavailable reviewer leaves the candidate numerically correct but
-                # unpromoted pending human review; it never changes the measured score.
-                verdict = (row.get("source_review") or {}).get("verdict", "needs_evidence")
+                outcome.update(holdout=True, resume=True, optimizer_replay=replay["max_fp32_ulp"])
+                # Promotion requires the advisory review to accept. The reviewer now
+                # sees every measured check; a rejection has to quote the candidate's
+                # code, and a request for evidence triggers the operator-level check.
+                # A reject or an unavailable reviewer leaves the candidate numerically
+                # correct but unpromoted pending human review; it never changes a score.
+                review, reused = self.review_candidate(row, outcome)
+                outcome.update(source_review=review, review_reused=reused)
+                row["source_review"] = review
+                verdict = review["verdict"]
                 outcome["review_verdict"] = verdict
                 outcome["verified"] = verdict == "accept"
                 if verdict != "accept":
@@ -1360,6 +1583,8 @@ class Stage(Campaign):
         for row in self.state["nodes"][self.info["start_round"] + 1 :]:
             check = self.info["checks"].get("extension", {}).get(row["id"], {})
             if "aggregate" in check:
+                if check.get("source_review"):
+                    row["source_review"] = check["source_review"]
                 row.update(
                     formal=check["aggregate"],
                     pairs=check["pairs"],

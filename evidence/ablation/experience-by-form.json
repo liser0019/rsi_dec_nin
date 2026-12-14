@@ -628,6 +628,17 @@
       "attempts_on_each_hook": {
         "clipped_adamw_step": 7,
         "on_step_end": 1
+      },
+      "by_strategy": {
+        "none": {
+          "proposals": 8,
+          "numerically_correct": 3,
+          "measured_improvements": 0,
+          "promoted": 0,
+          "best_measured_steady_speedup": null,
+          "model_tokens": 58158,
+          "gpu_seconds_audit_and_first_timing": 184
+        }
       }
     },
     {
@@ -665,6 +676,17 @@
       "attempts_on_each_hook": {
         "clipped_adamw_step": 6,
         "loss": 1
+      },
+      "by_strategy": {
+        "text": {
+          "proposals": 8,
+          "numerically_correct": 0,
+          "measured_improvements": 0,
+          "promoted": 0,
+          "best_measured_steady_speedup": null,
+          "model_tokens": 174387,
+          "gpu_seconds_audit_and_first_timing": 0
+        }
       }
     },
     {
@@ -702,6 +724,17 @@
       "attempts_on_each_hook": {
         "clipped_adamw_step": 8,
         "loss": 1
+      },
+      "by_strategy": {
+        "code": {
+          "proposals": 8,
+          "numerically_correct": 2,
+          "measured_improvements": 2,
+          "promoted": 1,
+          "best_measured_steady_speedup": 1.1113904795457552,
+          "model_tokens": 267343,
+          "gpu_seconds_audit_and_first_timing": 115
+        }
       }
     },
     {
@@ -739,6 +772,17 @@
       "attempts_on_each_hook": {
         "clipped_adamw_step": 7,
         "loss": 1
+      },
+      "by_strategy": {
+        "skills": {
+          "proposals": 8,
+          "numerically_correct": 5,
+          "measured_improvements": 2,
+          "promoted": 2,
+          "best_measured_steady_speedup": 1.1054634094784812,
+          "model_tokens": 136530,
+          "gpu_seconds_audit_and_first_timing": 290
+        }
       }
     },
     {
@@ -776,6 +820,17 @@
       "attempts_on_each_hook": {
         "clipped_adamw_step": 7,
         "loss": 2
+      },
+      "by_strategy": {
+        "skills": {
+          "proposals": 8,
+          "numerically_correct": 5,
+          "measured_improvements": 2,
+          "promoted": 1,
+          "best_measured_steady_speedup": 1.1151236274622658,
+          "model_tokens": 179078,
+          "gpu_seconds_audit_and_first_timing": 298
+        }
       }
     },
     {
@@ -813,6 +868,17 @@
       "attempts_on_each_hook": {
         "clipped_adamw_step": 6,
         "loss": 1
+      },
+      "by_strategy": {
+        "code": {
+          "proposals": 8,
+          "numerically_correct": 4,
+          "measured_improvements": 1,
+          "promoted": 0,
+          "best_measured_steady_speedup": 1.1086895917690995,
+          "model_tokens": 238519,
+          "gpu_seconds_audit_and_first_timing": 239
+        }
       }
     },
     {
@@ -849,6 +915,17 @@
       "skill_reuse_attempts": 0,
       "attempts_on_each_hook": {
         "clipped_adamw_step": 7
+      },
+      "by_strategy": {
+        "code": {
+          "proposals": 8,
+          "numerically_correct": 3,
+          "measured_improvements": 2,
+          "promoted": 2,
+          "best_measured_steady_speedup": 1.1034095513741962,
+          "model_tokens": 252419,
+          "gpu_seconds_audit_and_first_timing": 163
+        }
       }
     },
     {
@@ -885,6 +962,17 @@
       "skill_reuse_attempts": 1,
       "attempts_on_each_hook": {
         "clipped_adamw_step": 8
+      },
+      "by_strategy": {
+        "skills": {
+          "proposals": 8,
+          "numerically_correct": 5,
+          "measured_improvements": 2,
+          "promoted": 2,
+          "best_measured_steady_speedup": 1.122555656771103,
+          "model_tokens": 149460,
+          "gpu_seconds_audit_and_first_timing": 276
+        }
       }
     }
   ]

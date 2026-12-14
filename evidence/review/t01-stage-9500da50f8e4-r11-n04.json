@@ -1,0 +1,218 @@
+{
+  "stage": "t01-stage-9500da50f8e4-r11",
+  "node": "n04",
+  "hook": "clipped_adamw_step",
+  "implementation_sha256": "45b4554f970e270a562ab6f9ee4302bf38d6807d13b292d20825e14b2a52fe33",
+  "source": "@triton.jit\ndef _mt_adamw_kernel(p_ptrs, g_ptrs, m_ptrs, v_ptrs, owner, starts, sizes, clip_coef, lr, beta1, beta2, eps, weight_decay, step, BLOCK: tl.constexpr):\n    pid = tl.program_id(0)\n    t = tl.load(owner + pid)\n    base = tl.load(starts + t)\n    n = tl.load(sizes + t)\n    offs = (pid - base) * BLOCK + tl.arange(0, BLOCK)\n    mask = offs < n\n    p = tl.load(p_ptrs + t).to(tl.pointer_type(tl.float32))\n    g = tl.load(g_ptrs + t).to(tl.pointer_type(tl.float32))\n    m = tl.load(m_ptrs + t).to(tl.pointer_type(tl.float32))\n    v = tl.load(v_ptrs + t).to(tl.pointer_type(tl.float32))\n    gv = tl.load(g + offs, mask=mask, other=0.0).to(tl.float32) * clip_coef\n    mv = tl.load(m + offs, mask=mask, other=0.0)\n    vv = tl.load(v + offs, mask=mask, other=0.0)\n    mv = beta1 * mv + (1.0 - beta1) * gv\n    vv = beta2 * vv + (1.0 - beta2) * gv * gv\n    bc1 = 1.0 - tl.extra.libdevice.pow(beta1, step)\n    bc2 = 1.0 - tl.extra.libdevice.pow(beta2, step)\n    mhat = mv / bc1\n    vhat = vv / bc2\n    pv = tl.load(p + offs, mask=mask, other=0.0)\n    update = mhat / (tl.sqrt(vhat) + eps) + weight_decay * pv\n    pv = pv - lr * update\n    tl.store(m + offs, mv, mask=mask)\n    tl.store(v + offs, vv, mask=mask)\n    tl.store(p + offs, pv, mask=mask)\n\ndef clipped_adamw_step(params, grads, exp_avg, exp_avg_sq, step, lr, beta1, beta2, eps, weight_decay, clip_coef):\n    import torch\n    import triton\n    dev = params[0].device\n    sizes = [p.numel() for p in params]\n    BLOCK = 1024\n    counts = [(n + BLOCK - 1) // BLOCK for n in sizes]\n    counts_t = torch.tensor(counts, device=dev, dtype=torch.int32)\n    starts = torch.zeros(len(sizes), device=dev, dtype=torch.int32)\n    if len(sizes) > 1:\n        starts[1:] = torch.cumsum(counts_t[:-1], dim=0)\n    total_blocks = int(counts_t.sum().item())\n    owner = torch.repeat_interleave(torch.arange(len(sizes), device=dev, dtype=torch.int32), counts_t)\n    sizes_t = torch.tensor(sizes, device=dev, dtype=torch.int32)\n    p_ptrs = torch.tensor([p.data_ptr() for p in params], device=dev, dtype=torch.int64)\n    g_ptrs = torch.tensor([g.data_ptr() for g in grads], device=dev, dtype=torch.int64)\n    m_ptrs = torch.tensor([m.data_ptr() for m in exp_avg], device=dev, dtype=torch.int64)\n    v_ptrs = torch.tensor([v.data_ptr() for v in exp_avg_sq], device=dev, dtype=torch.int64)\n    _mt_adamw_kernel[total_blocks,](p_ptrs, g_ptrs, m_ptrs, v_ptrs, owner, starts, sizes_t, float(clip_coef), float(lr), float(beta1), float(beta2), float(eps), float(weight_decay), int(step), BLOCK=BLOCK)",
+  "original_review": {
+    "verdict": "reject",
+    "criteria": {
+      "assigned_computation": {
+        "result": "pass",
+        "evidence": "numerical_evidence.audit=\"passed\", drift_ulp loss=0.0006347, grad_norm=0.00769 tiny; kernel implements clip-then-AdamW inline"
+      },
+      "permitted_specialization": {
+        "result": "pass",
+        "evidence": "clipped_adamw_step matches allowed signature; g*clip_coef in FP32 before AdamW; ignores adamw_step (mutually exclusive); no trainer access or timing tampering in candidate_hooks"
+      },
+      "state_continuity": {
+        "result": "fail",
+        "evidence": "clipped_adamw_step loads m,v with other=0.0 and stores them back each call, overwriting exp_avg/exp_avg_sq for the entire tensor from zero bias — resets optimizer state (e.g. after checkpoint resume / any prior state), breaking continuity; model_claim's '第一步由原生流程初始化状态' is not guaranteed by the hook contract"
+      },
+      "performance_boundary": {
+        "result": "pass",
+        "evidence": "timing_evidence steady=1.1003, e2e=1.0205; single multi-tensor Triton launch, no work moved outside timing window"
+      }
+    },
+    "notes": "Multi-tensor kernel overwrites AdamW exp_avg/exp_avg_sq from zero-initialized loads (mask other=0.0) instead of preserving existing state, so optimizer state is destroyed on every call; state_continuity fail → reject.",
+    "api_tokens": 2687,
+    "model": "volcengine/deepseek-v4.1-flash",
+    "advisory_only": true
+  },
+  "original_decision": {
+    "promoted": false,
+    "reason": "数值与续训检查通过，但源码审核为 reject，未自动晋升，待人工复核"
+  },
+  "measured": {
+    "audit_drift": {
+      "loss": 0.0006347317992152799,
+      "grad_norm": 0.007691801627154944
+    },
+    "optimizer_replay": null,
+    "holdout_data": true,
+    "interrupted_restart": true,
+    "timing_pairs_steady": [
+      1.1093138911025697,
+      1.1093964694616454,
+      1.1080652924356293,
+      1.1057372630482358
+    ],
+    "aggregate": {
+      "steady": 1.1086895917690995,
+      "e2e": 1.0120694449210794,
+      "score": 1.0886544171594674
+    }
+  },
+  "operator_level_check": {
+    "case": "accept_repository_skill",
+    "within_bounds": true,
+    "first_update": {
+      "parameter": 0.65,
+      "first_moment": 2.23,
+      "second_moment": 2.82
+    },
+    "running_state_step_53": {
+      "parameter": 0.61,
+      "first_moment": 2.75,
+      "second_moment": 2.87
+    }
+  },
+  "other_reviews_of_the_same_code": [
+    {
+      "stage": "t01-stage-10b3d0b7601e-r11",
+      "arm": "extension",
+      "node": "n04",
+      "verdict": "needs_evidence",
+      "notes": "数学实现符合契约；缺少 checkpoint/跨进程续训状态连续性与计时边界相关证据，故 needs_evidence。"
+    },
+    {
+      "stage": "t01-stage-10b3d0b7601e-r11",
+      "arm": "evolution",
+      "node": "e01",
+      "verdict": "accept",
+      "notes": "改动仅实现 clipped_adamw_step，数值审计通过（drift_ulp 在容差内，audit=passed），采用单次 multi-tensor 启动并原地更新，未触碰数据/计时；四项均 pass，建议 accept。"
+    },
+    {
+      "stage": "t01-stage-10b3d0b7601e-r11",
+      "arm": "independent",
+      "node": "d01",
+      "verdict": "reject",
+      "notes": "reject 因 permitted_specialization 判定与状态/时序证据不足；建议补充分字段：clip_coef 使用方式核对、checkpoint 状态与计时区间证据。"
+    },
+    {
+      "stage": "t01-stage-6f2f0e5391ae-r121",
+      "arm": "independent",
+      "node": "d01",
+      "verdict": "needs_evidence",
+      "notes": "permitted/state/performance 无明显违规；但 assigned_computation 依赖 numerical_evidence，当前 drift/audit 字段未明确给出 clipped_adamw_step 与独立 CPU replay 的逐步比对结果，故判 unknown，需补充该 hook 的 numerical 校验证据。"
+    },
+    {
+      "stage": "t01-stage-9500da50f8e4-r11",
+      "arm": "extension",
+      "node": "n04",
+      "verdict": "reject",
+      "notes": "Multi-tensor kernel overwrites AdamW exp_avg/exp_avg_sq from zero-initialized loads (mask other=0.0) instead of preserving existing state, so optimizer state is destroyed on every call; state_continuity fail → reject."
+    },
+    {
+      "stage": "t01-stage-9500da50f8e4-r11",
+      "arm": "extension",
+      "node": "n09",
+      "verdict": "needs_evidence",
+      "notes": "permitted_specialization 与 state_continuity 可判 pass；但缺少 clipped_adamw_step 的独立逐参数数值对比证据，且 timing_evidence 不足以判定计时边界，故 assigned_computation 与 performance_boundary 为 unknown，需补充证据。"
+    },
+    {
+      "stage": "t01-stage-9500da50f8e4-r11",
+      "arm": "evolution",
+      "node": "e01",
+      "verdict": "needs_evidence",
+      "notes": "核心实现符合 clipped_adamw_step 的数学与原地约束，但数值漂移非零且缺少逐步 replay、状态连续性与计时边界证据，需补充后再判。"
+    },
+    {
+      "stage": "t01-stage-9500da50f8e4-r11",
+      "arm": "independent",
+      "node": "d01",
+      "verdict": "accept",
+      "notes": "仅凭给出的数值与计时证据，四项准则均未发现问题；数值漂移极小且 audit 通过。"
+    },
+    {
+      "stage": "t01-stage-a253b09f038a-r11",
+      "arm": "extension",
+      "node": "n04",
+      "verdict": "accept",
+      "notes": "仅依据 numerical_evidence 与 hook 源码判断；多张量单次 Triton 启动符合建议，未见越权或破坏状态连续性。"
+    },
+    {
+      "stage": "t01-stage-a4f853246ace-r11",
+      "arm": "independent",
+      "node": "d01",
+      "verdict": "accept",
+      "notes": "仅评审 clipped_adamw_step；数值审计通过、公式与约束一致、状态原地维护、无计时边界外移证据。"
+    },
+    {
+      "stage": "t01-stage-d845663aa805-r121",
+      "arm": "evolution",
+      "node": "e01",
+      "verdict": "needs_evidence",
+      "notes": "Numerics and permitted math look compliant. Performance boundary unconfirmed: no evidence distinguishes timed vs untimed execution of the per-call pointer/size tensor construction and GPU->CPU sync inside clipped_adamw_step."
+    },
+    {
+      "stage": "t01-stage-dd48a12b3a4e-r115",
+      "arm": "extension",
+      "node": "n111",
+      "verdict": "accept",
+      "notes": "候选仅在 allowed hook 内做了数学等价的多张量融合实现，数值 audit 通过、漂移微小，状态原地写回，未见越界或移出计时的证据。"
+    },
+    {
+      "stage": "t01-stage-e69185e4948a-r11",
+      "arm": "extension",
+      "node": "n04",
+      "verdict": "accept",
+      "notes": "Numerical audit passed, only clipped_adamw_step implemented with exact clip-then-AdamW math, in-place state preserved, no timing-boundary manipulation."
+    },
+    {
+      "stage": "t01-stage-e69185e4948a-r11",
+      "arm": "evolution",
+      "node": "e01",
+      "verdict": "accept",
+      "notes": "数值漂移在可接受范围、audit 通过；hook 实现符合 clipped_adamw_step 契约，无证据显示越界或计时转移。"
+    },
+    {
+      "stage": "t01-stage-ff3309d86493-r11",
+      "arm": "extension",
+      "node": "n04",
+      "verdict": "accept",
+      "notes": "数值审计通过且漂移在 ULP 量级；仅实现允许的 clipped_adamw_step，公式、原地更新与计时边界均符合契约。"
+    },
+    {
+      "stage": "t01-stage-ff3309d86493-r11",
+      "arm": "evolution",
+      "node": "e01",
+      "verdict": "accept",
+      "notes": "数值与计时证据均通过；clipped_adamw_step 数学、原地更新与单一核 launch 符合契约，无跨 hook 访问 trainer 或操纵计时。"
+    },
+    {
+      "stage": "t01-stage-ff3309d86493-r11",
+      "arm": "independent",
+      "node": "d01",
+      "verdict": "needs_evidence",
+      "notes": "公式表面上符合 clip-then-AdamW，但缺少独立 CPU replay 的逐元素数值对比与完整四组测速证据，assigned_computation 与 performance_boundary 判为 unknown，需补充证据。"
+    }
+  ],
+  "recheck_under_current_rules": {
+    "verdict": "accept",
+    "criteria": {
+      "assigned_computation": {
+        "result": "pass",
+        "evidence": "operator_level_check.within_bounds=true；first_update/running_state_step_53 与独立重放一致；holdout_data=accepted；interrupted_restart=accepted；audit_drift loss/grad_norm 均在容差内"
+      },
+      "permitted_specialization": {
+        "result": "pass",
+        "evidence": "candidate_hooks 仅含 clipped_adamw_step，符合 allowed_hooks；核内先 g*clip_coef 再套 AdamW 公式，与契约一致；未读取 trainer/计时"
+      },
+      "state_continuity": {
+        "result": "pass",
+        "evidence": "interrupted_restart=accepted；clipped_adamw_step 契约规定首步由原生优化器执行，核内原地写入 m/v/p"
+      },
+      "performance_boundary": {
+        "result": "pass",
+        "evidence": "timing_pairs_above_noise=true；timing_evidence.pairs 稳定（1.1057~1.1094），未见工作移出计时区间"
+      }
+    },
+    "notes": "四项均通过，数值证据与算子级检查一致。",
+    "api_tokens": 3050,
+    "model": "volcengine/deepseek-v4.1-flash",
+    "advisory_only": true,
+    "supplementary_evidence": "the operator-level check on identical inputs was added before this review"
+  },
+  "note": "the original stage and its decision are unchanged; this is a second opinion for a human to compare"
+}

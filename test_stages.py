@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -641,6 +642,145 @@ class ReflectionTests(unittest.TestCase):
         for note in notes:
             self.assertTrue({fact["id"] for fact in note["facts"]} == set(note["facts_used"]))
             self.assertIn("猜测", note["speculation"])
+
+
+class ReviewAndStrategyTests(unittest.TestCase):
+    """v11: a rejection is anchored to the candidate's code; the controller picks reuse, adapt or explore."""
+
+    def setUp(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "experiment"))
+        self.addCleanup(sys.path.pop, 0)
+        import source_review
+
+        os.environ["OPENMLE_MODEL_ID"] = "test-reviewer"
+        os.environ["SGLANG_BASE_URL"] = "http://unused.invalid/v1"
+        self.review = source_review
+
+    def verdict(self, criterion, result, code=None):
+        criteria = {key: {"result": "pass", "evidence": "e"} for key in self.review.CRITERIA}
+        criteria[criterion] = {
+            "result": result,
+            "evidence": "e",
+            **({"code": code} if code is not None else {}),
+        }
+        overall = {"fail": "reject", "unknown": "needs_evidence", "pass": "accept"}[result]
+        return json.dumps({"verdict": overall, "criteria": criteria, "notes": ""})
+
+    def test_a_rejection_must_quote_code_that_is_in_the_candidate(self):
+        source = "def loss(pred, labels):\n    mv = tl.load(m + offs, mask=mask, other=0.0)\n    return mv\n"
+        reply = self.verdict("state_continuity", "fail", code="tl.load(m + offs, mask=mask, other=0.0)")
+        self.assertEqual(self.review._verdict(reply, {"total_tokens": 1}, [source])["verdict"], "reject")
+        # A claim about code that is not there is not a usable rejection.
+        for missing in (None, "", "state is reset", "tl.load(m + offs, mask = mask,   other=1.0)"):
+            with self.assertRaises(ValueError):
+                self.review._verdict(
+                    self.verdict("state_continuity", "fail", code=missing), {"total_tokens": 1}, [source]
+                )
+
+    def test_only_an_acceptance_is_cached(self):
+        calls = []
+        # The reviewer client lives in the agent image; stand in for it here.
+        leaf = types.ModuleType("dojo.core.solvers.llm_helpers.backends.lite_llm")
+        parents = [
+            "dojo",
+            "dojo.core",
+            "dojo.core.solvers",
+            "dojo.core.solvers.llm_helpers",
+            "dojo.core.solvers.llm_helpers.backends",
+        ]
+        for name in [*parents, "dojo.core.solvers.llm_helpers.backends.lite_llm"]:
+            sys.modules[name] = types.ModuleType(name)
+            self.addCleanup(sys.modules.pop, name, None)
+        sys.modules["dojo.core.solvers.llm_helpers.backends.lite_llm"] = leaf
+
+        class Client:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def query(self, messages, **kwargs):
+                calls.append(1)
+                return self.reply, {"total_tokens": 1}
+
+        packet = {
+            "plan": {
+                "hypothesis": "h",
+                "claim": "c",
+                "hooks": {"loss": "def loss(pred, labels):\n    return 1\n"},
+            },
+            "numerical": {},
+        }
+        cache = {}
+        leaf.LiteLLMClient = Client
+        Client.reply = self.verdict("assigned_computation", "unknown")
+        first, reused = self.review.review_with(packet, cache)
+        self.assertEqual((first["verdict"], reused, len(cache)), ("needs_evidence", False, 0))
+        Client.reply = self.verdict("assigned_computation", "pass")
+        second, reused = self.review.review_with(packet, cache)
+        self.assertEqual((second["verdict"], reused, len(cache)), ("accept", False, 1))
+        third, reused = self.review.review_with(packet, cache)
+        self.assertEqual((third["verdict"], reused), ("accept", True))
+        self.assertEqual(len(calls), 2)
+
+    def strategy_stage(self, validations):
+        """A stage whose frozen snapshot holds one skill per validation record."""
+        from stages import Stage
+
+        stage = object.__new__(Stage)
+        code = "def clipped_adamw_step(params, grads, exp_avg, exp_avg_sq, step, lr, beta1, beta2, eps, weight_decay, clip_coef):\n    assert clip_coef > 0.0\n"
+        stage.info = {
+            "experience_snapshot": {
+                "skills": [
+                    {
+                        "id": f"s{i}",
+                        "kind": "hook",
+                        "hook": "clipped_adamw_step",
+                        "implementation": code,
+                        "validation": validation,
+                    }
+                    for i, validation in enumerate(validations)
+                ]
+            }
+        }
+        stage.state = {"batch": 1, "seq": 512}
+        stage.model_size = "1.7B"
+        stage.anchor = {"id": "a", "recipe": {"hypothesis": "h", "claim": "c", "hooks": {}}}
+        return stage
+
+    def test_the_controller_reuses_adapts_or_explores(self):
+        here = {"model": "1.7B", "batch": 1, "seq": 512, "speedup": 1.1}
+        elsewhere = {"model": "1.7B", "batch": 2, "seq": 512, "speedup": 1.1}
+        stage = self.strategy_stage([{"verified_uses": [here]}])
+        self.assertEqual(stage.choose_strategy("extension", [])[0], "reuse")
+        # Nothing recorded as effective here: offer the code as a reference instead.
+        self.assertEqual(
+            self.strategy_stage([{"verified_uses": [elsewhere]}]).choose_strategy("extension", [])[0], "adapt"
+        )
+        # A skill with a negative record on this workload is not offered in any form.
+        negative = self.strategy_stage([{"negative_outcomes": [dict(here, no_gain=True)]}])
+        self.assertEqual(negative.choose_strategy("extension", [])[0], "explore")
+        self.assertEqual(self.strategy_stage([]).choose_strategy("extension", [])[0], "explore")
+        # Already part of the lineage: nothing left to reuse.
+        code = stage.info["experience_snapshot"]["skills"][0]["implementation"]
+        # Recipe hooks are stored in the contract's canonical form.
+        done = [{"recipe": {"hypothesis": "h", "claim": "c", "hooks": {"clipped_adamw_step": code.strip()}}}]
+        self.assertEqual(stage.choose_strategy("extension", done)[0], "adapt")
+        # The independent arm never benefits from reuse.
+        self.assertEqual(stage.choose_strategy("independent", [])[0], "explore")
+
+    def test_a_reused_skill_is_submitted_as_a_candidate_without_a_model_call(self):
+        here = {"model": "1.7B", "batch": 1, "seq": 512, "speedup": 1.1}
+        stage = self.strategy_stage([{"verified_uses": [here]}])
+        stage.path = Path(tempfile.mkdtemp(dir="/tmp/opencode"))
+        skill = stage.choose_strategy("extension", [])[1]
+        os.environ["T01_IMPL"] = "3"
+        self.addCleanup(os.environ.pop, "T01_IMPL")
+        message = stage.reuse_proposal("n01", skill)
+        self.assertEqual(message["api_tokens"], 0)
+        self.assertEqual(message["proposal"]["reused_skill"], "s0")
+        self.assertEqual(
+            message["proposal"]["recipe"]["hooks"]["clipped_adamw_step"].strip(),
+            skill["implementation"].strip(),
+        )
 
 
 if __name__ == "__main__":
