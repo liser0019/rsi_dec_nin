@@ -335,6 +335,12 @@ class Stage(Campaign):
         plan = dict(recipe)
         if "optimizer" in plan:
             plan["optimizer_impl"] = plan.pop("optimizer")
+        if os.environ.get("T01_IMPL") == "3":
+            # Under T01_IMPL=3 stage_validate expects hooks; a T02 plan is
+            # validated by the T02 contract itself.
+            from experiment.impl_contract import validate as validate_plan
+
+            return validate_plan(plan)
         return stage_validate(plan)
 
     def __init__(self, parent, additional, control_rounds):
@@ -392,7 +398,9 @@ class Stage(Campaign):
                 }
                 for n in state["nodes"]:
                     n.setdefault("origin", parent.name)
-                    if self.impl_v2 and n.get("recipe"):
+                    # A T03 stage, like a T02 one, may extend an experiment that
+                    # still records its plans in the T01 three-switch form.
+                    if (self.impl_v2 or self.impl_v3) and n.get("recipe") and "optimizer" in n["recipe"]:
                         n["recipe"] = self._migrate_plan(n["recipe"])
                 state.update(
                     id=self.path.name,

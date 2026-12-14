@@ -13,7 +13,7 @@ skill performs on the workloads the experiment will use.
 
     python3 build_snapshots.py          # writes snapshots/S0, snapshots/S+, inventory
 
-A stage adopts one of them with T03_EXPERIENCE_SNAPSHOT=snapshots/S0 (or S+).
+A stage adopts one of them with T03_EXPERIENCE_SNAPSHOT=snapshots/S0/experience-snapshot.json (or S+).
 """
 
 import json

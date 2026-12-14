@@ -1106,6 +1106,27 @@ class LibrarySnapshotTests(unittest.TestCase):
         self.assertTrue({r["id"] for r in s0["reflections"]} <= {r["id"] for r in splus["reflections"]})
 
 
+class RootMigrationTests(unittest.TestCase):
+    """A hook stage can extend a root experiment whose plans are in the T01 form."""
+
+    def test_a_t01_plan_becomes_the_equivalent_t02_plan(self):
+        import stages as module
+
+        t01 = {
+            "activation_checkpoint": "selective",
+            "optimizer": "fused",
+            "ce": "F.cross_entropy(pred.flatten(0, 1).float(), labels.flatten(0, 1), reduction='sum', ignore_index=-100)",
+        }
+        self.addCleanup(os.environ.pop, "T01_IMPL", None)
+        for mode in ("2", "3"):
+            os.environ["T01_IMPL"] = mode
+            plan = module.Stage._migrate_plan(t01)
+            self.assertEqual(plan["optimizer_impl"], "fused")
+            self.assertEqual(plan["activation_checkpoint"], "selective")
+            self.assertNotIn("optimizer", plan)
+            self.assertIn("grad_reduce_impl", plan)
+
+
 class ToleranceAdoptionTests(unittest.TestCase):
     """Two stages of one compared pair judge candidates by one calibration."""
 
