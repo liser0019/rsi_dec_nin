@@ -16,11 +16,21 @@ ROOT = Path(__file__).resolve().parent
 
 
 def seconds(folder):
+    """(GPU seconds, container count) of one run, from its own record.
+
+    Stages keep a ledger with one entry per container. A root campaign keeps none;
+    it carries a `gpu-seconds.json` written beside it saying how its wall time was
+    obtained. Direct-transfer measurements record their seconds in their report
+    (listed in the registration under `other_gpu_seconds`).
+    """
     ledger = folder / "gpu-ledger.json"
-    if not ledger.is_file():
-        return None, None
-    jobs = json.loads(ledger.read_text())
-    return round(sum(job["seconds"] for job in jobs.values())), len(jobs)
+    if ledger.is_file():
+        jobs = json.loads(ledger.read_text())
+        return round(sum(job["seconds"] for job in jobs.values())), len(jobs)
+    noted = folder / "gpu-seconds.json"
+    if noted.is_file():
+        return json.loads(noted.read_text())["seconds"], None
+    return None, None
 
 
 def report(registration, extra=()):
@@ -43,6 +53,9 @@ def report(registration, extra=()):
                 continue
             total += used
             rows.append({"run": folder.name, "gpu_seconds": used, "jobs": jobs})
+    for name, extra in (registration.get("other_gpu_seconds") or {}).items():
+        total += extra
+        rows.append({"run": name, "gpu_seconds": extra, "jobs": None})
     budget = registration["gpu_budget_seconds"]
     return {
         "budget_gpu_seconds": budget,

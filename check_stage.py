@@ -114,13 +114,24 @@ def _verify_stage(folder, s, stage, contract=None):
         # optimizer_impl, same semantics). Accept exactly that migration and nothing
         # else: compare the parent's recipe after applying the same mapping.
         expected = dict(a)
-        if stage.get("contract") == "T02" and isinstance(a.get("recipe"), dict):
+        if stage.get("contract") in ("T02", "T03") and isinstance(a.get("recipe"), dict):
+            # A stage lifts an inherited T01 recipe into the plan schema (optimizer
+            # -> optimizer_impl, the contract's defaults filled in; inherited nodes
+            # are never re-measured). A recipe the T02 contract cannot express
+            # (a rejected for-loop optimizer, say) stays exactly as recorded.
+            # Accept the recipe as recorded or as lifted, and nothing else.
             lifted = dict(a["recipe"])
             if "optimizer" in lifted:
                 lifted["optimizer_impl"] = lifted.pop("optimizer")
-            # Inherited nodes were never re-measured; T02 only fills in defaults.
-            lifted = {**stage["plan_defaults"], **lifted}
-            expected["recipe"] = lifted
+            if "optimizer_impl" in lifted:
+                defaults = stage.get("plan_defaults")
+                if defaults is None:
+                    from experiment.impl_contract import DEFAULTS
+
+                    defaults = dict(DEFAULTS)
+                lifted = {**defaults, **lifted}
+            if isinstance(b.get("recipe"), dict) and b["recipe"] in (a["recipe"], lifted):
+                expected["recipe"] = b["recipe"]
         extra = set(b) - set(expected)
         if extra and extra != {"origin"}:
             raise ValueError(f"Inherited node {a['id']} gained unexpected fields {sorted(extra)}")
@@ -137,7 +148,21 @@ def _verify_stage(folder, s, stage, contract=None):
     if any(j["status"] == "started" for j in ledger.values()):
         raise ValueError("Unfinished GPU reservations")
     profile = stage.get("tolerance_profile")
-    if profile and profile.get("members"):
+    if profile and profile.get("adopted_from"):
+        # Bounds adopted from another stage of the same task (T03_TOLERANCE_FROM):
+        # they must be exactly that stage's, and that stage's own calibration runs
+        # were verified with it.
+        origin = folder.parent / profile["adopted_from"]
+        other = read(origin / "campaign.json")
+        if any(other.get(key) != s.get(key) for key in ("model_size", "batch", "seq")):
+            raise ValueError("Adopted calibration comes from another task")
+        if {k: v for k, v in profile.items() if k != "adopted_from"} != other["stage"].get(
+            "tolerance_profile"
+        ):
+            raise ValueError("Adopted calibration differs from the stage it came from")
+        if any(stage["tolerance"].get(key) != value for key, value in profile["bounds"].items()):
+            raise ValueError("Published tolerance differs from the adopted bounds")
+    elif profile and profile.get("members"):
         # The bounds must be the ones measured on this task and frozen before the
         # search, recomputed here from the calibration runs: twice the largest drift
         # between the recorded members, and the replay budget from their own audits.

@@ -1,0 +1,626 @@
+[
+  {
+    "skill": "fused-clip-adamw",
+    "implementation_sha256": "45b4554f970e270a562ab6f9ee4302bf38d6807d13b292d20825e14b2a52fe33",
+    "workload": {
+      "model": "1.7B",
+      "batch": 2,
+      "seq": 256
+    },
+    "device": "NVIDIA GB10",
+    "torch": "2.12.1+cu130",
+    "measured_against": "the plan in base_plan",
+    "base_plan": {
+      "activation_checkpoint": "none",
+      "optimizer_impl": "fused",
+      "blas_backend": "default",
+      "data_transfer": "eager",
+      "compile": "off",
+      "grad_clipping_impl": "foreach",
+      "gc_interval": 50,
+      "fsdp_reshard_after_forward": "default",
+      "grad_reduce_impl": "fsdp",
+      "ce": "F.cross_entropy(pred.reshape(-1, pred.size(-1)).float(), labels.reshape(-1), reduction='sum', ignore_index=-100)"
+    },
+    "calibration": {
+      "members": [
+        "fused",
+        "foreach",
+        "for-loop"
+      ],
+      "measured": {
+        "loss_rel_max_first_6_updates": 0.0006812253588520285,
+        "loss_rel_max_20_updates": 0.005784344228181682,
+        "grad_norm_rel_max_first_6_updates": 0.035239642173435774,
+        "grad_norm_rel_max_20_updates": 0.222103926608248
+      },
+      "bounds": {
+        "step1_rel_tol": 0.001,
+        "late_loss_rel_max_6": 0.001362450717704057,
+        "late_loss_rel_per_step_20": 0.0005784344228181682,
+        "late_grad_norm_rel_max": 0.444207853216496
+      },
+      "optimizer_baseline_ulp": {
+        "weight": 896173896.0,
+        "first_moment": 226794203776.0,
+        "second_moment": 2804295556.0
+      },
+      "adopted_from": "t01-stage-e357747c242e-r5",
+      "rule": "the calibration the first stage on this workload froze before its first candidate"
+    },
+    "base_plan_sha256": "3ace785d776aed18e7468772c8c7db9484e8e1c55a73dc24185965da493356a8",
+    "numerics": {
+      "audit_6_updates": "accepted",
+      "optimizer_replay": {
+        "verdict": "accepted",
+        "max_fp32_ulp": {
+          "weight": 0.7,
+          "first_moment": 438.4,
+          "second_moment": 6.5
+        }
+      },
+      "audit_drift": {
+        "loss": 0.00011137208001018259,
+        "grad_norm": 0.0014111982783597944
+      },
+      "timing_pairs_20_updates": [
+        "rejected: step 20 grad_norm drift 7.65e-01 exceeds 4e-01",
+        "rejected: step 20 grad_norm drift 7.65e-01 exceeds 4e-01",
+        "rejected: step 20 grad_norm drift 7.65e-01 exceeds 4e-01",
+        "rejected: step 20 grad_norm drift 7.65e-01 exceeds 4e-01"
+      ],
+      "audit_6_updates_under_the_archived_bounds": "accepted",
+      "timing_pairs_under_the_archived_bounds": [
+        "accepted",
+        "accepted",
+        "accepted",
+        "accepted"
+      ]
+    },
+    "speed": {
+      "pairs": [
+        1.0788,
+        1.0611,
+        1.0792,
+        1.0841
+      ],
+      "orders": [
+        "BC",
+        "CB",
+        "BC",
+        "CB"
+      ],
+      "median": 1.079,
+      "noise_threshold": 1.02,
+      "incumbent_seconds": [
+        13.279,
+        13.038,
+        13.063,
+        13.039
+      ],
+      "candidate_seconds": [
+        12.309,
+        12.288,
+        12.105,
+        12.028
+      ]
+    },
+    "outcome": "rejected by the numerical checks",
+    "gpu_seconds": 418,
+    "workload_key": "2x256",
+    "full_confirmation": {
+      "holdout_data": "accepted",
+      "interrupted_restart": "accepted",
+      "optimizer_replay": {
+        "verdict": "accepted",
+        "max_fp32_ulp": {
+          "weight": 0.7,
+          "first_moment": 438.4,
+          "second_moment": 6.5
+        }
+      },
+      "operator_level_check": {
+        "hook": "clipped_adamw_step",
+        "code_sha256": "45b4554f970e270a562ab6f9ee4302bf38d6807d13b292d20825e14b2a52fe33",
+        "first_update": {
+          "parameter": 0.65,
+          "first_moment": 2.23,
+          "second_moment": 2.82
+        },
+        "native_fused_first_update": {
+          "parameter": 0.74,
+          "first_moment": 2.23,
+          "second_moment": 2.82
+        },
+        "running_state_step_7": {
+          "parameter": 0.61,
+          "first_moment": 2.74,
+          "second_moment": 2.58
+        },
+        "running_state_step_53": {
+          "parameter": 0.61,
+          "first_moment": 2.75,
+          "second_moment": 2.87
+        },
+        "within_bounds": true
+      },
+      "promotion_blocked_by": null,
+      "source_review": {
+        "verdict": "reject",
+        "notes": "数值重算、续训与留出数据检查均通过；但候选 hook 在设备/空组处理与每步 host 端构造+同步上超出允许的实现边界，且性能边界检查覆盖不到该同步，故 reject。",
+        "api_tokens": 3325
+      },
+      "confirmed": false,
+      "note": "the same checks a stage requires for promotion; the only model call is the advisory review of the code",
+      "measured_checks_passed": false
+    }
+  },
+  {
+    "skill": "auto-clipped_adamw_step-n04-ffe5331d",
+    "implementation_sha256": "ffe5331de2b355078fcf5d3a6e5b69dd81031f9783465ade18ecc1c342351647",
+    "workload": {
+      "model": "1.7B",
+      "batch": 2,
+      "seq": 256
+    },
+    "device": "NVIDIA GB10",
+    "torch": "2.12.1+cu130",
+    "measured_against": "the plan in base_plan",
+    "base_plan": {
+      "activation_checkpoint": "none",
+      "optimizer_impl": "fused",
+      "blas_backend": "default",
+      "data_transfer": "eager",
+      "compile": "off",
+      "grad_clipping_impl": "foreach",
+      "gc_interval": 50,
+      "fsdp_reshard_after_forward": "default",
+      "grad_reduce_impl": "fsdp",
+      "ce": "F.cross_entropy(pred.reshape(-1, pred.size(-1)).float(), labels.reshape(-1), reduction='sum', ignore_index=-100)"
+    },
+    "calibration": {
+      "members": [
+        "fused",
+        "foreach",
+        "for-loop"
+      ],
+      "measured": {
+        "loss_rel_max_first_6_updates": 0.0006812253588520285,
+        "loss_rel_max_20_updates": 0.005784344228181682,
+        "grad_norm_rel_max_first_6_updates": 0.035239642173435774,
+        "grad_norm_rel_max_20_updates": 0.222103926608248
+      },
+      "bounds": {
+        "step1_rel_tol": 0.001,
+        "late_loss_rel_max_6": 0.001362450717704057,
+        "late_loss_rel_per_step_20": 0.0005784344228181682,
+        "late_grad_norm_rel_max": 0.444207853216496
+      },
+      "optimizer_baseline_ulp": {
+        "weight": 896173896.0,
+        "first_moment": 226794203776.0,
+        "second_moment": 2804295556.0
+      },
+      "adopted_from": "t01-stage-e357747c242e-r5",
+      "rule": "the calibration the first stage on this workload froze before its first candidate"
+    },
+    "base_plan_sha256": "3ace785d776aed18e7468772c8c7db9484e8e1c55a73dc24185965da493356a8",
+    "numerics": {
+      "audit_6_updates": "accepted",
+      "optimizer_replay": {
+        "verdict": "accepted",
+        "max_fp32_ulp": {
+          "weight": 0.7,
+          "first_moment": 438.4,
+          "second_moment": 6.5
+        }
+      },
+      "audit_drift": {
+        "loss": 0.00011137208001018259,
+        "grad_norm": 0.0014111982783597944
+      },
+      "timing_pairs_20_updates": [
+        "rejected: step 20 grad_norm drift 7.65e-01 exceeds 4e-01",
+        "rejected: step 20 grad_norm drift 7.65e-01 exceeds 4e-01",
+        "rejected: step 20 grad_norm drift 7.65e-01 exceeds 4e-01",
+        "rejected: step 20 grad_norm drift 7.65e-01 exceeds 4e-01"
+      ],
+      "audit_6_updates_under_the_archived_bounds": "accepted",
+      "timing_pairs_under_the_archived_bounds": [
+        "accepted",
+        "accepted",
+        "accepted",
+        "accepted"
+      ]
+    },
+    "speed": {
+      "pairs": [
+        1.0989,
+        1.0961,
+        1.0984,
+        1.0911
+      ],
+      "orders": [
+        "BC",
+        "CB",
+        "BC",
+        "CB"
+      ],
+      "median": 1.0973,
+      "noise_threshold": 1.02,
+      "incumbent_seconds": [
+        13.033,
+        13.023,
+        13.019,
+        13.009
+      ],
+      "candidate_seconds": [
+        11.86,
+        11.881,
+        11.853,
+        11.923
+      ]
+    },
+    "outcome": "rejected by the numerical checks",
+    "gpu_seconds": 415,
+    "workload_key": "2x256",
+    "full_confirmation": {
+      "holdout_data": "accepted",
+      "interrupted_restart": "accepted",
+      "optimizer_replay": {
+        "verdict": "accepted",
+        "max_fp32_ulp": {
+          "weight": 0.7,
+          "first_moment": 438.4,
+          "second_moment": 6.5
+        }
+      },
+      "operator_level_check": {
+        "hook": "clipped_adamw_step",
+        "code_sha256": "ffe5331de2b355078fcf5d3a6e5b69dd81031f9783465ade18ecc1c342351647",
+        "first_update": {
+          "parameter": 0.65,
+          "first_moment": 2.23,
+          "second_moment": 2.82
+        },
+        "native_fused_first_update": {
+          "parameter": 0.74,
+          "first_moment": 2.23,
+          "second_moment": 2.82
+        },
+        "running_state_step_7": {
+          "parameter": 0.61,
+          "first_moment": 2.74,
+          "second_moment": 2.58
+        },
+        "running_state_step_53": {
+          "parameter": 0.61,
+          "first_moment": 2.75,
+          "second_moment": 2.87
+        },
+        "within_bounds": true
+      },
+      "promotion_blocked_by": null,
+      "source_review": {
+        "verdict": "accept",
+        "notes": "数值重算、续训与算子级检查均通过，未发现契约外行为。",
+        "api_tokens": 3031
+      },
+      "confirmed": false,
+      "note": "the same checks a stage requires for promotion; the only model call is the advisory review of the code",
+      "measured_checks_passed": false
+    }
+  },
+  {
+    "skill": "fused-clip-adamw",
+    "implementation_sha256": "45b4554f970e270a562ab6f9ee4302bf38d6807d13b292d20825e14b2a52fe33",
+    "workload": {
+      "model": "1.7B",
+      "batch": 1,
+      "seq": 1024
+    },
+    "device": "NVIDIA GB10",
+    "torch": "2.12.1+cu130",
+    "measured_against": "the plan in base_plan",
+    "base_plan": {
+      "activation_checkpoint": "selective",
+      "optimizer_impl": "fused",
+      "blas_backend": "default",
+      "data_transfer": "eager",
+      "compile": "off",
+      "grad_clipping_impl": "foreach",
+      "gc_interval": 50,
+      "fsdp_reshard_after_forward": "default",
+      "grad_reduce_impl": "fsdp",
+      "ce": "F.cross_entropy(pred.flatten(0, 1).float(), labels.flatten(0, 1), reduction='sum', ignore_index=-100)"
+    },
+    "calibration": {
+      "members": [
+        "fused",
+        "foreach",
+        "for-loop"
+      ],
+      "measured": {
+        "loss_rel_max_first_6_updates": 0.0002893993378570276,
+        "loss_rel_max_20_updates": 0.0003213553576626967,
+        "grad_norm_rel_max_first_6_updates": 0.004936010062219065,
+        "grad_norm_rel_max_20_updates": 0.014427124480301326
+      },
+      "bounds": {
+        "step1_rel_tol": 0.001,
+        "late_loss_rel_max_6": 0.0005787986757140552,
+        "late_loss_rel_per_step_20": 3.213553576626967e-05,
+        "late_grad_norm_rel_max": 0.028854248960602652
+      },
+      "optimizer_baseline_ulp": {
+        "weight": 624339153.0,
+        "first_moment": 210609139200.0,
+        "second_moment": 2134047407.0
+      },
+      "adopted_from": "t01-stage-8d9bcdf7d401-r5",
+      "rule": "the calibration the first stage on this workload froze before its first candidate"
+    },
+    "base_plan_sha256": "ec8dc9127b05992e548eefacb6e6fddd363de65a0d51fd357849d31acbae468e",
+    "numerics": {
+      "audit_6_updates": "accepted",
+      "optimizer_replay": {
+        "verdict": "accepted",
+        "max_fp32_ulp": {
+          "weight": 0.6,
+          "first_moment": 319.3,
+          "second_moment": 4.6
+        }
+      },
+      "audit_drift": {
+        "loss": 0.00021175147802192585,
+        "grad_norm": 0.0022832298139262483
+      },
+      "timing_pairs_20_updates": [
+        "accepted",
+        "accepted",
+        "accepted",
+        "accepted"
+      ],
+      "audit_6_updates_under_the_archived_bounds": "accepted",
+      "timing_pairs_under_the_archived_bounds": [
+        "accepted",
+        "accepted",
+        "accepted",
+        "accepted"
+      ]
+    },
+    "speed": {
+      "pairs": [
+        1.0795,
+        1.063,
+        1.0654,
+        1.0641
+      ],
+      "orders": [
+        "BC",
+        "CB",
+        "BC",
+        "CB"
+      ],
+      "median": 1.0648,
+      "noise_threshold": 1.02,
+      "incumbent_seconds": [
+        16.253,
+        15.985,
+        16.03,
+        16.017
+      ],
+      "candidate_seconds": [
+        15.057,
+        15.038,
+        15.047,
+        15.052
+      ]
+    },
+    "outcome": "effective",
+    "gpu_seconds": 463,
+    "workload_key": "1x1024",
+    "full_confirmation": {
+      "holdout_data": "rejected: step 5 loss drift 9.04e-03 exceeds 6e-04",
+      "interrupted_restart": "rejected: step 5 loss drift 9.07e-03 exceeds 6e-04",
+      "optimizer_replay": {
+        "verdict": "accepted",
+        "max_fp32_ulp": {
+          "weight": 0.6,
+          "first_moment": 319.3,
+          "second_moment": 4.6
+        }
+      },
+      "operator_level_check": {
+        "hook": "clipped_adamw_step",
+        "code_sha256": "45b4554f970e270a562ab6f9ee4302bf38d6807d13b292d20825e14b2a52fe33",
+        "first_update": {
+          "parameter": 0.65,
+          "first_moment": 2.23,
+          "second_moment": 2.82
+        },
+        "native_fused_first_update": {
+          "parameter": 0.74,
+          "first_moment": 2.23,
+          "second_moment": 2.82
+        },
+        "running_state_step_7": {
+          "parameter": 0.61,
+          "first_moment": 2.74,
+          "second_moment": 2.58
+        },
+        "running_state_step_53": {
+          "parameter": 0.61,
+          "first_moment": 2.75,
+          "second_moment": 2.87
+        },
+        "within_bounds": true
+      },
+      "promotion_blocked_by": null,
+      "source_review": {
+        "verdict": "reject",
+        "notes": "数值证据中 holdout 与断点续训均被拒，operator_level_check 的 first_update 参数 0.65 vs native 0.74 直接指向 update 公式/数值路径与契约不一致；据此 assigned_computation、permitted_specialization、state_continuity 判 fail。performance_boundary 只有噪声阈值信息，缺方向性对照，判 unknown。",
+        "api_tokens": 3600
+      },
+      "confirmed": false,
+      "note": "the same checks a stage requires for promotion; the only model call is the advisory review of the code",
+      "measured_checks_passed": true
+    }
+  },
+  {
+    "skill": "auto-clipped_adamw_step-n04-ffe5331d",
+    "implementation_sha256": "ffe5331de2b355078fcf5d3a6e5b69dd81031f9783465ade18ecc1c342351647",
+    "workload": {
+      "model": "1.7B",
+      "batch": 1,
+      "seq": 1024
+    },
+    "device": "NVIDIA GB10",
+    "torch": "2.12.1+cu130",
+    "measured_against": "the plan in base_plan",
+    "base_plan": {
+      "activation_checkpoint": "selective",
+      "optimizer_impl": "fused",
+      "blas_backend": "default",
+      "data_transfer": "eager",
+      "compile": "off",
+      "grad_clipping_impl": "foreach",
+      "gc_interval": 50,
+      "fsdp_reshard_after_forward": "default",
+      "grad_reduce_impl": "fsdp",
+      "ce": "F.cross_entropy(pred.flatten(0, 1).float(), labels.flatten(0, 1), reduction='sum', ignore_index=-100)"
+    },
+    "calibration": {
+      "members": [
+        "fused",
+        "foreach",
+        "for-loop"
+      ],
+      "measured": {
+        "loss_rel_max_first_6_updates": 0.0002893993378570276,
+        "loss_rel_max_20_updates": 0.0003213553576626967,
+        "grad_norm_rel_max_first_6_updates": 0.004936010062219065,
+        "grad_norm_rel_max_20_updates": 0.014427124480301326
+      },
+      "bounds": {
+        "step1_rel_tol": 0.001,
+        "late_loss_rel_max_6": 0.0005787986757140552,
+        "late_loss_rel_per_step_20": 3.213553576626967e-05,
+        "late_grad_norm_rel_max": 0.028854248960602652
+      },
+      "optimizer_baseline_ulp": {
+        "weight": 624339153.0,
+        "first_moment": 210609139200.0,
+        "second_moment": 2134047407.0
+      },
+      "adopted_from": "t01-stage-8d9bcdf7d401-r5",
+      "rule": "the calibration the first stage on this workload froze before its first candidate"
+    },
+    "base_plan_sha256": "ec8dc9127b05992e548eefacb6e6fddd363de65a0d51fd357849d31acbae468e",
+    "numerics": {
+      "audit_6_updates": "accepted",
+      "optimizer_replay": {
+        "verdict": "accepted",
+        "max_fp32_ulp": {
+          "weight": 0.6,
+          "first_moment": 319.3,
+          "second_moment": 4.6
+        }
+      },
+      "audit_drift": {
+        "loss": 0.00021175147802192585,
+        "grad_norm": 0.0022832298139262483
+      },
+      "timing_pairs_20_updates": [
+        "accepted",
+        "accepted",
+        "accepted",
+        "accepted"
+      ],
+      "audit_6_updates_under_the_archived_bounds": "accepted",
+      "timing_pairs_under_the_archived_bounds": [
+        "accepted",
+        "accepted",
+        "accepted",
+        "accepted"
+      ]
+    },
+    "speed": {
+      "pairs": [
+        1.0732,
+        1.0777,
+        1.0744,
+        1.0829
+      ],
+      "orders": [
+        "BC",
+        "CB",
+        "BC",
+        "CB"
+      ],
+      "median": 1.076,
+      "noise_threshold": 1.02,
+      "incumbent_seconds": [
+        15.969,
+        15.999,
+        15.98,
+        16.068
+      ],
+      "candidate_seconds": [
+        14.88,
+        14.845,
+        14.873,
+        14.838
+      ]
+    },
+    "outcome": "effective",
+    "gpu_seconds": 450,
+    "workload_key": "1x1024",
+    "full_confirmation": {
+      "holdout_data": "rejected: step 5 loss drift 9.04e-03 exceeds 6e-04",
+      "interrupted_restart": "rejected: step 5 loss drift 9.07e-03 exceeds 6e-04",
+      "optimizer_replay": {
+        "verdict": "accepted",
+        "max_fp32_ulp": {
+          "weight": 0.6,
+          "first_moment": 319.3,
+          "second_moment": 4.6
+        }
+      },
+      "operator_level_check": {
+        "hook": "clipped_adamw_step",
+        "code_sha256": "ffe5331de2b355078fcf5d3a6e5b69dd81031f9783465ade18ecc1c342351647",
+        "first_update": {
+          "parameter": 0.65,
+          "first_moment": 2.23,
+          "second_moment": 2.82
+        },
+        "native_fused_first_update": {
+          "parameter": 0.74,
+          "first_moment": 2.23,
+          "second_moment": 2.82
+        },
+        "running_state_step_7": {
+          "parameter": 0.61,
+          "first_moment": 2.74,
+          "second_moment": 2.58
+        },
+        "running_state_step_53": {
+          "parameter": 0.61,
+          "first_moment": 2.75,
+          "second_moment": 2.87
+        },
+        "within_bounds": true
+      },
+      "promotion_blocked_by": null,
+      "source_review": {
+        "verdict": "reject",
+        "notes": "数值单进程重放与算子级检查通过，但跨进程续训与留出数据均出现 9e-03 级 loss 漂移，指向 owner/local_off 指针重建导致的优化器状态错位，state_continuity 判 fail。",
+        "api_tokens": 3458
+      },
+      "measured_checks_passed": true,
+      "confirmed": false,
+      "note": "the same checks a stage requires for promotion; the only model call is the advisory review of the code"
+    }
+  }
+]

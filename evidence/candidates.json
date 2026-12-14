@@ -96,6 +96,38 @@
     "source_investigations": 0
   },
   {
+    "stage": "t01-STsto0g3",
+    "arm": "root",
+    "id": "baseline",
+    "parent": null,
+    "operation": null,
+    "status": "baseline",
+    "scout": 1.0,
+    "measured_against": null,
+    "changed_hooks": null,
+    "hypothesis": "TorchTitan 标准 CE · selective AC · fused AdamW",
+    "outcome": "",
+    "model": null,
+    "api_tokens": null,
+    "source_investigations": 0
+  },
+  {
+    "stage": "t01-STsto0g3",
+    "arm": "root",
+    "id": "n01",
+    "parent": "baseline",
+    "operation": null,
+    "status": "verified",
+    "scout": 1.0248953653234962,
+    "measured_against": null,
+    "changed_hooks": null,
+    "hypothesis": "去掉激活检查点（activation_checkpoint=none）在 seq=512、batch=2 的小规模单卡上重算开销大于显存收益，可带来实测加速且不改变数值。",
+    "outcome": "留出数据、跨进程续训、四对复验通过；加速超过 A/A 门槛",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 1476,
+    "source_investigations": 0
+  },
+  {
     "stage": "t01-TLCD8uvM",
     "arm": "root",
     "id": "baseline",
@@ -560,6 +592,38 @@
     "source_investigations": 0
   },
   {
+    "stage": "t01-xDak945a",
+    "arm": "root",
+    "id": "baseline",
+    "parent": null,
+    "operation": null,
+    "status": "baseline",
+    "scout": 1.0,
+    "measured_against": null,
+    "changed_hooks": null,
+    "hypothesis": "TorchTitan 标准 CE · selective AC · fused AdamW",
+    "outcome": "",
+    "model": null,
+    "api_tokens": null,
+    "source_investigations": 0
+  },
+  {
+    "stage": "t01-xDak945a",
+    "arm": "root",
+    "id": "n01",
+    "parent": "baseline",
+    "operation": null,
+    "status": "rejected",
+    "scout": null,
+    "measured_against": null,
+    "changed_hooks": null,
+    "hypothesis": "在 selective AC 下把 fused AdamW 换成 for-loop AdamW 不会显著变慢（该小模型优化器开销占比低），从而验证瓶颈是否在反向/计算而非优化器更新。",
+    "outcome": "metrics differs: loss, grad_norm",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 1492,
+    "source_investigations": 0
+  },
+  {
     "stage": "t01-stage-60ad1e38dc8d-r3",
     "arm": "extension",
     "id": "n02",
@@ -653,6 +717,624 @@
       "review_reused_from": null,
       "promotion_blocked_by": null,
       "non_promotion_reason": null
+    }
+  },
+  {
+    "stage": "t01-stage-8d9bcdf7d401-r5",
+    "arm": "extension",
+    "id": "n02",
+    "parent": "baseline",
+    "operation": "Improve",
+    "status": "inconclusive",
+    "scout": 1.049323466647198,
+    "measured_against": "baseline",
+    "changed_hooks": [
+      "clipped_adamw_step"
+    ],
+    "hypothesis": "采用经过多规模完整确认的融合裁剪 AdamW 内核：把梯度裁剪的全局缩放系数直接折入单个多张量 Triton 内核，省掉“把全部梯度乘以系数再写回”的一整遍显存读写（当前 profile 中 copy_/foreach_mul_ 占了可观比例）。内核按参数组只启动一次，用 owner/starts/sizes 三个预计算数组做指针分块映射，避免逐张量启动的 launch 开销。相对当前 baseline（fused 原生 AdamW + 独立 foreach 裁剪）预计可减少每步一次全参数规模的读写。",
+    "outcome": "开发审计通过；单对相对阶段起点测速",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 75710,
+    "source_investigations": 5,
+    "confirmation": {
+      "verified": false,
+      "steady_speedup": 1.0644216359650214,
+      "review_verdict": null,
+      "review_reused_from": null,
+      "promotion_blocked_by": null,
+      "non_promotion_reason": "step 6 loss drift 2.23e-03 exceeds 6e-04"
+    },
+    "adaptive": {
+      "strategy": "adapt",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 75710
+    }
+  },
+  {
+    "stage": "t01-stage-8d9bcdf7d401-r5",
+    "arm": "extension",
+    "id": "n03",
+    "parent": "n02",
+    "operation": "Improve",
+    "status": "inconclusive",
+    "scout": 1.0575745167490915,
+    "measured_against": "baseline",
+    "changed_hooks": [
+      "clipped_adamw_step"
+    ],
+    "hypothesis": "父代 n02 已把梯度裁剪系数折入 AdamW 内核（clipped_adamw_step），但内核每个 block 仍要读 owner（int32 索引）与 starts（间接寻址）来定位张量，且对每个张量单独做 tl.load(ptr).to(pointer_type)，路径较长。改进方向：把融合裁剪 AdamW 内核改写为更高效的写法——宿主端用一次 cumsum 得到每个 block 的全局偏移，内核里只用 pid 直接算出 offs 与所属张量（用 tl.load(owner+pid) 一次取标量，保留但去掉 starts 间接读），并把 pointer_type 转换改为在 ker",
+    "outcome": "开发审计通过；单对相对阶段起点测速",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 12391,
+    "source_investigations": 0,
+    "confirmation": {
+      "verified": false,
+      "steady_speedup": 1.0648347390127473,
+      "review_verdict": null,
+      "review_reused_from": null,
+      "promotion_blocked_by": null,
+      "non_promotion_reason": "step 6 loss drift 2.23e-03 exceeds 6e-04"
+    },
+    "adaptive": {
+      "strategy": "adapt",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 12391
+    }
+  },
+  {
+    "stage": "t01-stage-8d9bcdf7d401-r5",
+    "arm": "extension",
+    "id": "n04",
+    "parent": "n03",
+    "operation": "Improve",
+    "status": "rejected",
+    "scout": null,
+    "measured_against": "baseline",
+    "changed_hooks": [
+      "clipped_adamw_step",
+      "loss"
+    ],
+    "hypothesis": "父代 n03 的 clipped_adamw_step 已经省掉了梯度缩放写回的一遍。剩余 profile 中 aten::div(6.56%) 全部来自 FSDP::post_backward_reduce、_chunk_cat(5.08%) 也全部来自 post_backward_reduce、copy_ 的 66% 来自 pre_backward、24% 来自 pre_forward——但那些是 FSDP 路径，受 base_plan 固定（fsdp_reshard_after_forward=default, grad_reduce_impl=fsdp），我无法改。我能动的只有 hoo",
+    "outcome": "step 3 loss drift 1.26e-01 exceeds 6e-04",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 49264,
+    "source_investigations": 3,
+    "adaptive": {
+      "strategy": "adapt",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 49264
+    }
+  },
+  {
+    "stage": "t01-stage-8d9bcdf7d401-r5",
+    "arm": "extension",
+    "id": "n05",
+    "parent": "n03",
+    "operation": "Improve",
+    "status": "scout",
+    "scout": 1.057188384598891,
+    "measured_against": "baseline",
+    "changed_hooks": [
+      "clipped_adamw_step"
+    ],
+    "hypothesis": "当前父代 n03 的 clipped_adamw_step 已把裁剪系数折入内核，但宿主端每步都要用 Python 列表推导构造 4 个 data_ptr 的 int64 张量 + repeat_interleave + cumsum + tensor()，这些是每步固定开销。改为缓存宿主端元数据（指针数组、owner/starts/sizes），当参数组不变时复用，仅当张量集合变化（如首步或重启）时重建。这样每步只做一次内核启动，减少 Python/CPU 侧和多次小张量分配、H2D 拷贝的 launch 开销。同时保留完全相同的 Triton 内核与数学公式，不改变任何数值。",
+    "outcome": "开发审计通过；单对相对阶段起点测速",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 12835,
+    "source_investigations": 0,
+    "adaptive": {
+      "strategy": "adapt",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 12835
+    }
+  },
+  {
+    "stage": "t01-stage-8d9bcdf7d401-r5",
+    "arm": "evolution",
+    "id": "e01",
+    "parent": "baseline",
+    "operation": "Improve",
+    "status": "scout",
+    "scout": 1.0504948607835147,
+    "measured_against": "baseline",
+    "changed_hooks": [
+      "clipped_adamw_step",
+      "loss"
+    ],
+    "hypothesis": "当前起点是 baseline（没有 hook）。profile 显示 aten::_fused_adamw_ 占 24.1% 的 kernel 时间，是最大单项开销；而梯度裁剪（_foreach_mul_ 缩放到梯度上、_foreach_norm）也占约 10%。把裁剪缩放折进 AdamW 内核（clipped_adamw_step）可以省掉“把全部梯度乘以 clip_coef 再写回”这一整遍显存读写，并把优化器更新与缩放合并成一次多张量 Triton launch。这套做法在 1.7B、batch 1、seq 512 上已多次通过完整确认（稳定阶段 1.10×），此处配置（batch 1,",
+    "outcome": "开发审计通过；单对相对阶段起点测速",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 11279,
+    "source_investigations": 0,
+    "confirmation": {
+      "verified": false,
+      "steady_speedup": 1.063161658979527,
+      "review_verdict": null,
+      "review_reused_from": null,
+      "promotion_blocked_by": null,
+      "non_promotion_reason": "step 6 loss drift 2.23e-03 exceeds 6e-04"
+    },
+    "adaptive": {
+      "strategy": "adapt",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 11279
+    }
+  },
+  {
+    "stage": "t01-stage-8d9bcdf7d401-r5",
+    "arm": "independent",
+    "id": "d01",
+    "parent": "baseline",
+    "operation": "Improve",
+    "status": "rejected",
+    "scout": null,
+    "measured_against": "baseline",
+    "changed_hooks": [
+      "adamw_step"
+    ],
+    "hypothesis": "为 AdamW 更新实现一次多张量 Triton 融合内核（adamw_step），将约 24% 的内核耗时（aten::_fused_adamw_）替换为单次启动的融合内核，按参数组使用指针数组+sizes 的方式处理，避免逐张量启动开销；同时不改变数学定义，也不做梯度裁剪相关的改动。",
+    "outcome": "step 3 loss drift 1.26e-01 exceeds 6e-04",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 17622,
+    "source_investigations": 2,
+    "adaptive": {
+      "strategy": "explore",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 17622
+    }
+  },
+  {
+    "stage": "t01-stage-cb9ff557977d-r5",
+    "arm": "extension",
+    "id": "n02",
+    "parent": "baseline",
+    "operation": "Improve",
+    "status": "inconclusive",
+    "scout": 1.0514076292490757,
+    "measured_against": "baseline",
+    "changed_hooks": [
+      "clipped_adamw_step"
+    ],
+    "hypothesis": "用 clipped_adamw_step hook 把梯度裁剪的缩放折进 AdamW 更新内核，省掉 foreach 裁剪对全部梯度的一遍写回（_foreach_mul_ / _foreach_norm 的写回部分），同时用单个 multi-tensor Triton 内核替代 aten::_fused_adamw_ 的 per-tensor 调度。优化器更新占 profile 的 24%，是最大单项，且方向表里 clipped_adamw_step 尚无任何尝试。实现采用宿主端预计算 owner/starts/sizes（Python int 累加，不触发 D2H 同步），BLOCK=204",
+    "outcome": "开发审计通过；单对相对阶段起点测速",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 15974,
+    "source_investigations": 0,
+    "confirmation": {
+      "verified": false,
+      "steady_speedup": 1.0689705116478474,
+      "review_verdict": null,
+      "review_reused_from": null,
+      "promotion_blocked_by": null,
+      "non_promotion_reason": "step 5 loss drift 1.00e-03 exceeds 6e-04"
+    },
+    "adaptive": {
+      "strategy": "adapt",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 15974
+    }
+  },
+  {
+    "stage": "t01-stage-cb9ff557977d-r5",
+    "arm": "extension",
+    "id": "n03",
+    "parent": "n02",
+    "operation": "Improve",
+    "status": "inconclusive",
+    "scout": 1.053972788676431,
+    "measured_against": "baseline",
+    "changed_hooks": [
+      "clipped_adamw_step"
+    ],
+    "hypothesis": "当前 n02 的 clipped_adamw_step 每步都在宿主端重建全部元数据（owner/starts/sizes_t 通过 repeat_interleave、cumsum、4 次 data_ptr 列表转张量），每个参数组每步都要做约 8 次小张量 H2D 拷贝与若干 Python 循环。1.7B 有大量参数组，这些宿主开销不可忽略。本方案把元数据按 (id(params), id 元素 data_ptr 序列, sizes) 缓存起来，仅在检测到组合变化时重建；同时把 BLOCK 提到 4096 减少 program 数量与 owner 数组长度，并把每次内核启动的标量参数打包，",
+    "outcome": "开发审计通过；单对相对阶段起点测速",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 17417,
+    "source_investigations": 0,
+    "confirmation": {
+      "verified": false,
+      "steady_speedup": 1.0681973218282046,
+      "review_verdict": null,
+      "review_reused_from": null,
+      "promotion_blocked_by": null,
+      "non_promotion_reason": "step 5 loss drift 1.00e-03 exceeds 6e-04"
+    },
+    "adaptive": {
+      "strategy": "adapt",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 17417
+    }
+  },
+  {
+    "stage": "t01-stage-cb9ff557977d-r5",
+    "arm": "extension",
+    "id": "n04",
+    "parent": "n03",
+    "operation": "Improve",
+    "status": "scout",
+    "scout": 1.0518953796097399,
+    "measured_against": "baseline",
+    "changed_hooks": [
+      "clipped_adamw_step"
+    ],
+    "hypothesis": "当前 n03 已经比基线快约 1.054×。n03 的 clipped_adamw_step 在每一步都在宿主机上重建全部元数据：它用 data_ptr() 得到指针列表，再把这些 Python 整数转换成 GPU 张量，然后对元数据做 repeat_interleave、cumsum 等操作；此外，在去重键里使用 id(params) 是危险的：同一个 id 可能被复用于不同的列表。这个方案改为在每次优化器更新时只做一次张量展平：把该参数组中所有参数、梯度、exp_avg 和 exp_avg_sq 分别用 torch._foreach_copy_ 之类的做法拼接起来并不合算；更好的做法是改用",
+    "outcome": "开发审计通过；单对相对阶段起点测速",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 17912,
+    "source_investigations": 0,
+    "adaptive": {
+      "strategy": "adapt",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 17912
+    }
+  },
+  {
+    "stage": "t01-stage-cb9ff557977d-r5",
+    "arm": "extension",
+    "id": "n05",
+    "parent": "n03",
+    "operation": "Improve",
+    "status": "scout",
+    "scout": 0.9555246661833489,
+    "measured_against": "baseline",
+    "changed_hooks": [
+      "clipped_adamw_step",
+      "on_step_end"
+    ],
+    "hypothesis": "父代 n03 已在 clipped_adamw_step 上停留，n04 的元数据重建思路没有带来提升。当前 profile 的最大项是 aten::_fused_adamw_（24%）与 aten::copy_（21%，主要来自 FSDP pre_backward/pre_forward 的参数聚合）。相对于继续打磨优化器内核（已尝试 3 次，边际收益很小），改为同时做两件事：(1) 沿用技能中已验证的 multi-tensor clipped_adamw_step（BLOCK=2048 版本在同类 1.7B/batch1/seq512 上实测过 1.09–1.11 的稳态提速），并保持其元",
+    "outcome": "开发审计通过；单对相对阶段起点测速",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 17757,
+    "source_investigations": 0,
+    "adaptive": {
+      "strategy": "adapt",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 17757
+    }
+  },
+  {
+    "stage": "t01-stage-cb9ff557977d-r5",
+    "arm": "evolution",
+    "id": "e01",
+    "parent": "baseline",
+    "operation": "Improve",
+    "status": "scout",
+    "scout": 1.0517812643853515,
+    "measured_against": "baseline",
+    "changed_hooks": [
+      "clipped_adamw_step",
+      "loss"
+    ],
+    "hypothesis": "当前基线（batch=1, seq=1024）中 aten::_fused_adamw_ 占总计 24%，且 100% 来自 AdamW.step，是最大单一耗时项；同时 aten::_foreach_mul_ 占 6.9%，其中一部分是梯度裁剪对全部梯度做的一遍写回。采用已在本工作负载多次完整确认的 fused-clip-adamw 思路：用单个 multi-tensor Triton 内核实现 clipped_adamw_step，把 clip_coef 折入内核第一步 g*=clip_coef，省掉对整个梯度集合的 _foreach_mul_ 写回，并用一次启动替代原生 fused Ad",
+    "outcome": "开发审计通过；单对相对阶段起点测速",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 16015,
+    "source_investigations": 0,
+    "confirmation": {
+      "verified": false,
+      "steady_speedup": 1.065484196640615,
+      "review_verdict": null,
+      "review_reused_from": null,
+      "promotion_blocked_by": null,
+      "non_promotion_reason": "step 5 loss drift 1.00e-03 exceeds 6e-04"
+    },
+    "adaptive": {
+      "strategy": "adapt",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 16015
+    }
+  },
+  {
+    "stage": "t01-stage-cb9ff557977d-r5",
+    "arm": "independent",
+    "id": "d01",
+    "parent": "baseline",
+    "operation": "Improve",
+    "status": "rejected",
+    "scout": null,
+    "measured_against": "baseline",
+    "changed_hooks": null,
+    "hypothesis": "",
+    "outcome": "HookError: hook 'clipped_adamw_step': 不允许的语法 BitAnd",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 30090,
+    "source_investigations": 0,
+    "adaptive": {
+      "strategy": "explore",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 30090
+    }
+  },
+  {
+    "stage": "t01-stage-e357747c242e-r5",
+    "arm": "extension",
+    "id": "n02",
+    "parent": "n01",
+    "operation": "Improve",
+    "status": "rejected",
+    "scout": null,
+    "measured_against": "n01",
+    "changed_hooks": [
+      "clipped_adamw_step"
+    ],
+    "hypothesis": "当前 profile 显示 aten::_fused_adamw_ 占 29.35%，且 100% 来自 Optimizer.step；另外 8.52% 的 aten::_foreach_mul_ 和梯度裁剪相关。父代 base_plan 是 grad_clipping_impl=foreach（每步对全部梯度做一遍乘系数写回）与原生 per-tensor fused AdamW。改为提交 clipped_adamw_step hook：用单次 multi-tensor Triton 内核完成 clip 与 AdamW 更新，既省掉对整个梯度集合的 _foreach_mul_ 缩放写回，又把 ",
+    "outcome": "step 20 grad_norm drift 7.65e-01 exceeds 4e-01",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 16246,
+    "source_investigations": 0,
+    "adaptive": {
+      "strategy": "adapt",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 16246
+    }
+  },
+  {
+    "stage": "t01-stage-e357747c242e-r5",
+    "arm": "extension",
+    "id": "n03",
+    "parent": "n01",
+    "operation": "Improve",
+    "status": "rejected",
+    "scout": null,
+    "measured_against": "n01",
+    "changed_hooks": [
+      "adamw_step"
+    ],
+    "hypothesis": "父代 n01 没有 hook，优化器走原生 per-tensor fused AdamW（29.35%）。n02 尝试 clipped_adamw_step 失败在 grad_norm drift（step 20 7.65e-1 > 4e-1），说明数值偏差来自内核实现而非数学本身：最可能原因是 Triton 内核按 1024 块读取 bf16 梯度并乘 clip_coef，但未处理梯度本身是 bf16 存储的精度损失，或 exp_avg/exp_avg_sq 被当作 fp32 存储而实际可能是 bf16 需要转换。本方案保留父代 base_plan 的 grad_clipping_impl=",
+    "outcome": "step 20 grad_norm drift 7.65e-01 exceeds 4e-01",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 16351,
+    "source_investigations": 0,
+    "adaptive": {
+      "strategy": "adapt",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 16351
+    }
+  },
+  {
+    "stage": "t01-stage-e357747c242e-r5",
+    "arm": "extension",
+    "id": "n04",
+    "parent": "n01",
+    "operation": "Improve",
+    "status": "rejected",
+    "scout": null,
+    "measured_against": "n01",
+    "changed_hooks": [
+      "clipped_adamw_step"
+    ],
+    "hypothesis": "父代 n01 的优化器仍是 per-tensor 原生 fused AdamW（29.35%），且 foreach 裁剪在 _foreach_mul_ 中占 8.52%。改用 clipped_adamw_step：把 clip_coef 折进内核，省掉一遍梯度缩放写回，并用单个 multi-tensor Triton 内核替代 per-tensor 调度。与 n02/n03 不同点在于数值正确性：n02/n03 失败在 grad_norm drift，最可能是内核读取梯度时把 bf16 分片按 float32 指针读取（.to(tl.pointer_type(tl.float32)) 错误地重",
+    "outcome": "[rank0]: NameError: name 'all' is not defined\n诊断：hook 运行环境里没有 all。可用 torch、F(torch.nn.functional)、gc、triton、tl 及基础函数（dict/len/range/hasattr…），也可 import torch / triton 的子模块。",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 16784,
+    "source_investigations": 0,
+    "adaptive": {
+      "strategy": "adapt",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 16784
+    }
+  },
+  {
+    "stage": "t01-stage-e357747c242e-r5",
+    "arm": "extension",
+    "id": "n05",
+    "parent": "n01",
+    "operation": "Improve",
+    "status": "rejected",
+    "scout": null,
+    "measured_against": "n01",
+    "changed_hooks": [
+      "clipped_adamw_step"
+    ],
+    "hypothesis": "父代 n01 的 base_plan 仍是 fused AdamW + foreach 梯度裁剪，profile 显示 aten::_fused_adamw_ 占 29.35%（全部来自 Optimizer.step），_foreach_mul_ 占 8.52%（裁剪时对全部梯度乘系数写回）。用 clipped_adamw_step 把 clip_coef 折进内核的第一次乘法（g = g * clip_coef 在 FP32 中先算），省掉整遍梯度缩放读写，同时用单个 multi-tensor Triton 内核（宿主端预计算 owner/starts/sizes 与指针数组，内核只做 tl",
+    "outcome": "step 20 grad_norm drift 7.65e-01 exceeds 4e-01",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 48214,
+    "source_investigations": 2,
+    "adaptive": {
+      "strategy": "adapt",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 48214
+    }
+  },
+  {
+    "stage": "t01-stage-e357747c242e-r5",
+    "arm": "evolution",
+    "id": "e01",
+    "parent": "n01",
+    "operation": "Improve",
+    "status": "rejected",
+    "scout": null,
+    "measured_against": "n01",
+    "changed_hooks": [
+      "clipped_adamw_step"
+    ],
+    "hypothesis": "父代 n01 的计时分布显示 fused AdamW（29%）和梯度裁剪的 foreach_mul_/foreach_norm（约 12%）占大头，另外 FSDP 的参数重聚合与梯度归约拷贝（copy_ 24%）也可去掉。由于 base_plan 的 grad_clipping_impl=foreach 会把全部梯度乘系数再写回一遍，改用 clipped_adamw_step 把 clip_coef 折进 Triton multi-tensor AdamW 内核，可省掉一整遍梯度的读写，并用单次 launch 替代 aten::_fused_adamw_ 的逐张量调度。由于不能改 base_p",
+    "outcome": "step 20 grad_norm drift 7.65e-01 exceeds 4e-01",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 16126,
+    "source_investigations": 0,
+    "adaptive": {
+      "strategy": "adapt",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 16126
+    }
+  },
+  {
+    "stage": "t01-stage-e357747c242e-r5",
+    "arm": "independent",
+    "id": "d01",
+    "parent": "n01",
+    "operation": "Improve",
+    "status": "scout",
+    "scout": 0.8950263363810032,
+    "measured_against": "n01",
+    "changed_hooks": [
+      "on_step_end"
+    ],
+    "hypothesis": "当前起点 n01 的主要耗时是 _fused_adamw_(29%)、copy_(25%，主要来自 FSDP pre_backward/pre_forward 的参数聚合)、mm(12%)。在 GB10 单设备上，FSDP 仍保留多设备才需要的参数聚合步骤。继承 experience 中的 single-gpu-distributed-redundancy 经验：单设备时前向结束后保留已聚合的 bf16 参数、反向不再重新聚合，并让梯度汇总只拷贝一次、跳过“除以 1.0”的缩放。这些步骤在单设备上不改变任何数值，但能省掉大量 copy_ 和 div 时间。由于我无法修改 trainer/模型代",
+    "outcome": "开发审计通过；单对相对阶段起点测速",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 5777,
+    "source_investigations": 0,
+    "confirmation": {
+      "verified": false,
+      "steady_speedup": 0.885365393378985,
+      "review_verdict": null,
+      "review_reused_from": null,
+      "promotion_blocked_by": null,
+      "non_promotion_reason": "未超过预设噪声门槛"
+    },
+    "adaptive": {
+      "strategy": "explore",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 5777
+    }
+  },
+  {
+    "stage": "t01-stage-ef730fe4927f-r5",
+    "arm": "extension",
+    "id": "n02",
+    "parent": "n01",
+    "operation": "Improve",
+    "status": "rejected",
+    "scout": null,
+    "measured_against": "n01",
+    "changed_hooks": [
+      "clipped_adamw_step"
+    ],
+    "hypothesis": "把梯度裁剪的缩放并入 AdamW 更新内核（clipped_adamw_step），省掉 foreach 裁剪里“把全部梯度乘以系数再写回”的一遍内存读写。性能剖析显示 aten::_fused_adamw_ 占 29.3%、aten::_foreach_mul_ 占 8.8%，两者相邻且都在梯度范数算完之后，正好可以把乘法折叠进优化器那一遍。内核沿用经验里验证过的写法：宿主端预计算 counts/owner/starts，整组一次 Triton launch，避免逐张量启动。",
+    "outcome": "step 20 grad_norm drift 7.65e-01 exceeds 4e-01",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 33063,
+    "source_investigations": 0,
+    "adaptive": {
+      "strategy": "adapt",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 33063
+    }
+  },
+  {
+    "stage": "t01-stage-ef730fe4927f-r5",
+    "arm": "extension",
+    "id": "n03",
+    "parent": "n01",
+    "operation": "Improve",
+    "status": "scout",
+    "scout": 0.9993308306063362,
+    "measured_against": "n01",
+    "changed_hooks": [
+      "loss"
+    ],
+    "hypothesis": "父代 n01 只去掉了激活检查点，其余仍是默认的 FSDP 优化器/梯度路径。n02 的 clipped_adamw_step 因数值漂移被拒，说明在这个 1.7B/seq256 配置下把梯度缩放折叠进优化器内核风险较高。这次改为机制上不同的方向：启用已确认的 single-gpu-fsdp 开关（fsdp_reshard_after_forward=never + grad_reduce_impl=alias）来去掉反向前的参数重新聚合和梯度汇总里的冗余拷贝——profile 显示 aten::copy_ 占 23.88% 且 95.9% 来自 FSDP pre_backward/pre_f",
+    "outcome": "开发审计通过；单对相对阶段起点测速",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 10535,
+    "source_investigations": 0,
+    "adaptive": {
+      "strategy": "adapt",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 10535
+    }
+  },
+  {
+    "stage": "t01-stage-ef730fe4927f-r5",
+    "arm": "extension",
+    "id": "n04",
+    "parent": "n01",
+    "operation": "Improve",
+    "status": "rejected",
+    "scout": null,
+    "measured_against": "n01",
+    "changed_hooks": [
+      "adamw_step"
+    ],
+    "hypothesis": "父代 n01 只去掉了激活检查点，其余仍为默认 FSDP 路径。性能剖析显示 aten::copy_ 占 23.9%（其中 70% 来自 FSDP::pre_backward、26% 来自 pre_forward）、aten::div 与 aten::_chunk_cat 全部来自 FSDP::post_backward_reduce、aten::_fused_adamw_ 占 29.3%。这些都是单卡上的多设备冗余：pre_backward 重新聚合参数、post_backward 的“除以 1.0”与重复拷贝。之前 n03 只是把 single-gpu-fsdp 开关写进 loss hoo",
+    "outcome": "step 20 grad_norm drift 7.65e-01 exceeds 4e-01",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 11781,
+    "source_investigations": 0,
+    "adaptive": {
+      "strategy": "adapt",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 11781
+    }
+  },
+  {
+    "stage": "t01-stage-ef730fe4927f-r5",
+    "arm": "extension",
+    "id": "n05",
+    "parent": "n01",
+    "operation": "Improve",
+    "status": "inconclusive",
+    "scout": 0.9998734536148942,
+    "measured_against": "n01",
+    "changed_hooks": [
+      "adamw_step"
+    ],
+    "hypothesis": "父代 n01 是 `optimizer_impl=fused, grad_clipping_impl=foreach, fsdp` 的默认路径。剖析显示 aten::_fused_adamw_ 占 29.3%、aten::_foreach_mul_ 占 8.8%（裁剪缩放写回）、aten::div+_chunk_cat 全部来自 FSDP::post_backward_reduce。之前的 n02/n04 把裁剪折叠进自定义 Triton 内核，因数值漂移被拒（step 20 grad_norm drift）。这次改为一个数值上完全无害的方向：实现 adamw_step，但数学上与原生 fus",
+    "outcome": "开发审计通过；单对相对阶段起点测速",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 32893,
+    "source_investigations": 0,
+    "confirmation": {
+      "verified": false,
+      "steady_speedup": 1.0034290312818386,
+      "review_verdict": null,
+      "review_reused_from": null,
+      "promotion_blocked_by": null,
+      "non_promotion_reason": "未超过预设噪声门槛"
+    },
+    "adaptive": {
+      "strategy": "adapt",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 32893
+    }
+  },
+  {
+    "stage": "t01-stage-ef730fe4927f-r5",
+    "arm": "evolution",
+    "id": "e01",
+    "parent": "n01",
+    "operation": "Improve",
+    "status": "rejected",
+    "scout": null,
+    "measured_against": "n01",
+    "changed_hooks": [
+      "clipped_adamw_step"
+    ],
+    "hypothesis": "父代 n01 的 profile 显示 `aten::_fused_adamw_` 占 29.3% 的内核时间（502.86ms），`aten::_foreach_mul_` 占 8.82%（151.29ms）用于梯度裁剪缩放，`aten::_foreach_norm` 占 4.04%。采用已验证的 fused-clip-adamw 技能：用 Triton 多张量内核实现 clipped_adamw_step，把 clip_coef 折进 AdamW 内核（g = g*clip_coef 在 FP32 内完成），省掉 `_foreach_mul_` 把全部梯度乘系数再写回的一遍读写，并用单个多",
+    "outcome": "step 20 grad_norm drift 7.65e-01 exceeds 4e-01",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 11183,
+    "source_investigations": 0,
+    "adaptive": {
+      "strategy": "adapt",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 11183
+    }
+  },
+  {
+    "stage": "t01-stage-ef730fe4927f-r5",
+    "arm": "independent",
+    "id": "d01",
+    "parent": "n01",
+    "operation": "Improve",
+    "status": "rejected",
+    "scout": null,
+    "measured_against": "n01",
+    "changed_hooks": [
+      "clipped_adamw_step"
+    ],
+    "hypothesis": "将梯度裁剪系数折叠进 AdamW 更新内核（clipped_adamw_step），省去基线中 foreach 实现的 `aten::_foreach_mul_`（8.82%）与单独的梯度缩放回写一遍，并把整个参数组用一个多张量 Triton 内核完成更新，替代 fused AdamW 的逐组调用开销。上一版被拒绝是因为内核里用了 `&`（BitAnd）做掩码/整除，本次改为使用 `//`（整除）与比较运算，避免 BitAnd 语法。",
+    "outcome": "[rank0]: triton.compiler.errors.CompilationError: at 12:8:\n诊断：Triton 内核编译失败。最常见的原因是在内核里用 for i in range(n) 遍历或查找张量（n 是运行期才能确定的值，Triton 不支持）。请在 hook 里（host 端）预先算好 block 到张量的映射（owner / starts 数组），内核里只用 tl.load(owner + pid) 取张量下标；并删除所有用不到的内核函数。",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "api_tokens": 29561,
+    "source_investigations": 0,
+    "adaptive": {
+      "strategy": "explore",
+      "reused_skill": null,
+      "tokens_for_this_proposal": 29561
     }
   },
   {

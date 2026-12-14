@@ -352,8 +352,23 @@ def export(gpu_report=None):
                 "arms": by_form,
             },
         )
-    for node_id, implementation in implementations.items():
-        write(OUT / "implementations" / f"{node_id}.json", implementation)
+    # The S0/S+ comparison: what was registered, which implementations S+ adds,
+    # and the direct-transfer baselines. The results text stays with the experiment.
+    comparison = ROOT / "experiments" / "skills-increment"
+    if (comparison / "preregistration.json").is_file():
+        (OUT / "ablation" / "skills-increment").mkdir(parents=True, exist_ok=True)
+        for source, name in (
+            (comparison / "preregistration.json", "preregistration.json"),
+            (comparison / "direct-transfers.json", "direct-transfers.json"),
+            (ROOT / "snapshots" / "inventory.json", "library-inventory.json"),
+            (comparison / "RESULTS.md", "RESULTS.md"),
+        ):
+            if source.is_file():
+                target = OUT / "ablation" / "skills-increment" / name
+                if source.suffix == ".md":
+                    target.write_text(source.read_text())
+                else:
+                    write(target, read(source))
     for directory in stage_dirs():
         recorded = directory / "acceptance.json"
         if recorded.is_file():

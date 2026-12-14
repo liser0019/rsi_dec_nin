@@ -323,11 +323,11 @@ def confirm(shape, skill, base_plan=None, tolerance_from=None, stage_dir=None):
         spent[0] += seconds
         return result
 
-    gold = measured(work / "confirm-hold-base", FREE, incumbent, "audit", holdout=True, **kw)[0]
-    actual = measured(work / "confirm-hold-candidate", candidate, incumbent, "audit", holdout=True, **kw)[0]
+    gold = measured(work / "confirm-hold-base", FREE, incumbent, "audit", holdout=True, **kw)
+    actual = measured(work / "confirm-hold-candidate", candidate, incumbent, "audit", holdout=True, **kw)
     holdout = verdict(gold, actual, bounds)
-    first = measured(work / "confirm-restart", candidate, incumbent, "save", holdout=True, **kw)[0]
-    second = measured(work / "confirm-restart", candidate, incumbent, "resume", holdout=True, **kw)[0]
+    first = measured(work / "confirm-restart", candidate, incumbent, "save", holdout=True, **kw)
+    second = measured(work / "confirm-restart", candidate, incumbent, "resume", holdout=True, **kw)
     restart = verdict(
         gold,
         {
@@ -403,6 +403,10 @@ def confirm(shape, skill, base_plan=None, tolerance_from=None, stage_dir=None):
     )
     review = json.loads(reply.stdout.strip().splitlines()[-1])
     blocked = operator is not None and operator.get("within_bounds") is not True
+    # The measurement's own numerical checks (audit, replay, every timing pair) are
+    # part of the confirmation: a candidate they rejected is not confirmed by
+    # passing the later steps.
+    measured_ok = report["outcome"] != "rejected by the numerical checks"
     report["full_confirmation"] = {
         "holdout_data": holdout,
         "interrupted_restart": restart,
@@ -414,8 +418,10 @@ def confirm(shape, skill, base_plan=None, tolerance_from=None, stage_dir=None):
             "notes": str(review.get("notes", ""))[:300],
             "api_tokens": review.get("api_tokens"),
         },
+        "measured_checks_passed": measured_ok,
         "confirmed": (
-            holdout == "accepted"
+            measured_ok
+            and holdout == "accepted"
             and restart == "accepted"
             and replay["verdict"] == "accepted"
             and not blocked
@@ -477,7 +483,8 @@ def operator_check(stage_dir, out, candidate, hook):
     return {**result, "seconds": time.monotonic() - then}
 
 
-def record(report, out=OUT):
+def record(report, out=None):
+    out = Path(out) if out else OUT  # evaluated at call time: --out may redirect it
     report["workload_key"] = f"{report['workload']['batch']}x{report['workload']['seq']}"
     entries = json.loads(out.read_text()) if out.is_file() else []
     key = (report["skill"], report["workload_key"])

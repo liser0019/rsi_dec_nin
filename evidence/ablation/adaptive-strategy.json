@@ -35,5 +35,61 @@
         "gpu_seconds_audit_and_first_timing": 0
       }
     }
+  },
+  {
+    "stage": "t01-stage-8d9bcdf7d401-r5",
+    "by_strategy": {
+      "adapt": {
+        "proposals": 4,
+        "numerically_correct": 3,
+        "measured_improvements": 0,
+        "promoted": 0,
+        "best_measured_steady_speedup": null,
+        "model_tokens": 150200,
+        "gpu_seconds_audit_and_first_timing": 212
+      }
+    }
+  },
+  {
+    "stage": "t01-stage-cb9ff557977d-r5",
+    "by_strategy": {
+      "adapt": {
+        "proposals": 4,
+        "numerically_correct": 4,
+        "measured_improvements": 0,
+        "promoted": 0,
+        "best_measured_steady_speedup": null,
+        "model_tokens": 69060,
+        "gpu_seconds_audit_and_first_timing": 288
+      }
+    }
+  },
+  {
+    "stage": "t01-stage-e357747c242e-r5",
+    "by_strategy": {
+      "adapt": {
+        "proposals": 4,
+        "numerically_correct": 0,
+        "measured_improvements": 0,
+        "promoted": 0,
+        "best_measured_steady_speedup": null,
+        "model_tokens": 97595,
+        "gpu_seconds_audit_and_first_timing": 192
+      }
+    }
+  },
+  {
+    "stage": "t01-stage-ef730fe4927f-r5",
+    "by_strategy": {
+      "adapt": {
+        "proposals": 4,
+        "numerically_correct": 2,
+        "measured_improvements": 0,
+        "promoted": 0,
+        "best_measured_steady_speedup": null,
+        "model_tokens": 88272,
+        "gpu_seconds_audit_and_first_timing": 256
+      }
+    }
   }
 ]

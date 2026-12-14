@@ -1,0 +1,16 @@
+{
+ "workload": "U2",
+ "source": "runs/t01-stage-e357747c242e-r5",
+ "recipe": {
+  "activation_checkpoint": "none",
+  "optimizer_impl": "fused",
+  "blas_backend": "default",
+  "data_transfer": "eager",
+  "compile": "off",
+  "grad_clipping_impl": "foreach",
+  "gc_interval": 50,
+  "fsdp_reshard_after_forward": "default",
+  "grad_reduce_impl": "fsdp",
+  "ce": "F.cross_entropy(pred.reshape(-1, pred.size(-1)).float(), labels.reshape(-1), reduction='sum', ignore_index=-100)"
+ }
+}

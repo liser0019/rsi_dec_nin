@@ -1127,6 +1127,43 @@ class RootMigrationTests(unittest.TestCase):
             self.assertIn("grad_reduce_impl", plan)
 
 
+class TransferToolTests(unittest.TestCase):
+    """The direct-transfer tool records where it is told to, and adopts only same-task bounds."""
+
+    def test_records_go_to_the_requested_file_and_bounds_do_not_cross_workloads(self):
+        import transfer_check
+
+        folder = Path(tempfile.mkdtemp(dir="/tmp/opencode"))
+        out = folder / "mine.json"
+        transfer_check.record({"skill": "a", "workload": {"model": "1.7B", "batch": 1, "seq": 1024}}, out)
+        transfer_check.record({"skill": "b", "workload": {"model": "1.7B", "batch": 1, "seq": 1024}}, out)
+        transfer_check.record({"skill": "a", "workload": {"model": "1.7B", "batch": 1, "seq": 1024}}, out)
+        self.assertEqual(
+            [(e["skill"], e["workload_key"]) for e in json.loads(out.read_text())],
+            [("b", "1x1024"), ("a", "1x1024")],
+        )
+        self.assertIsNone(transfer_check.adopted_calibration(None, "1x1024"))
+        stage = folder / "t01-stage-x"
+        stage.mkdir()
+        (stage / "campaign.json").write_text(
+            json.dumps(
+                {
+                    "batch": 1,
+                    "seq": 512,
+                    "stage": {
+                        "tolerance_profile": {
+                            "members": ["fused"],
+                            "bounds": {},
+                            "optimizer_baseline_ulp": {},
+                        }
+                    },
+                }
+            )
+        )
+        with self.assertRaises(SystemExit):
+            transfer_check.adopted_calibration(str(stage), "1x1024")
+
+
 class ToleranceAdoptionTests(unittest.TestCase):
     """Two stages of one compared pair judge candidates by one calibration."""
 

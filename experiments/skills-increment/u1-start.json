@@ -1,0 +1,16 @@
+{
+ "workload": "U1",
+ "source": "runs/t01-stage-8d9bcdf7d401-r5",
+ "recipe": {
+  "activation_checkpoint": "selective",
+  "optimizer_impl": "fused",
+  "blas_backend": "default",
+  "data_transfer": "eager",
+  "compile": "off",
+  "grad_clipping_impl": "foreach",
+  "gc_interval": 50,
+  "fsdp_reshard_after_forward": "default",
+  "grad_reduce_impl": "fsdp",
+  "ce": "F.cross_entropy(pred.flatten(0, 1).float(), labels.flatten(0, 1), reduction='sum', ignore_index=-100)"
+ }
+}

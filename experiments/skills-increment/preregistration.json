@@ -2,7 +2,7 @@
   "title": "旧技能库（S0）与自动扩展技能库（S+）的前瞻对照：自动积累的新实现在未参与筛选的新负载上是否有增量价值",
   "registered_on": "2026-12-14, before any GPU run of this batch",
   "software": {
-    "commit": "98b574e (previous commit; the launch commit is recorded in the work log)",
+    "commit": "23e496d for all four stages (controller_sha256 of each stage equals stages.py at that commit; 316a998 pre-registered, 213296a and 23e496d fixed how a hook stage extends a T01 root before the first candidate ran)",
     "contract": "T03",
     "strategy": "adaptive (T03_EXPERIENCE=adaptive)",
     "model_and_sampling": "unchanged from the previous experiments",
@@ -277,6 +277,37 @@
   ],
   "cost_reporting": "model tokens by actual calls (proposals; reviews including format repairs and second reviews; a cache hit costs 0 in that stage, the historical cost stays with its origin); GPU seconds split into trying proposals, full confirmation, shared stage cost and controls; proposals that failed because the hook environment lacks a Python name are classed as environment/contract failures, not as wrong mathematics",
   "historical_cost_note": "this batch measures the value of accumulated results on later tasks; the research cost that produced the S+ implementations is listed separately and is not reduced by this experiment",
-  "status": "exploratory: one run per workload and library",
-  "runs": []
+  "status": "completed: four main stages and four direct-transfer baselines finished inside the budget; stopped as registered",
+  "runs": [
+    "t01-xDak945a",
+    "t01-stage-8d9bcdf7d401-r5",
+    "t01-stage-cb9ff557977d-r5",
+    "t01-STsto0g3",
+    "t01-stage-e357747c242e-r5",
+    "t01-stage-ef730fe4927f-r5"
+  ],
+  "budget_result": {
+    "gpu_seconds_used": 8691,
+    "of": 14400,
+    "remaining": 5709,
+    "breakdown": {
+      "t01-xDak945a": 356,
+      "t01-stage-8d9bcdf7d401-r5": 1907,
+      "t01-stage-cb9ff557977d-r5": 1780,
+      "t01-STsto0g3": 742,
+      "t01-stage-e357747c242e-r5": 1165,
+      "t01-stage-ef730fe4927f-r5": 987,
+      "discarded-skills-increment-u1-s0-unmigrated-root": 8,
+      "direct_transfer_baselines": 1746
+    }
+  },
+  "deviations_from_registration": [
+    "the four stage directories: U1 S0 = t01-stage-8d9bcdf7d401-r5, U1 S+ = t01-stage-cb9ff557977d-r5, U2 S+ = t01-stage-e357747c242e-r5, U2 S0 = t01-stage-ef730fe4927f-r5 (the second stage of a workload carries a T03_REPEAT tag so that it gets its own directory)",
+    "U2's common start is the incumbent of its root experiment (activation checkpoint off, a rewritten cross entropy, confirmed at 1.025 there), as the registered rule says; U1's is TorchTitan's default plan",
+    "no champion head-to-head was needed: no stage promoted anything"
+  ],
+  "other_gpu_seconds": {
+    "discarded-skills-increment-u1-s0-unmigrated-root": 8,
+    "direct-transfer baselines (sum of gpu_seconds in direct-transfers.json)": 1746
+  }
 }
