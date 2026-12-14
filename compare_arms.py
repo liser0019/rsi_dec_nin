@@ -30,6 +30,10 @@ COMPARED = (
     "gpu_seconds_total_including_controls_and_calibration",
     "model_tokens",
     "best_confirmed_speedup",
+    "confirmed_improvements_also_within_the_archived_bounds",
+    "proposals_identical_to_an_earlier_rejected_one",
+    "proposals_against_a_recorded_negative_result",
+    "skill_reuse_attempts",
 )
 
 
