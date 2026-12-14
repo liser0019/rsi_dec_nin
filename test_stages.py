@@ -527,7 +527,12 @@ class SkillTests(unittest.TestCase):
             "reused_skill": "auto-n11",
             "api_tokens": 0,
         }
-        later = {"id": "n04", "status": "verified"}
+        later = {
+            "id": "n04",
+            "status": "verified",
+            "formal": {"score": 1.1, "steady": 1.1},
+            "recipe": {"hypothesis": "h", "claim": "c", "hooks": {}},
+        }
         stages = {
             # Two arms of one stage each proposed an n04; a later stage carries both forward.
             "t01-stage-a": {
@@ -563,8 +568,13 @@ class SkillTests(unittest.TestCase):
         for module, name, value in ((export_evidence, "RUNS", runs), (export_evidence, "OUT", out)):
             self.addCleanup(setattr, module, name, getattr(module, name))
             setattr(module, name, value)
+        self.addCleanup(setattr, export_evidence, "RETAINED", export_evidence.RETAINED)
+        export_evidence.RETAINED = ["n04"]  # the retained implementations are exported too
         export_evidence.export()
         candidates = json.loads((out / "candidates.json").read_text())
+        self.assertEqual(
+            json.loads((out / "implementations" / "n04.json").read_text())["recipe"]["hooks"], {}
+        )
         self.assertEqual(
             [(c["stage"], c["arm"], c["id"]) for c in candidates],
             [("t01-stage-a", "extension", "n04"), ("t01-stage-a", "evolution", "n04")],

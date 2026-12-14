@@ -369,6 +369,8 @@ def export(gpu_report=None):
                     target.write_text(source.read_text())
                 else:
                     write(target, read(source))
+    for node_id, implementation in implementations.items():
+        write(OUT / "implementations" / f"{node_id}.json", implementation)
     for directory in stage_dirs():
         recorded = directory / "acceptance.json"
         if recorded.is_file():
