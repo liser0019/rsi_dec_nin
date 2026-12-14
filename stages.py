@@ -289,6 +289,9 @@ def resolve_base_plan(saved, parent_dir, anchor):
 
 
 class Stage(Campaign):
+    # What the model is given under each research strategy: explore works from the
+    # lessons and the record only, adapt also sees the skills' code as reference.
+    EXPERIENCE_FOR = {"explore": "text", "adapt": "code"}
     recipe_identity = staticmethod(stage_identity)
 
     def contract_meta(self):
@@ -1143,9 +1146,7 @@ class Stage(Campaign):
             write(self.path / f"proposal-{identifier}.json", msg)
         else:
             # explore works from the lessons and the record only; adapt also sees code.
-            msg = self.propose_stage(
-                arm, number, identifier, mode="text" if strategy == "explore" else strategy
-            )
+            msg = self.propose_stage(arm, number, identifier, mode=Stage.EXPERIENCE_FOR[strategy])
         # A gateway/auth outage must not silently burn the whole round budget. Only
         # genuine transport/auth failures count; a rejected *proposal* (validation
         # error) is a normal wasted turn, not an outage.

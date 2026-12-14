@@ -368,6 +368,80 @@
       }
     },
     {
+      "stage": "t01-stage-496bc1ff86a8-r7",
+      "arm": "extension",
+      "node": "n04",
+      "measured_against": "n03",
+      "passed_full_confirmation": true,
+      "holdout_data_passed": true,
+      "interrupted_restart_passed": true,
+      "review": "accept",
+      "pairs": [
+        {
+          "order": "BC",
+          "steady_speedup": 1.141492930327123,
+          "end_to_end_speedup": 1.008243436432794
+        },
+        {
+          "order": "CB",
+          "steady_speedup": 1.1443513991208318,
+          "end_to_end_speedup": 1.0031822624398565
+        },
+        {
+          "order": "BC",
+          "steady_speedup": 1.140921221659025,
+          "end_to_end_speedup": 1.0082316346839657
+        },
+        {
+          "order": "CB",
+          "steady_speedup": 1.1391236272605079,
+          "end_to_end_speedup": 1.014940301451875
+        }
+      ],
+      "aggregate": {
+        "steady": 1.1412070759930741,
+        "e2e": 1.0082375355583797,
+        "score": 1.1132793076796244
+      }
+    },
+    {
+      "stage": "t01-stage-496bc1ff86a8-r7",
+      "arm": "evolution",
+      "node": "e01",
+      "measured_against": "n03",
+      "passed_full_confirmation": true,
+      "holdout_data_passed": true,
+      "interrupted_restart_passed": true,
+      "review": "accept",
+      "pairs": [
+        {
+          "order": "BC",
+          "steady_speedup": 1.1320244168188698,
+          "end_to_end_speedup": 1.0248147043011506
+        },
+        {
+          "order": "CB",
+          "steady_speedup": 1.1288076385573753,
+          "end_to_end_speedup": 0.991792005698753
+        },
+        {
+          "order": "BC",
+          "steady_speedup": 1.150808899729563,
+          "end_to_end_speedup": 1.000073600444632
+        },
+        {
+          "order": "CB",
+          "steady_speedup": 1.1320529911316448,
+          "end_to_end_speedup": 1.0036550681717493
+        }
+      ],
+      "aggregate": {
+        "steady": 1.1320387039752573,
+        "e2e": 1.0018643343081908,
+        "score": 1.1047164058144854
+      }
+    },
+    {
       "stage": "t01-stage-9500da50f8e4-r11",
       "arm": "independent",
       "node": "d01",
@@ -1194,6 +1268,18 @@
       ],
       "steady_median": 1.4514884706251876,
       "end_to_end": 1.1597680090980726
+    },
+    {
+      "stage": "t01-stage-496bc1ff86a8-r7",
+      "implementation": "n04",
+      "pairs": [
+        1.4884785480109861,
+        1.483025786385812,
+        1.477117616635314,
+        1.497912815659119
+      ],
+      "steady_median": 1.485752167198399,
+      "end_to_end": 1.1693942977210703
     },
     {
       "stage": "t01-stage-a253b09f038a-r11",

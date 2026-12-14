@@ -791,6 +791,15 @@ class ReviewAndStrategyTests(unittest.TestCase):
         # The independent arm never benefits from reuse.
         self.assertEqual(stage.choose_strategy("independent", [])[0], "explore")
 
+    def test_every_strategy_the_controller_can_choose_has_a_valid_experience_mode(self):
+        from experiment.experience import EXPERIENCE_MODES
+        from stages import Stage
+
+        for strategy in ("reuse", "adapt", "explore"):
+            self.assertIn(strategy, {"reuse", *Stage.EXPERIENCE_FOR})
+        for mode in Stage.EXPERIENCE_FOR.values():
+            self.assertIn(mode, EXPERIENCE_MODES)
+
     def test_a_reused_skill_is_submitted_as_a_candidate_without_a_model_call(self):
         here = {"model": "1.7B", "batch": 1, "seq": 512, "speedup": 1.1}
         stage = self.strategy_stage([{"verified_uses": [here]}])
