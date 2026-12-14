@@ -945,6 +945,68 @@ class ReviewAndStrategyTests(unittest.TestCase):
         self.assertEqual((third["verdict"], reused), ("accept", True))
         self.assertEqual(len(calls), 2)
 
+    def test_the_second_review_is_sent_each_objection_with_its_quoted_code(self):
+        sent = []
+        leaf = types.ModuleType("dojo.core.solvers.llm_helpers.backends.lite_llm")
+        for name in [
+            "dojo",
+            "dojo.core",
+            "dojo.core.solvers",
+            "dojo.core.solvers.llm_helpers",
+            "dojo.core.solvers.llm_helpers.backends",
+            "dojo.core.solvers.llm_helpers.backends.lite_llm",
+        ]:
+            sys.modules[name] = types.ModuleType(name)
+            self.addCleanup(sys.modules.pop, name, None)
+        sys.modules["dojo.core.solvers.llm_helpers.backends.lite_llm"] = leaf
+        os.environ["OPENMLE_MODEL_ID"] = "test-reviewer"
+
+        class Client:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def query(self, messages, **kwargs):
+                sent.append(json.loads(messages[0]["content"].split("\n证据：\n", 1)[1]))
+                reply = json.loads(make_verdict("assigned_computation", "pass"))
+                reply["verdict"] = "accept"
+                reply["resolutions"] = {
+                    name: {
+                        "resolved": True,
+                        "reason": "the hook runs inside the timed window",
+                        "code": item["code"],
+                    }
+                    for name, item in objections.items()
+                }
+                return json.dumps(reply), {"total_tokens": 1}
+
+        make_verdict = self.verdict
+        leaf.LiteLLMClient = Client
+        source = (
+            "def loss(pred, labels):\n    owner = torch.repeat_interleave(torch.arange(3))\n    return 1\n"
+        )
+        objections = {
+            "performance_boundary": {
+                "result": "fail",
+                "code": "torch.repeat_interleave(torch.arange(3))",
+                "evidence": "the index tables are rebuilt on every call",
+            }
+        }
+        packet = {
+            "plan": {"hypothesis": "h", "claim": "c", "hooks": {"loss": source}},
+            "numerical": {},
+            "objections": objections,
+        }
+        review, reused = self.review.review_with(packet)
+        self.assertEqual((review["verdict"], reused), ("accept", False))
+        # What the model was actually sent, not what the controller passed on.
+        self.assertEqual(sent[0]["first_review_objections"], objections)
+        self.assertIn("torch.repeat_interleave(torch.arange(3))", json.dumps(sent[0], ensure_ascii=False))
+        self.assertIn("the index tables are rebuilt on every call", json.dumps(sent[0], ensure_ascii=False))
+        # An ordinary review carries no objections.
+        sent.clear()
+        self.review.review_with({**packet, "objections": None})
+        self.assertNotIn("first_review_objections", sent[0])
+
     def strategy_stage(self, validations):
         """A stage whose frozen snapshot holds one skill per validation record."""
         from stages import Stage

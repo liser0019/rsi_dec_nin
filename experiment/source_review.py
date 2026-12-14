@@ -116,7 +116,8 @@ def _normalise(text):
 RESULTS = ("pass", "fail", "unknown")
 # Bumped whenever what a review is asked, or how its answer is checked, changes. An
 # acceptance stored under older rules is not reused.
-REVIEW_RULES = "review-r2"
+# r3: a second review receives the first review's objections in its evidence.
+REVIEW_RULES = "review-r3"
 
 
 def check_states(numerical):
@@ -309,6 +310,8 @@ def review_with(packet, cache=None):
     sources = [str(value) for value in (packet["plan"].get("hooks") or {}).values()]
     objections = packet.get("objections")
     if objections:
+        # The second review is asked to deal with each objection; it has to see them.
+        evidence["first_review_objections"] = objections
         prompt_text += (
             "\n\n上一位审核员拒绝了这份候选，异议如下。你的任务是逐条处理这些异议，而不是重新给出一份完整审核："
             '对每一条异议，在 resolutions 中以该准则名为键给出 {"resolved": true 或 false, "reason": 说明, '
@@ -349,7 +352,12 @@ def review_with(packet, cache=None):
                     "请严格按格式重新输出：verdict 为 accept|reject|needs_evidence；criteria 只包含这四个准则名："
                     + ", ".join(CRITERIA)
                     + "；每项 result 只能是 pass、fail 或 unknown，并引用具体字段；result 为 fail 的项必须带有从候选源码中"
-                    "原样复制的 code 片段。",
+                    "原样复制的 code 片段。"
+                    + (
+                        "证据中 first_review_objections 的每一条异议，都必须在 resolutions 中有对应的处理。"
+                        if objections
+                        else ""
+                    ),
                 }
             )
             continue

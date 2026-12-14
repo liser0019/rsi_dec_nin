@@ -84,23 +84,46 @@ def recheck(stage_name, node_id, hook):
         },
         "timing": {"pairs": [pair["steady"] for pair in check["pairs"]], "aggregate": check["aggregate"]},
     }
-    # The optimizer replay, with where it comes from. Stages that predate the check
-    # did not run it; the same implementation may have been replayed on the same
-    # workload elsewhere (the skill transfer measurement), which is recorded as such
-    # and never presented as this stage's own measurement.
+    # The optimizer replay, with where it comes from. Some stages ran the check but
+    # did not save its numbers. Say which, from the controller the stage saved, and
+    # when the saved fresh-data run allows it, replay that run again and say so.
     replay = {"value": check.get("optimizer_replay"), "source": "measured in this stage"}
     if replay["value"] is None:
-        replay["source"] = "not run in this stage (it predates the optimizer replay check)"
+        saved = folder / "controller.py"
+        if saved.is_file():
+            code = saved.read_text()
+            calls = [i + 1 for i, line in enumerate(code.split("\n")) if "adamw_replay(actual" in line]
+            replay["source"] = "ran in this stage; its numbers were not saved"
+            replay["saved_in_stage"] = "no numerical result was saved in the stage record"
+            replay["what_ran"] = (
+                "the stage's saved controller.py calls the independent AdamW replay on the candidate at "
+                f"lines {calls} and raises when outside the allowed distance; the version did not store the distances"
+                if calls
+                else "the stage's saved controller.py holds no replay call on the candidate"
+            )
+        else:
+            replay["source"] = "not run and not saved in this stage"
+        fresh = folder / "trials" / f"gate-{node_id}-hold" / "audit.json"
+        if fresh.is_file():
+            from verify import adamw_replay
+
+            again = adamw_replay(json.loads(fresh.read_text()))
+            replay["recomputed_from_this_stage"] = {
+                "source": f"runs/{stage_name}/trials/gate-{node_id}-hold/audit.json, replayed again with verify.adamw_replay",
+                "max_fp32_ulp": again["max_fp32_ulp"],
+            }
         transfers = ROOT / "evidence" / "validation" / "skill-transfers.json"
         if transfers.is_file():
             for transfer in json.loads(transfers.read_text()):
                 if transfer.get("implementation_sha256") != digest:
                     continue
-                replay["same_code_measured_elsewhere"] = {
-                    "workload": transfer["workload"],
-                    "optimizer_replay": (transfer.get("numerics") or {}).get("optimizer_replay"),
-                    "source": "evidence/validation/skill-transfers.json: the identical implementation, replayed on that workload",
-                }
+                replay.setdefault("same_code_measured_elsewhere", []).append(
+                    {
+                        "workload": transfer["workload"],
+                        "optimizer_replay": (transfer.get("numerics") or {}).get("optimizer_replay"),
+                        "source": "evidence/validation/skill-transfers.json: the identical implementation, replayed on that workload",
+                    }
+                )
     config = ROOT / "我的ai信息.md"
     config = config if config.is_file() else ROOT.parent / "我的ai信息.md"
     agent = state["agent"]["id"]

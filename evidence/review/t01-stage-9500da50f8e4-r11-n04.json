@@ -40,7 +40,21 @@
     },
     "optimizer_replay": {
       "value": null,
-      "source": "not run in this stage (it predates the optimizer replay check)",
+      "saved_in_stage": "no numerical result was saved in the stage record",
+      "what_ran": "the stage's saved controller.py (sha256 1051688ebfb87097..., equal to the controller_sha256 in its campaign.json) calls the independent AdamW replay on the candidate at lines [1128, 1220] of controller.py (at the numerical audit and in the full confirmation) and raises when the recomputed values are outside the allowed distance; this candidate passed both steps, so the check ran and passed; the version did not store the returned distances",
+      "recomputed_from_this_stage": {
+        "source": "runs/t01-stage-9500da50f8e4-r11/trials/gate-n04-hold/audit.json, the fresh-data run of this stage; replayed again with verify.adamw_replay on 2026-12-14",
+        "max_fp32_ulp": {
+          "weight": 1.0,
+          "first_moment": 513.4,
+          "second_moment": 4.4
+        },
+        "checked_values": {
+          "weight": 160,
+          "first_moment": 192,
+          "second_moment": 192
+        }
+      },
       "same_code_measured_elsewhere": [
         {
           "workload": {
@@ -74,7 +88,8 @@
           },
           "source": "evidence/validation/skill-transfers.json: the identical implementation, replayed on that workload"
         }
-      ]
+      ],
+      "note": "the recomputation and the elsewhere results are supporting evidence; neither is a value recorded at the time"
     },
     "holdout_data": true,
     "interrupted_restart": true,
