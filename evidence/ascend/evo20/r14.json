@@ -1,0 +1,185 @@
+{
+  "model": "dashscope/deepseek-v4.1-flash",
+  "stage": "跨代组合",
+  "parent": "anchor",
+  "selection": {
+    "seed": 57,
+    "utilities": [
+      {
+        "id": "native",
+        "family": "baseline",
+        "novelty": 1.0,
+        "utility": 0.25,
+        "score": 0.0,
+        "delta": 0.0,
+        "probability": 0.03488281083143775
+      },
+      {
+        "id": "anchor",
+        "family": "forward+backward",
+        "novelty": 0.2672612419124244,
+        "utility": 1.419027770780253,
+        "score": 0.9522124603021469,
+        "delta": 1.0,
+        "probability": 0.1122829418693251
+      },
+      {
+        "id": "r01",
+        "family": "forward+backward",
+        "novelty": 0.2672612419124244,
+        "utility": 1.0216217663442286,
+        "score": 0.9540391221400611,
+        "delta": 0.0019183343151534522,
+        "probability": 0.07546099859638174
+      },
+      {
+        "id": "r02",
+        "family": "forward+backward",
+        "novelty": 0.2672612419124244,
+        "utility": 1.0241297155226305,
+        "score": 0.9558051911030296,
+        "delta": 0.003773034853737107,
+        "probability": 0.07565048846196804
+      },
+      {
+        "id": "r03",
+        "family": "forward+backward",
+        "novelty": 0.2672612419124244,
+        "utility": 1.0208774926803597,
+        "score": 0.9540621822022535,
+        "delta": 0.0,
+        "probability": 0.0754048558578497
+      },
+      {
+        "id": "r04",
+        "family": "forward+backward",
+        "novelty": 0.2672612419124244,
+        "utility": 1.0853262611708099,
+        "score": 0.9988990946162576,
+        "delta": 0.04902964019111502,
+        "probability": 0.0804246276012106
+      },
+      {
+        "id": "r05",
+        "family": "forward+backward",
+        "novelty": 0.2672612419124244,
+        "utility": 1.0849164330685062,
+        "score": 0.9996732694781899,
+        "delta": 0.04606963278052512,
+        "probability": 0.0803916740818027
+      },
+      {
+        "id": "r08",
+        "family": "forward+backward",
+        "novelty": 0.2672612419124244,
+        "utility": 1.0240126126367244,
+        "score": 0.9557227285977867,
+        "delta": 0.003686433902078995,
+        "probability": 0.0756416300901295
+      },
+      {
+        "id": "r09",
+        "family": "forward+backward",
+        "novelty": 0.2672612419124244,
+        "utility": 1.0169082047646858,
+        "score": 0.9500928942865796,
+        "delta": 0.0,
+        "probability": 0.0751061455006035
+      },
+      {
+        "id": "r10",
+        "family": "forward+backward",
+        "novelty": 0.2672612419124244,
+        "utility": 1.0123490045573713,
+        "score": 0.9455336940792652,
+        "delta": 0.0,
+        "probability": 0.0747645009512106
+      },
+      {
+        "id": "r11",
+        "family": "forward+backward",
+        "novelty": 0.2672612419124244,
+        "utility": 1.0896952068001737,
+        "score": 1.0,
+        "delta": 0.05719974080516865,
+        "probability": 0.08077676710550906
+      },
+      {
+        "id": "r12",
+        "family": "forward+backward",
+        "novelty": 0.2672612419124244,
+        "utility": 1.0831348747938154,
+        "score": 0.9973559455366786,
+        "delta": 0.04740904694757637,
+        "probability": 0.08024857913346868
+      },
+      {
+        "id": "r13",
+        "family": "forward+backward",
+        "novelty": 0.2672612419124244,
+        "utility": 1.0669976165413166,
+        "score": 0.999346236108375,
+        "delta": 0.002090174887088696,
+        "probability": 0.07896397991910302
+      }
+    ]
+  },
+  "attempts": [
+    {
+      "messages": [
+        {
+          "role": "system",
+          "content": "你是 OpenRSI 的昇腾双卡训练优化提案者。基于实测历史和父代，自主编写一个尚未测试的分片调度与优化器程序。目标固定每步4096 token，提高MFU、吞吐并降低稳态步时及P95；分数为相对anchor的吞吐比。不得修改数学定义，完整参数和AdamW两个矩必须逐位一致。失败和测量波动不能当作收益。各阶段耗时为单独审计同步值。\n只输出 JSON 对象，含 program 和 hypothesis（简短中文可验证假设）。program 仅有以下7个字段：\nf 和 b 各为三个0..3整数的数组，按前向层号0-11、12-23、24-35给每段指定前向和反向预取深度，0关闭。\nretain 整数0/1/2/4，指定最后几层在前向后保留已聚合权重。sum 布尔，指定以SUM与独立缩放完成FP32规约。\nopt 为dtensor原生、local本地分片、packed一维向量打包、bulk打包并批量回写、foreach批量算术之一。chunks 为1/2/4/8，仅packed或bulk可将大词表矩阵按首维分块，其他必须1。rms 布尔，控制残差路径的昇腾融合归一化。\n遵守本轮阶段约束，字段完整，不可复用已有完整程序。不返回代码围栏。"
+        },
+        {
+          "role": "user",
+          "content": "{\"work\": {\"model\": \"Qwen3\", \"layers\": 36, \"hidden_size\": 4096, \"intermediate_size\": 12288, \"vocab_size\": 151936, \"heads\": 32, \"kv_heads\": 8, \"seq\": 2048, \"batch\": 1, \"world_size\": 2, \"steps\": 10, \"warmup\": 2, \"seed\": 7123, \"dtype\": \"bf16\", \"head_dim\": 128, \"tied\": false, \"attention\": \"sdpa\"}, \"device\": \"2x Ascend950DT_9582\", \"history\": [{\"id\": \"native\", \"program\": {\"f\": [0, 0, 0], \"b\": [0, 0, 0], \"retain\": 0, \"opt\": \"dtensor\", \"chunks\": 1, \"sum\": false, \"rms\": false}, \"score\": 0.8087773781382177, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 1108.957, \"p95_ms\": 1130.934, \"tokens_s\": 3693.561, \"mfu_pct\": 20.187, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 210.85, \"backward_ms\": 778.51, \"clip_ms\": 25.13, \"optimizer_ms\": 113.28}}}, {\"id\": \"anchor\", \"program\": {\"f\": [2, 2, 2], \"b\": [2, 2, 2], \"retain\": 0, \"opt\": \"packed\", \"chunks\": 1, \"sum\": false, \"rms\": false}, \"score\": 1.0, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.899, \"p95_ms\": 898.799, \"tokens_s\": 4566.845, \"mfu_pct\": 24.96, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.7, \"backward_ms\": 568.02, \"clip_ms\": 30.81, \"optimizer_ms\": 105.39}}}, {\"id\": \"r01\", \"program\": {\"f\": [3, 3, 3], \"b\": [3, 3, 3], \"retain\": 0, \"sum\": false, \"opt\": \"packed\", \"chunks\": 1, \"rms\": false}, \"score\": 1.000366828917351, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.57, \"p95_ms\": 897.986, \"tokens_s\": 4568.52, \"mfu_pct\": 24.969, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.07, \"backward_ms\": 568.2, \"clip_ms\": 25.03, \"optimizer_ms\": 105.71}}}, {\"id\": \"r02\", \"program\": {\"f\": [3, 2, 2], \"b\": [2, 2, 3], \"retain\": 0, \"opt\": \"packed\", \"chunks\": 1, \"sum\": false, \"rms\": false}, \"score\": 1.0007214896171075, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.253, \"p95_ms\": 897.562, \"tokens_s\": 4570.14, \"mfu_pct\": 24.978, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.34, \"backward_ms\": 568.18, \"clip_ms\": 24.15, \"optimizer_ms\": 105.63}}}, {\"id\": \"r03\", \"program\": {\"f\": [3, 3, 2], \"b\": [2, 3, 3], \"retain\": 0, \"sum\": false, \"opt\": \"packed\", \"chunks\": 1, \"rms\": false}, \"score\": 1.0003714598224658, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.566, \"p95_ms\": 897.141, \"tokens_s\": 4568.542, \"mfu_pct\": 24.969, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 213.86, \"backward_ms\": 568.66, \"clip_ms\": 30.21, \"optimizer_ms\": 107.19}}}, {\"id\": \"r04\", \"program\": {\"f\": [2, 2, 2], \"b\": [2, 2, 2], \"retain\": 0, \"sum\": true, \"opt\": \"packed\", \"chunks\": 1, \"rms\": false}, \"score\": 1.0093755763462848, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 888.568, \"p95_ms\": 889.784, \"tokens_s\": 4609.662, \"mfu_pct\": 25.194, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.79, \"backward_ms\": 560.0, \"clip_ms\": 27.95, \"optimizer_ms\": 106.08}}}, {\"id\": \"r05\", \"program\": {\"f\": [3, 2, 2], \"b\": [2, 2, 3], \"retain\": 0, \"sum\": true, \"opt\": \"packed\", \"chunks\": 1, \"rms\": false}, \"score\": 1.009531045585609, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 888.432, \"p95_ms\": 889.647, \"tokens_s\": 4610.372, \"mfu_pct\": 25.198, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.57, \"backward_ms\": 560.13, \"clip_ms\": 29.88, \"optimizer_ms\": 105.62}}}, {\"id\": \"r06\", \"program\": {\"f\": [2, 2, 2], \"b\": [2, 2, 2], \"retain\": 0, \"opt\": \"bulk\", \"chunks\": 4, \"sum\": false, \"rms\": true}, \"score\": null, \"status\": \"numeric_failure\", \"metrics\": {\"stage_ms\": {}}}, {\"id\": \"r07\", \"program\": {\"f\": [2, 2, 2], \"b\": [2, 2, 2], \"retain\": 0, \"sum\": false, \"opt\": \"foreach\", \"chunks\": 1, \"rms\": false}, \"score\": null, \"status\": \"numeric_failure\", \"metrics\": {\"stage_ms\": {}}}, {\"id\": \"r08\", \"program\": {\"f\": [2, 2, 2], \"b\": [2, 2, 2], \"retain\": 0, \"sum\": false, \"opt\": \"packed\", \"chunks\": 2, \"rms\": false}, \"score\": 1.0007049295560757, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.267, \"p95_ms\": 897.18, \"tokens_s\": 4570.064, \"mfu_pct\": 24.977, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.64, \"backward_ms\": 568.18, \"clip_ms\": 27.85, \"optimizer_ms\": 105.76}}}, {\"id\": \"r09\", \"program\": {\"f\": [2, 2, 2], \"b\": [2, 2, 2], \"retain\": 0, \"sum\": false, \"opt\": \"packed\", \"chunks\": 4, \"rms\": false}, \"score\": 0.9995743502762217, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 897.281, \"p95_ms\": 898.356, \"tokens_s\": 4564.901, \"mfu_pct\": 24.949, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.23, \"backward_ms\": 568.19, \"clip_ms\": 25.37, \"optimizer_ms\": 106.07}}}, {\"id\": \"r10\", \"program\": {\"f\": [2, 2, 2], \"b\": [2, 2, 2], \"retain\": 0, \"sum\": false, \"opt\": \"local\", \"chunks\": 1, \"rms\": false}, \"score\": 0.998658774967578, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 898.104, \"p95_ms\": 898.668, \"tokens_s\": 4560.72, \"mfu_pct\": 24.926, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.24, \"backward_ms\": 568.26, \"clip_ms\": 41.86, \"optimizer_ms\": 105.8}}}, {\"id\": \"r11\", \"program\": {\"code\": \"(3 if i<12 else 2+(i%12)//10, 3 if i>=24 else 2+(i%12)//10)\", \"retain\": 0, \"opt\": \"packed\", \"chunks\": 1, \"sum\": true, \"rms\": false, \"f\": [3, 2, 2], \"b\": [2, 2, 3]}, \"score\": 1.0095966593741568, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 888.374, \"p95_ms\": 889.121, \"tokens_s\": 4610.672, \"mfu_pct\": 25.199, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 210.92, \"backward_ms\": 560.44, \"clip_ms\": 26.62, \"optimizer_ms\": 105.47}}}, {\"id\": \"r12\", \"program\": {\"code\": \"(3 if i<12 else (3 if (i%12)>8 else 2), 3 if i>=24 else (3 if (i%12)>8 else 2))\", \"retain\": 0, \"sum\": true, \"opt\": \"packed\", \"chunks\": 1, \"rms\": false, \"f\": [3, 2, 2], \"b\": [2, 2, 3]}, \"score\": 1.0090656822572839, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 888.841, \"p95_ms\": 890.247, \"tokens_s\": 4608.247, \"mfu_pct\": 25.186, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.26, \"backward_ms\": 560.53, \"clip_ms\": 26.22, \"optimizer_ms\": 105.51}}}, {\"id\": \"r13\", \"program\": {\"code\": \"(3 if i>=0 else 0, 3 if i>=0 else 0)\", \"retain\": 0, \"opt\": \"packed\", \"chunks\": 1, \"sum\": true, \"rms\": false, \"f\": [3, 3, 3], \"b\": [3, 3, 3]}, \"score\": 1.0094653709793426, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 888.489, \"p95_ms\": 889.25, \"tokens_s\": 4610.072, \"mfu_pct\": 25.196, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.37, \"backward_ms\": 560.21, \"clip_ms\": 23.84, \"optimizer_ms\": 105.47}}}], \"parent\": \"anchor\", \"stage\": \"跨代组合\", \"rule\": \"结合前两阶段的结果，自主组合不同通信和计算实现。本阶段覆盖基础字段要求。program 只交 code、retain、opt、chunks、sum、rms 六项，以 code 替代 f 和 b。\\n请自行编写逐层预取代码。code 是字符串，为一个 Python 二元组表达式，依次返回前向深度和反向深度。\\n唯一变量 i 为从0到35的当前层号。可用0到36的整数，+ - % // 比较和条件表达式 x if 条件 else y。\\n禁止函数调用、属性、and、or、导入、长代码。每个输出深度必须为0到3的整数，code 限320字符。\\n控制器逐层解析，不执行任意代码，并将0/12/24层的值记作 f、b。\", \"previous_error\": null, \"earlier_screen\": [{\"recipe\": {\"forward\": 0, \"backward\": 0, \"keep\": false, \"optimizer\": \"dtensor\", \"split_head\": false, \"partial\": false}, \"mfu\": 20.19, \"ms\": 1109.0, \"peak_gib\": 67.83}, {\"recipe\": {\"forward\": 1, \"backward\": 0, \"keep\": true, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": false}, \"mfu\": 4.51, \"ms\": 4962.67, \"peak_gib\": 80.77}, {\"recipe\": {\"forward\": 0, \"backward\": 0, \"keep\": false, \"optimizer\": \"dtensor\", \"split_head\": true, \"partial\": false}, \"mfu\": 20.17, \"ms\": 1109.91, \"peak_gib\": 67.83}, {\"recipe\": {\"forward\": 0, \"backward\": 0, \"keep\": false, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": false}, \"mfu\": 20.21, \"ms\": 1107.71, \"peak_gib\": 67.83}, {\"recipe\": {\"forward\": 1, \"backward\": 0, \"keep\": true, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": true}, \"mfu\": 4.85, \"ms\": 4612.1, \"peak_gib\": 74.3}, {\"recipe\": {\"forward\": 1, \"backward\": 1, \"keep\": false, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": false}, \"mfu\": 24.84, \"ms\": 901.11, \"peak_gib\": 67.83}, {\"recipe\": {\"forward\": 2, \"backward\": 2, \"keep\": false, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": false}, \"mfu\": 24.93, \"ms\": 897.99, \"peak_gib\": 67.83}], \"schedule_consumer\": \"def targets(p, i):\\n    \\\"\\\"\\\"Layer numbers are in forward order, also for the backward schedule.\\\"\\\"\\\"\\n    n=36-p['retain']\\n    f,b=schedule(p['code'])[i] if 'code' in p else (p['f'][i//12],p['b'][i//12])\\n    return (list(range(i+1,min(36,i+1+f))),\\n            [j for j in range(i-1,max(-1,i-1-b),-1) if j<n],i<n)\\n\"}"
+        }
+      ],
+      "reply": "",
+      "usage": {
+        "prompt_tokens": 3976,
+        "completion_tokens": 2048,
+        "total_tokens": 6024
+      },
+      "rejected": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "messages": [
+        {
+          "role": "system",
+          "content": "你是 OpenRSI 的昇腾双卡训练优化提案者。基于实测历史和父代，自主编写一个尚未测试的分片调度与优化器程序。目标固定每步4096 token，提高MFU、吞吐并降低稳态步时及P95；分数为相对anchor的吞吐比。不得修改数学定义，完整参数和AdamW两个矩必须逐位一致。失败和测量波动不能当作收益。各阶段耗时为单独审计同步值。\n只输出 JSON 对象，含 program 和 hypothesis（简短中文可验证假设）。program 仅有以下7个字段：\nf 和 b 各为三个0..3整数的数组，按前向层号0-11、12-23、24-35给每段指定前向和反向预取深度，0关闭。\nretain 整数0/1/2/4，指定最后几层在前向后保留已聚合权重。sum 布尔，指定以SUM与独立缩放完成FP32规约。\nopt 为dtensor原生、local本地分片、packed一维向量打包、bulk打包并批量回写、foreach批量算术之一。chunks 为1/2/4/8，仅packed或bulk可将大词表矩阵按首维分块，其他必须1。rms 布尔，控制残差路径的昇腾融合归一化。\n遵守本轮阶段约束，字段完整，不可复用已有完整程序。不返回代码围栏。"
+        },
+        {
+          "role": "user",
+          "content": "{\"work\": {\"model\": \"Qwen3\", \"layers\": 36, \"hidden_size\": 4096, \"intermediate_size\": 12288, \"vocab_size\": 151936, \"heads\": 32, \"kv_heads\": 8, \"seq\": 2048, \"batch\": 1, \"world_size\": 2, \"steps\": 10, \"warmup\": 2, \"seed\": 7123, \"dtype\": \"bf16\", \"head_dim\": 128, \"tied\": false, \"attention\": \"sdpa\"}, \"device\": \"2x Ascend950DT_9582\", \"history\": [{\"id\": \"native\", \"program\": {\"f\": [0, 0, 0], \"b\": [0, 0, 0], \"retain\": 0, \"opt\": \"dtensor\", \"chunks\": 1, \"sum\": false, \"rms\": false}, \"score\": 0.8087773781382177, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 1108.957, \"p95_ms\": 1130.934, \"tokens_s\": 3693.561, \"mfu_pct\": 20.187, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 210.85, \"backward_ms\": 778.51, \"clip_ms\": 25.13, \"optimizer_ms\": 113.28}}}, {\"id\": \"anchor\", \"program\": {\"f\": [2, 2, 2], \"b\": [2, 2, 2], \"retain\": 0, \"opt\": \"packed\", \"chunks\": 1, \"sum\": false, \"rms\": false}, \"score\": 1.0, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.899, \"p95_ms\": 898.799, \"tokens_s\": 4566.845, \"mfu_pct\": 24.96, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.7, \"backward_ms\": 568.02, \"clip_ms\": 30.81, \"optimizer_ms\": 105.39}}}, {\"id\": \"r01\", \"program\": {\"f\": [3, 3, 3], \"b\": [3, 3, 3], \"retain\": 0, \"sum\": false, \"opt\": \"packed\", \"chunks\": 1, \"rms\": false}, \"score\": 1.000366828917351, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.57, \"p95_ms\": 897.986, \"tokens_s\": 4568.52, \"mfu_pct\": 24.969, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.07, \"backward_ms\": 568.2, \"clip_ms\": 25.03, \"optimizer_ms\": 105.71}}}, {\"id\": \"r02\", \"program\": {\"f\": [3, 2, 2], \"b\": [2, 2, 3], \"retain\": 0, \"opt\": \"packed\", \"chunks\": 1, \"sum\": false, \"rms\": false}, \"score\": 1.0007214896171075, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.253, \"p95_ms\": 897.562, \"tokens_s\": 4570.14, \"mfu_pct\": 24.978, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.34, \"backward_ms\": 568.18, \"clip_ms\": 24.15, \"optimizer_ms\": 105.63}}}, {\"id\": \"r03\", \"program\": {\"f\": [3, 3, 2], \"b\": [2, 3, 3], \"retain\": 0, \"sum\": false, \"opt\": \"packed\", \"chunks\": 1, \"rms\": false}, \"score\": 1.0003714598224658, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.566, \"p95_ms\": 897.141, \"tokens_s\": 4568.542, \"mfu_pct\": 24.969, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 213.86, \"backward_ms\": 568.66, \"clip_ms\": 30.21, \"optimizer_ms\": 107.19}}}, {\"id\": \"r04\", \"program\": {\"f\": [2, 2, 2], \"b\": [2, 2, 2], \"retain\": 0, \"sum\": true, \"opt\": \"packed\", \"chunks\": 1, \"rms\": false}, \"score\": 1.0093755763462848, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 888.568, \"p95_ms\": 889.784, \"tokens_s\": 4609.662, \"mfu_pct\": 25.194, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.79, \"backward_ms\": 560.0, \"clip_ms\": 27.95, \"optimizer_ms\": 106.08}}}, {\"id\": \"r05\", \"program\": {\"f\": [3, 2, 2], \"b\": [2, 2, 3], \"retain\": 0, \"sum\": true, \"opt\": \"packed\", \"chunks\": 1, \"rms\": false}, \"score\": 1.009531045585609, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 888.432, \"p95_ms\": 889.647, \"tokens_s\": 4610.372, \"mfu_pct\": 25.198, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.57, \"backward_ms\": 560.13, \"clip_ms\": 29.88, \"optimizer_ms\": 105.62}}}, {\"id\": \"r06\", \"program\": {\"f\": [2, 2, 2], \"b\": [2, 2, 2], \"retain\": 0, \"opt\": \"bulk\", \"chunks\": 4, \"sum\": false, \"rms\": true}, \"score\": null, \"status\": \"numeric_failure\", \"metrics\": {\"stage_ms\": {}}}, {\"id\": \"r07\", \"program\": {\"f\": [2, 2, 2], \"b\": [2, 2, 2], \"retain\": 0, \"sum\": false, \"opt\": \"foreach\", \"chunks\": 1, \"rms\": false}, \"score\": null, \"status\": \"numeric_failure\", \"metrics\": {\"stage_ms\": {}}}, {\"id\": \"r08\", \"program\": {\"f\": [2, 2, 2], \"b\": [2, 2, 2], \"retain\": 0, \"sum\": false, \"opt\": \"packed\", \"chunks\": 2, \"rms\": false}, \"score\": 1.0007049295560757, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.267, \"p95_ms\": 897.18, \"tokens_s\": 4570.064, \"mfu_pct\": 24.977, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.64, \"backward_ms\": 568.18, \"clip_ms\": 27.85, \"optimizer_ms\": 105.76}}}, {\"id\": \"r09\", \"program\": {\"f\": [2, 2, 2], \"b\": [2, 2, 2], \"retain\": 0, \"sum\": false, \"opt\": \"packed\", \"chunks\": 4, \"rms\": false}, \"score\": 0.9995743502762217, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 897.281, \"p95_ms\": 898.356, \"tokens_s\": 4564.901, \"mfu_pct\": 24.949, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.23, \"backward_ms\": 568.19, \"clip_ms\": 25.37, \"optimizer_ms\": 106.07}}}, {\"id\": \"r10\", \"program\": {\"f\": [2, 2, 2], \"b\": [2, 2, 2], \"retain\": 0, \"sum\": false, \"opt\": \"local\", \"chunks\": 1, \"rms\": false}, \"score\": 0.998658774967578, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 898.104, \"p95_ms\": 898.668, \"tokens_s\": 4560.72, \"mfu_pct\": 24.926, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.24, \"backward_ms\": 568.26, \"clip_ms\": 41.86, \"optimizer_ms\": 105.8}}}, {\"id\": \"r11\", \"program\": {\"code\": \"(3 if i<12 else 2+(i%12)//10, 3 if i>=24 else 2+(i%12)//10)\", \"retain\": 0, \"opt\": \"packed\", \"chunks\": 1, \"sum\": true, \"rms\": false, \"f\": [3, 2, 2], \"b\": [2, 2, 3]}, \"score\": 1.0095966593741568, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 888.374, \"p95_ms\": 889.121, \"tokens_s\": 4610.672, \"mfu_pct\": 25.199, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 210.92, \"backward_ms\": 560.44, \"clip_ms\": 26.62, \"optimizer_ms\": 105.47}}}, {\"id\": \"r12\", \"program\": {\"code\": \"(3 if i<12 else (3 if (i%12)>8 else 2), 3 if i>=24 else (3 if (i%12)>8 else 2))\", \"retain\": 0, \"sum\": true, \"opt\": \"packed\", \"chunks\": 1, \"rms\": false, \"f\": [3, 2, 2], \"b\": [2, 2, 3]}, \"score\": 1.0090656822572839, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 888.841, \"p95_ms\": 890.247, \"tokens_s\": 4608.247, \"mfu_pct\": 25.186, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.26, \"backward_ms\": 560.53, \"clip_ms\": 26.22, \"optimizer_ms\": 105.51}}}, {\"id\": \"r13\", \"program\": {\"code\": \"(3 if i>=0 else 0, 3 if i>=0 else 0)\", \"retain\": 0, \"opt\": \"packed\", \"chunks\": 1, \"sum\": true, \"rms\": false, \"f\": [3, 3, 3], \"b\": [3, 3, 3]}, \"score\": 1.0094653709793426, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 888.489, \"p95_ms\": 889.25, \"tokens_s\": 4610.072, \"mfu_pct\": 25.196, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.37, \"backward_ms\": 560.21, \"clip_ms\": 23.84, \"optimizer_ms\": 105.47}}}], \"parent\": \"anchor\", \"stage\": \"跨代组合\", \"rule\": \"结合前两阶段的结果，自主组合不同通信和计算实现。本阶段覆盖基础字段要求。program 只交 code、retain、opt、chunks、sum、rms 六项，以 code 替代 f 和 b。\\n请自行编写逐层预取代码。code 是字符串，为一个 Python 二元组表达式，依次返回前向深度和反向深度。\\n唯一变量 i 为从0到35的当前层号。可用0到36的整数，+ - % // 比较和条件表达式 x if 条件 else y。\\n禁止函数调用、属性、and、or、导入、长代码。每个输出深度必须为0到3的整数，code 限320字符。\\n控制器逐层解析，不执行任意代码，并将0/12/24层的值记作 f、b。\", \"previous_error\": \"Expecting value: line 1 column 1 (char 0)\", \"earlier_screen\": [{\"recipe\": {\"forward\": 0, \"backward\": 0, \"keep\": false, \"optimizer\": \"dtensor\", \"split_head\": false, \"partial\": false}, \"mfu\": 20.19, \"ms\": 1109.0, \"peak_gib\": 67.83}, {\"recipe\": {\"forward\": 1, \"backward\": 0, \"keep\": true, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": false}, \"mfu\": 4.51, \"ms\": 4962.67, \"peak_gib\": 80.77}, {\"recipe\": {\"forward\": 0, \"backward\": 0, \"keep\": false, \"optimizer\": \"dtensor\", \"split_head\": true, \"partial\": false}, \"mfu\": 20.17, \"ms\": 1109.91, \"peak_gib\": 67.83}, {\"recipe\": {\"forward\": 0, \"backward\": 0, \"keep\": false, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": false}, \"mfu\": 20.21, \"ms\": 1107.71, \"peak_gib\": 67.83}, {\"recipe\": {\"forward\": 1, \"backward\": 0, \"keep\": true, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": true}, \"mfu\": 4.85, \"ms\": 4612.1, \"peak_gib\": 74.3}, {\"recipe\": {\"forward\": 1, \"backward\": 1, \"keep\": false, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": false}, \"mfu\": 24.84, \"ms\": 901.11, \"peak_gib\": 67.83}, {\"recipe\": {\"forward\": 2, \"backward\": 2, \"keep\": false, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": false}, \"mfu\": 24.93, \"ms\": 897.99, \"peak_gib\": 67.83}], \"schedule_consumer\": \"def targets(p, i):\\n    \\\"\\\"\\\"Layer numbers are in forward order, also for the backward schedule.\\\"\\\"\\\"\\n    n=36-p['retain']\\n    f,b=schedule(p['code'])[i] if 'code' in p else (p['f'][i//12],p['b'][i//12])\\n    return (list(range(i+1,min(36,i+1+f))),\\n            [j for j in range(i-1,max(-1,i-1-b),-1) if j<n],i<n)\\n\"}"
+        }
+      ],
+      "reply": "{\"program\":{\"code\":\"(3 if i < 24 else 2, 3 if i >= 24 else 2)\",\"retain\":0,\"opt\":\"packed\",\"chunks\":1,\"sum\":true,\"rms\":false},\"hypothesis\":\"沿用已验证稳定的 packed+单分块与 SUM 归约，并组合前向中前段深度3、反向末段深度3的逐层预取；预期保持逐位数值一致，稳态步时约888ms、P95下降且避免 rms/bulk 数值失败。\"}",
+      "usage": {
+        "prompt_tokens": 3990,
+        "completion_tokens": 2020,
+        "total_tokens": 6010
+      }
+    }
+  ],
+  "program": {
+    "code": "(3 if i < 24 else 2, 3 if i >= 24 else 2)",
+    "retain": 0,
+    "opt": "packed",
+    "chunks": 1,
+    "sum": true,
+    "rms": false,
+    "f": [
+      3,
+      3,
+      2
+    ],
+    "b": [
+      2,
+      2,
+      3
+    ]
+  },
+  "hypothesis": "沿用已验证稳定的 packed+单分块与 SUM 归约，并组合前向中前段深度3、反向末段深度3的逐层预取；预期保持逐位数值一致，稳态步时约888ms、P95下降且避免 rms/bulk 数值失败。"
+}

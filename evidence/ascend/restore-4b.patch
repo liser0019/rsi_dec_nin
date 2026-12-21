@@ -1,0 +1,1024 @@
+--- a/ascend/campaign.py
++++ b/ascend/campaign.py
+@@ -8,7 +8,7 @@
+ 
+ from ascend.evaluate import evaluate, paired
+ from ascend.propose import propose
+-from ascend.task import BASE, WORK, validate_recipe, validate_large, validate_eight
++from ascend.task import BASE, WORK, validate_recipe, validate_large
+ from evolve import scores, sha, write
+ 
+ WINDOWS = 3
+@@ -26,11 +26,11 @@
+                                       Path('experiment/contract.py'), Path('evolve.py')]}
+ 
+ 
+-def launch(folder, name, recipe, seed, reference=None, save=False, resume=None, *, cache=None, four=False, eight=False):
++def launch(folder, name, recipe, seed, reference=None, save=False, resume=None, *, cache=None, four=False):
+     large = cache is not None
+-    if ((four or eight) and not large) or (four and eight):
+-        raise ValueError('invalid model or missing cache')
+-    (validate_eight if eight else validate_large if large else validate_recipe)(recipe)
++    if four and not large:
++        raise ValueError('missing cache for 4B')
++    (validate_large if large else validate_recipe)(recipe)
+     out = folder / name
+     out.mkdir()
+     windows = 0 if resume else WINDOWS
+@@ -39,12 +39,6 @@
+            '--backward', str(recipe['backward'])]
+     if large:
+         cmd += ['--large', '--initial', str(cache / f'{seed}.pt'), '--optimizer', recipe['optimizer']]
+-        if eight:
+-            cmd.append('--eight')
+-            if recipe['split_head']:
+-                cmd.append('--split-head')
+-            if recipe['partial']:
+-                cmd.append('--partial')
+         if four:
+             cmd.append('--four')
+         if recipe['keep']:
+@@ -59,13 +53,11 @@
+     print(f'{name}: {recipe} seed={seed}', flush=True)
+     env = os.environ.copy()
+     env.pop("OPENMLE_LLM_API_KEY", None)
+-    if eight:
+-        env['PYTORCH_NPU_ALLOC_CONF'] = 'expandable_segments:True'
+     with (out / 'worker.log').open('w') as log:
+         with subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=log,
+                               stderr=subprocess.STDOUT) as p:
+             try:
+-                code = p.wait(timeout=1100 if eight else 780 if four else 400 if large else 180)
++                code = p.wait(timeout=780 if four else 400 if large else 180)
+             except subprocess.TimeoutExpired:
+                 p.terminate()
+                 # torchrun forwards TERM and reaps ranks. Stop the campaign on
+@@ -77,7 +69,7 @@
+                 raise
+     if code:
+         raise subprocess.CalledProcessError(code, cmd)
+-    summary = evaluate(out, recipe, seed, windows, reference, bool(resume), save, large=large, four=four, eight=eight)
++    summary = evaluate(out, recipe, seed, windows, reference, bool(resume), save, large=large, four=four)
+     write(out / 'verified.json', compact(summary))
+     if 'metrics' in summary:
+         m = summary['metrics']
+--- a/ascend/evaluate.py
++++ b/ascend/evaluate.py
+@@ -4,17 +4,17 @@
+ import re
+ 
+ from ascend import checks
+-from ascend.task import AUDIT, SPLIT, WORK, LARGE, FOUR, EIGHT, STAGES, validate_eight, validate_recipe, validate_large
++from ascend.task import AUDIT, SPLIT, WORK, LARGE, FOUR, validate_recipe, validate_large
+ from ascend.metrics import summarize
+ from evolve import read, scores
+ 
+ 
+ def evaluate(path, recipe, seed, windows, reference=None, restart=False, oracle=False, *, legacy=False,
+-             large=False, four=False, eight=False):
+-    if (four or eight) and not large or (four and eight):
+-        raise ValueError('invalid large model size')
+-    work = EIGHT if eight else FOUR if four else LARGE if large else WORK
+-    validate = validate_eight if eight else validate_large if large else validate_recipe
++             large=False, four=False):
++    if four and not large:
++        raise ValueError('four requires large')
++    work = FOUR if four else LARGE if large else WORK
++    validate = validate_large if large else validate_recipe
+     ranks = [read(path / f'rank{i}.json') for i in (0, 1)]
+     for i, rank in enumerate(ranks):
+         if (rank["rank"] != i or rank["recipe"] != validate(recipe)
+@@ -63,17 +63,6 @@
+         if reference and any(record[k] != reference['times'][i][k] for k in ('loss', 'norm')):
+             raise ValueError(f'training diverged in window {i}')
+     summary = dict(info=info, recipe=recipe, seed=seed, audit=audit, hashes=hashes, rows=actual, times=times)
+-    if eight:
+-        # Both ranks record the same three audit positions without sharing measurements.
+-        for rank in ranks:
+-            samples = rank.get('profile')
+-            if (not isinstance(samples, list) or len(samples) != AUDIT - SPLIT
+-                    or any(not isinstance(row, dict) or set(row) != set(STAGES)
+-                           or any(type(v) not in (int, float) or not math.isfinite(v) or v <= 0
+-                                  for v in row.values()) for row in samples)):
+-                raise ValueError('invalid 8B audit profile')
+-        summary['stage_ms'] = {k: statistics.median(
+-            max(r['profile'][i][k] for r in ranks) for i in range(AUDIT-SPLIT)) for k in STAGES}
+     if not legacy:
+         final = [r.get('final_state_sha256', '') for r in ranks]
+         if (any(not re.fullmatch('[a-f0-9]{64}', h) for h in final)
+--- a/ascend/large_propose.py
++++ b/ascend/large_propose.py
+@@ -1,9 +1,9 @@
+-"""Metric-driven OpenMLE-Evo proposals for the two-NPU Qwen3 benchmarks."""
++"""Metric-driven OpenMLE-Evo proposals for the two-NPU Qwen3-1.7B benchmark."""
+ import json
+ from collections import Counter
+ 
+ from ascend import propose as evo
+-from ascend.task import EIGHT, STAGES, FOUR, LARGE, LARGE_BASE, EIGHT_BASE, validate_large, validate_eight
++from ascend.task import FOUR, LARGE, LARGE_BASE, validate_large
+ 
+ # Search combined schedules first, but leave isolated changes for attribution.
+ # Retained weights need no second gather or backward prefetch.
+@@ -14,9 +14,6 @@
+ # The previous NPU campaign found foreach numerically different. Keep it out of 4B.
+ FOUR_GRID = [r for r in GRID if r['optimizer'] != 'foreach'] + [
+     dict(r, optimizer='packed') for r in GRID if r['optimizer'] == 'local']
+-EIGHT_GRID = [validate_eight(dict(r, split_head=split, partial=partial))
+-              for r in FOUR_GRID if r['optimizer'] != 'dtensor' or r == LARGE_BASE
+-              for split in (False, True) for partial in ((False, True) if r['keep'] else (False,))]
+ METRICS = ('mfu_pct', 'step_ms', 'p95_ms', 'tokens_s', 'peak_gib')
+ PROMPT = """你在两张昇腾 NPU 上优化 Qwen3-1.7B 的 FSDPTurbo 训练。以 parent 为起点，
+ 从 untried 中选出一个配置，逐位保持训练状态一致。提高 MFU (%) 和双卡总吞吐 (token/s)，
+@@ -41,49 +38,33 @@
+ 只返回 JSON 对象，包含 recipe（原样选一个 untried）与 hypothesis（一句可验证的中文预期）。"""
+ 
+ 
+-EIGHT_PROMPT = """你在两张 Ascend 950DT 上优化 Qwen3-8B 的 FSDPTurbo 训练。每卡一条 2048 token 序列。
+-固定工作量和完整状态逐位一致，提升 MFU 和双卡吞吐并降低步时、P95。score 为吞吐比，null 代表失败。
+-stage_ms 是在审计步分段同步的前向含损失、反向、裁剪、更新的毫秒中位数，仅作瓶颈提示，不参与排名。
+-历史第二项是 4B 入围配置迁移到 8B 的结果。local 为分片 AdamW，packed 合并一维向量。
+-keep=true 保留 BF16 权重节省反向通信，partial=true 只保留后 18 层，可减少约 6.5 GiB 显存。
+-8B 输入和输出不共享参数，split_head=true 把 6.22 亿参数的 lm_head 独立分片，尝试使输出头梯度规约与逐层反向重叠。
+-forward/backward 是预取深度。优先检验 split_head 是否降低反向时延。若全保留配置内存不足则改为 partial。
+-以 parent 为起点，结合实际反馈从 untried 选择一个方案。希望与当前最优做可解释的单项对照。
+-只返回 JSON 对象，包含 recipe（原样选取一个配置）和 hypothesis（一句可验证的中文预期）。"""
+-
+-
+-def _card(row, eight=False):
+-    recipe = (validate_eight if eight else validate_large)(row["recipe"])
++def _card(row):
++    recipe = validate_large(row["recipe"])
+     score = row["score"]
+     if score is not None and (not evo._number(score) or score <= 0):
+         raise ValueError("Invalid throughput ratio")
+     metrics = row.get("metrics") or {}
+     feedback = row.get("feedback")
+-    data = {k: metrics[k] for k in METRICS if evo._number(metrics.get(k))}
+-    if eight and isinstance(metrics.get("stage_ms"), dict):
+-        times = metrics["stage_ms"]
+-        data["stage_ms"] = {k: times[k] for k in STAGES if evo._number(times.get(k))}
+     return dict(recipe=recipe, score=score, feedback=feedback if feedback in evo.FEEDBACK else 'unknown',
+-                metrics=data)
++                metrics={k: metrics[k] for k in METRICS if evo._number(metrics.get(k))})
+ 
+ 
+ def propose(history, workload):
+     """Send only fixed workload fields, validated recipes and numeric measurements."""
+-    eight = workload == EIGHT
+-    if (not history or history[0]['recipe'] != (EIGHT_BASE if eight else LARGE_BASE) or history[0]['score'] is None
++    if (not history or history[0]['recipe'] != LARGE_BASE or history[0]['score'] is None
+             or len({h["id"] for h in history}) != len(history)):
+         raise ValueError("Missing baseline or invalid history")
+-    cards = [_card(row, eight) for row in history]
++    cards = [_card(row) for row in history]
+     four = workload == FOUR
+-    grid = EIGHT_GRID if eight else FOUR_GRID if four else GRID
++    grid = FOUR_GRID if four else GRID
+     untried = [r for r in grid if all(r != row['recipe'] for row in cards)]
+     if not untried:
+         raise ValueError("Large-model grid exhausted")
+     parent, selection = evo._select(history)
+-    safe = {k: v for k, v in (EIGHT if eight else FOUR if four else LARGE).items() if workload.get(k) == v}
++    safe = {k: v for k, v in (FOUR if four else LARGE).items() if workload.get(k) == v}
+     payload = dict(workload=safe, history=cards, untried=untried,
+                    parent=next(h['recipe'] for h in history if h['id'] == parent))
+-    messages = [dict(role='system', content=EIGHT_PROMPT if eight else FOUR_PROMPT if four else PROMPT),
++    messages = [dict(role='system', content=FOUR_PROMPT if four else PROMPT),
+                 dict(role='user', content=json.dumps(payload, allow_nan=False))]
+     usage = Counter()
+     for attempt in (1, 2):
+@@ -92,7 +73,7 @@
+         try:
+             result = json.loads(content.removeprefix('```json').removesuffix('```').strip())
+             if (type(result) is dict and result.keys() == {'recipe', 'hypothesis'}
+-                    and (validate_eight if eight else validate_large)(result['recipe']) in untried
++                    and validate_large(result['recipe']) in untried
+                     and isinstance(result['hypothesis'], str) and 0 < len(result['hypothesis'].strip()) <= 512):
+                 return dict(**result, parent=parent, operation='Improve', usage=dict(usage),
+                             selection=selection, model=evo.MODEL, attempts=attempt)
+--- a/ascend/perf.py
++++ b/ascend/perf.py
+@@ -10,9 +10,9 @@
+ 
+ from ascend.campaign import SEED, HOLDOUT, WINDOWS, ask, compact, fingerprints, launch
+ from ascend.evaluate import evaluate
+-from ascend.large_propose import EIGHT_GRID, FOUR_GRID, GRID, propose
++from ascend.large_propose import FOUR_GRID, GRID, propose
+ from ascend.metrics import summarize
+-from ascend.task import EIGHT, EIGHT_BASE, EIGHT_PARAMS, FOUR_WINNER, STAGES, FOUR, INCUMBENT, LARGE, LARGE_BASE
++from ascend.task import FOUR, INCUMBENT, LARGE, LARGE_BASE
+ from evolve import read, write
+ 
+ 
+@@ -22,12 +22,9 @@
+            run['seed'] != runs[0]['seed'] for run in runs):
+         raise ValueError('Cannot pool different workloads or configurations')
+     # Each run was validated against its exact, fixed shape by evaluate.
+-    work = {EIGHT_PARAMS: EIGHT, 4_022_468_096: FOUR}.get(info['nparams'], LARGE)
+-    metrics = summarize(work, [t for run in runs for t in run['times']], info['nparams'],
++    work = FOUR if info['nparams'] == 4_022_468_096 else LARGE
++    return summarize(work, [t for run in runs for t in run['times']], info['nparams'],
+                      info['device'], info['cube_cores'])
+-    if work == EIGHT:
+-        metrics['stage_ms'] = {k: statistics.median(r['stage_ms'][k] for r in runs) for k in STAGES}
+-    return metrics
+ 
+ 
+ def delta(a, b):
+@@ -57,59 +54,24 @@
+                 combined=combined, passed=passed)
+ 
+ 
+-def extension_trials(screen):
+-    """Retry unfinished 8B trials and isolate retention and prefetch effects."""
+-    if screen['work'] != EIGHT or not screen.get('screen_only') or not screen.get('trials'):
+-        raise ValueError('expected an 8B screening archive')
+-    trials = [dict(id=t['id'], proposal=t['proposal']) if t.get('failure') == 'runtime_error'
+-              else t for t in screen['trials']]
+-    for recipe, hypothesis in (
+-        (dict(FOUR_WINNER, partial=True), '仅保留后 18 层，检查能否缓解全保留的时延退化。'),
+-        (dict(EIGHT_BASE, optimizer='packed', forward=1, backward=1),
+-         '全量重新分片，前后向各预取一层，检查能否减少反向等待。'),
+-        (dict(EIGHT_BASE, optimizer='packed', forward=2, backward=2),
+-         '将前后向预取深度同时提高到两层，检查通信重叠和显存的权衡。'),
+-    ):
+-        if all(t['proposal']['recipe'] != recipe for t in trials):
+-            trials.append(dict(id=f'trial{len(trials)+1}', proposal=dict(recipe=recipe, parent='base',
+-                                operation='Ablation', hypothesis=hypothesis)))
+-    return trials
+-
+-
+ def run(folder, rounds, *, secret=None, archive=None, cache=None, four=False,
+-        screen_only=False, screening=None, eight=False, extend=False):
++        screen_only=False, screening=None):
+     """Use identical decision logic on live measurements and archived rank files."""
+     offline = archive is not None
+-    if four and eight:
+-        raise ValueError('ambiguous model')
+-    staged = four or eight
+-    if extend and (offline or not eight or not screen_only or screening is None):
+-        raise ValueError('extension requires a previous 8B screening')
+-    if screen_only and (not staged or not rounds or (screening is not None and not extend)):
+-        raise ValueError('screen-only requires a new 4B or 8B search')
+-    if screening is not None and (offline or not staged or not rounds):
++    if screen_only and (not four or not rounds or screening is not None):
++        raise ValueError('screen-only requires a new 4B search')
++    if screening is not None and (offline or not four or not rounds):
+         raise ValueError('invalid screening input')
+     source = read(screening/'campaign.json') if screening is not None else None
+-    work = EIGHT if eight else FOUR if four else LARGE
+-    grid = EIGHT_GRID if eight else FOUR_GRID if four else GRID
+-    native = EIGHT_BASE if eight else LARGE_BASE
+-    size = {'eight': True} if eight else {'four': True} if four else {}
+-    state = dict(version=5 if eight else 4 if four else 3, work=work, files=archive['files'] if offline else fingerprints(),
++    work = FOUR if four else LARGE
++    grid = FOUR_GRID if four else GRID
++    state = dict(version=4 if four else 3, work=work, files=archive['files'] if offline else fingerprints(),
+                  rounds=rounds, history=[], trials=[], accepted='base', complete=False)
+ 
+-    reused = set()
+-    prior = archive if offline else source
+-    proposals = prior['trials'] if prior is not None else []
+     if source is not None:
+-        count = source['rounds']
+-        if (source['work'] != work or not source.get('finalist')
+-                or len(source['trials']) != count + 1 or len(source['history']) != count + 2):
++        if (source['work'] != FOUR or source['rounds'] != rounds or not source.get('finalist')
++                or len(source['trials']) != rounds + 1 or len(source['history']) != rounds + 2):
+             raise ValueError('screening incomplete or from another model')
+-        if extend:
+-            replay(screening)
+-            proposals = extension_trials(source)
+-        if len(proposals) != rounds + 1:
+-            raise ValueError('incorrect screening length')
+         # Re-evaluate both ranks before allocating any worker. A controller update
+         # can add this feature without changing training or metric definitions.
+         for path in ('ascend/worker.py', 'ascend/task.py', 'ascend/optim.py', 'ascend/metrics.py',
+@@ -118,14 +80,7 @@
+             if state['files'][path] != source['files'].get(path):
+                 raise ValueError('incompatible screening source: ' + path)
+         state['screening_files'] = source['files']
+-        names = ['base', 'restart', 'repeat']
+-        if not extend and 'bridge' in source:
+-            names.append('bridge')
+-        for i, trial in enumerate(source['trials']):
+-            if not extend or trial.get('failure') != 'runtime_error':
+-                names.append(f'trial{i+1}')
+-        for name in names:
+-            reused.add(name)
++        for name in ['base', 'restart', 'repeat'] + [f'trial{i+1}' for i in range(rounds+1)]:
+             (folder/name).mkdir()
+             for key in ['rank0.json', 'rank1.json', 'verified.json']:
+                 src = screening/name/key
+@@ -139,45 +94,37 @@
+             write(folder / 'campaign.json', state)
+ 
+     def measure(name, recipe, seed, ref=None, save=False, resume=None):
+-        if offline or name in reused:
++        if offline or (source is not None and not name.startswith('confirm_')):
+             result = evaluate(folder / name, recipe, seed, 0 if resume else WINDOWS, ref,
+-                              bool(resume), save, large=True, **size)
++                              bool(resume), save, large=True, four=four)
+             if compact(result) != read(folder/name/'verified.json'):
+                 raise AssertionError(f'{name}: archived summary differs')
+         else:
+             if fingerprints() != state['files']:
+                 raise RuntimeError('source changed before measurement')
+-            result = launch(folder, name, recipe, seed, ref, save, resume, cache=cache, **size)
++            result = launch(folder, name, recipe, seed, ref, save, resume, cache=cache, **({"four": True} if four else {}))
+             if fingerprints() != state['files']:
+                 raise RuntimeError('source changed during measurement')
+         return result
+ 
+     persist()
+-    base = measure('base', native, SEED, save=True)
+-    measure('restart', native, SEED, base, resume='base')
+-    repeat = measure('repeat', native, SEED, base)
++    base = measure('base', LARGE_BASE, SEED, save=True)
++    measure('restart', LARGE_BASE, SEED, base, resume='base')
++    repeat = measure('repeat', LARGE_BASE, SEED, base)
+     gate = noise_threshold(base, repeat)
+     state.update(threshold=gate, aa=delta(pooled(base), pooled(repeat)))
+     print(f"A/A={state['aa']['score']:.5f} threshold={gate:.5f}", flush=True)
+-    if extend or (prior is not None and 'bridge' in prior):
+-        bridge = measure('bridge', native, SEED, base)
+-        state['bridge'] = delta(pooled(repeat), pooled(bridge))
+-        if abs(state['bridge']['score'] - 1) > gate - 1:
+-            raise ValueError('baseline drift between leases exceeds the screening threshold')
+-        if not extend and prior['bridge'] != state['bridge']:
+-            raise ValueError('inter-lease baseline differs on replay')
+     history = state['history']
+-    history.append(dict(id='base', recipe=native, parent=None, score=1.,
++    history.append(dict(id='base', recipe=LARGE_BASE, parent=None, score=1.,
+                         feedback='passed', metrics=pooled(repeat)))
+     persist()
+-    # For the staged models, first transfer the previous winner, then ask for new candidates.
+-    transfer = int(staged and rounds > 0)
++    # In 4B search, first transfer the previous winner, then ask for new candidates.
++    transfer = int(four and rounds > 0)
+     for i in range(rounds + transfer):
+         name = f'trial{i+1}'
+-        logged = proposals[i] if prior is not None else None
++        logged = (archive if offline else source)['trials'][i] if offline or source is not None else None
+         if i < transfer:
+-            p = dict(recipe=FOUR_WINNER if eight else INCUMBENT, parent='base', operation='Transfer',
+-                     source='perf-4b/trial3' if eight else 'perf-1p7b/trial2')
++            p = dict(recipe=INCUMBENT, parent='base', operation='Transfer', source='perf-1p7b/trial2')
+         else:
+             p = logged['proposal'] if logged is not None else ask(history, work, secret, propose)
+         recipe = p['recipe']
+@@ -211,7 +158,7 @@
+             raise RuntimeError('no valid candidate')
+         best = max(eligible, key=lambda h: h['score'])
+         state['finalist'] = best['id']
+-        if source is not None and not extend and any(source[k] != state[k] for k in
++        if source is not None and any(source[k] != state[k] for k in
+                                       ('history', 'trials', 'aa', 'threshold', 'finalist')):
+             raise ValueError('screening decision differs on replay')
+         if screen_only:
+@@ -222,10 +169,10 @@
+             return state
+         persist()
+         recipe = best['recipe']
+-        a1 = measure('confirm_a1', native, HOLDOUT)
++        a1 = measure('confirm_a1', LARGE_BASE, HOLDOUT)
+         b1 = measure('confirm_b1', recipe, HOLDOUT, a1, save=True)
+         b2 = measure('confirm_b2', recipe, HOLDOUT, a1)
+-        a2 = measure('confirm_a2', native, HOLDOUT, a1)
++        a2 = measure('confirm_a2', LARGE_BASE, HOLDOUT, a1)
+         measure('confirm_restart', recipe, HOLDOUT, b1, resume='confirm_b1')
+         result = confirm(a1, b1, b2, a2, best['score'], gate)
+         state['confirmation'] = result
+@@ -241,21 +188,19 @@
+ 
+ def replay(folder):
+     archive = read(folder / 'campaign.json')
+-    return run(folder, archive['rounds'], archive=archive, four=archive['work'] == FOUR, eight=archive['work'] == EIGHT,
++    return run(folder, archive['rounds'], archive=archive, four=archive['work'] == FOUR,
+                screen_only=archive.get('screen_only', False))
+ 
+ 
+ def main():
+     parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument('folder', type=Path)
+-    parser.add_argument('--model', choices=('1.7b', '4b', '8b'), default='1.7b')
+-    parser.add_argument('--initial-dir', type=Path)
++    parser.add_argument('--model', choices=('1.7b', '4b'), default='1.7b')
+     parser.add_argument('--rounds', type=int, choices=range(4), default=0)
+     stage = parser.add_mutually_exclusive_group()
+     stage.add_argument('--replay', action='store_true')
+     stage.add_argument('--screen-only', action='store_true')
+     stage.add_argument('--confirm-from', type=Path)
+-    stage.add_argument('--extend-from', type=Path)
+     args = parser.parse_args()
+     if args.replay:
+         replay(args.folder)
+@@ -265,36 +210,20 @@
+         parser.error('start via bash ascend/run.sh perf')
+     if args.confirm_from is not None:
+         args.rounds = read(args.confirm_from/'campaign.json')['rounds']
+-        if args.rounds not in range(1, 7 if args.model == '8b' else 4) or args.model not in ('4b', '8b'):
+-            parser.error('a complete 4B or 8B screening is required')
+-    if args.extend_from is not None:
+-        if args.model != '8b' or args.rounds:
+-            parser.error('use --model 8b and omit --rounds when extending')
+-        args.rounds = len(extension_trials(read(args.extend_from/'campaign.json'))) - 1
+-        args.screen_only = True
+-    if args.screen_only and (args.model not in ('4b', '8b') or not args.rounds):
+-        parser.error('--screen-only requires --model 4b or 8b and --rounds 1..3')
++        if args.rounds not in range(1, 4) or args.model != '4b':
++            parser.error('a complete 4B screening is required')
++    if args.screen_only and (args.model != '4b' or not args.rounds):
++        parser.error('--screen-only requires --model 4b and --rounds 1..3')
+     key = os.environ.pop('OPENMLE_LLM_API_KEY', '')
+-    if args.rounds and args.confirm_from is None and args.extend_from is None and not key:
++    if args.rounds and args.confirm_from is None and not key:
+         key = sys.stdin.readline().strip()
+         if not key:
+             parser.error('missing gateway key on stdin')
+     os.environ['OMP_NUM_THREADS'] = '6'
+     args.folder.mkdir(parents=True, exist_ok=False)
+     with tempfile.TemporaryDirectory(dir=args.folder) as temp:
+-        if args.initial_dir is not None:
+-            if args.model != '8b':
+-                parser.error('--initial-dir requires --model 8b')
+-            seeds = ([HOLDOUT] if args.confirm_from else [SEED] if args.screen_only or not args.rounds
+-                     else [SEED, HOLDOUT])
+-            for seed in seeds:
+-                initial = args.initial_dir / f'{seed}.pt'
+-                if not initial.is_file():
+-                    parser.error(f'missing CPU initialization {initial}')
+-                (Path(temp)/initial.name).symlink_to(initial.resolve())
+-        run(args.folder, args.rounds, secret=key, cache=Path(temp), four=args.model == '4b', eight=args.model == '8b',
+-            screen_only=args.screen_only, screening=args.confirm_from or args.extend_from,
+-            extend=args.extend_from is not None)
++        run(args.folder, args.rounds, secret=key, cache=Path(temp), four=args.model == '4b',
++            screen_only=args.screen_only, screening=args.confirm_from)
+ 
+ 
+ if __name__ == '__main__':
+--- a/ascend/report.py
++++ b/ascend/report.py
+@@ -8,7 +8,6 @@
+ from pathlib import Path
+ 
+ from ascend.metrics import summarize
+-from ascend.task import EIGHT, STAGES
+ 
+ 
+ def safe(value):
+@@ -34,15 +33,12 @@
+         return '—'
+     impl = {'dtensor': 'DTensor', 'local': '本地分片', 'foreach': 'Foreach', 'packed': '向量打包'}.get(config['optimizer'], '未知')
+     keep = '保留权重' if config['keep'] else '重新分片'
+-    if config.get('partial'):
+-        keep = '保留后 18 层'
+-    head = ' · 独立输出头' if config.get('split_head') else ''
+-    return f'{impl} · {keep}{head} · {safe(config["forward"])}/{safe(config["backward"])}'
++    return f'{impl} · {keep} · {safe(config["forward"])}/{safe(config["backward"])}'
+ 
+ 
+ def load_run(folder, name, work):
+     # Only the trusted schema can select a local directory. Never use response text as a path.
+-    if not re.fullmatch(r'base|repeat|bridge|trial[1-9]\d*|confirm_[ab][12]', name):
++    if not re.fullmatch(r'base|repeat|trial[1-9]\d*|confirm_[ab][12]', name):
+         raise ValueError('invalid run name')
+     verified = folder / name / 'verified.json'
+     raw = folder / name / 'rank0.json'
+@@ -51,10 +47,7 @@
+     run = read(verified if verified.is_file() else raw)
+     info = run.get('info', run)
+     if run.get('times'):
+-        stages = run.get('stage_ms') or (run.get('metrics') or {}).get('stage_ms')
+         run['metrics'] = summarize(work, run['times'], info['nparams'], info['device'], info['cube_cores'])
+-        if stages:
+-            run['metrics']['stage_ms'] = stages
+     return run
+ 
+ 
+@@ -137,57 +130,17 @@
+     return ''.join(out) + '</tbody></table></div>'
+ 
+ 
+-def stage_plot(runs):
+-    """Show absolute audit-stage times on a shared scale, separately from steady timing."""
+-    rows = []
+-    for title, run, _, _ in runs:
+-        stages = (run.get('metrics') or {}).get('stage_ms') or {}
+-        values = [stages.get(k) for k in STAGES]
+-        if all(type(v) in (int, float) and math.isfinite(v) and v >= 0 for v in values) and sum(values):
+-            rows.append((title, values))
+-    if not rows:
+-        return ''
+-    colors = ('#4876a5', '#00796d', '#d0933c', '#8667a7')
+-    scale = 470 / max(sum(values) for _, values in rows)
+-    svg = [f'<svg role="img" aria-label="审计阶段耗时，单位毫秒" viewBox="0 0 1000 {36+34*len(rows)}">']
+-    for j, (label, color) in enumerate(zip(('前向', '反向', '梯度裁剪', '优化器'), colors)):
+-        svg.append(f'<rect x="{632+94*j}" y="7" width="10" height="10" fill="{color}" rx="2"/>'
+-                   f'<text x="{705+94*j}" y="17" text-anchor="end">{label}</text>')
+-    for i, (title, values) in enumerate(rows):
+-        x, y = 130., 41+34*i
+-        svg.append(f'<text x="1" y="{y+4}" style="font-weight:650">{safe(title)}</text>')
+-        for j, (ms, color) in enumerate(zip(values, colors)):
+-            width = scale * ms
+-            svg.append(f'<rect x="{x:.2f}" y="{y-8}" width="{width:.2f}" height="16" fill="{color}"/>'
+-                       f'<text x="{705+94*j}" y="{y+4}" text-anchor="end">{ms:.2f}</text>')
+-            x += width
+-    return ('<h3>审计阶段耗时 · 毫秒</h3><div class="scroll">' + ''.join(svg) +
+-            '</svg></div><p class="note">第 4–6 步在各阶段边界同步，先取两卡较慢值，再取三步中位数。'
+-            '图中耗时用于定位瓶颈，单独计量，未纳入稳态步时与排名。</p>')
+-
+-
+-def panel(identifier, title, compare, base, candidate, rows, note, eight=False):
+-    plot = latency_plot(rows)
+-    if eight and identifier == 'screening' and base.get('step_ms'):
+-        limit = 2 * base['step_ms']
+-        measured = [r for r in rows if r[1].get('times')]
+-        near = [r for r in measured if r[1]['metrics']['step_ms'] <= limit]
+-        if 1 < len(near) < len(measured):
+-            plot = ('<p class="note">局部图展示步时不超过重复基线两倍的配置。下方可展开全部配置。</p>'
+-                    + latency_plot(near) + '<details><summary>查看完整时延范围</summary>'
+-                    + plot + '</details>')
++def panel(identifier, title, compare, base, candidate, rows, note):
+     return (f'<section id="{identifier}"><div class="line"><h2>{safe(title)}</h2>'
+             f'<span>{safe(compare)}</span></div>{indicators(base, candidate)}'
+             f'<p class="detail">{safe(note)}</p><div class="panel">{run_table(rows)}'
+             '<p class="note">预取按前向 / 反向层数标记。峰值为窗口内单卡已分配显存的最大值。</p>'
+-            f'{stage_plot(rows) if eight else ""}'
+-            f'<h3>逐步时延分布</h3>{plot}</div></section>')
++            f'<h3>逐步时延分布</h3>{latency_plot(rows)}</div></section>')
+ 
+ 
+ def render(folder):
+     state = read(folder / 'campaign.json')
+     w = state['work']
+-    eight = w['layers'] == EIGHT['layers'] and w['hidden_size'] == EIGHT['hidden_size']
+     confirmed = state.get('confirmation') or {}
+     finalist = state.get('finalist')
+     gate = state.get('threshold')
+@@ -197,8 +150,6 @@
+     info = first.get('info', first)
+     baseline = repeat.get('metrics') or history.get('base', {}).get('metrics') or first.get('metrics') or {}
+     rows = [('首次基线', first, False, 'A/A 对照'), ('重复基线', repeat, False, '初筛参照')]
+-    if 'bridge' in state:
+-        rows.append(('换卡基线', load_run(folder, 'bridge', w), False, percent(state['bridge']['score'])))
+     candidates = {}
+     transferred = any(t['proposal'].get('operation') == 'Transfer' for t in state['trials'])
+     for index, trial in enumerate(state['trials']):
+@@ -215,9 +166,7 @@
+             candidates[key] = row
+         row.setdefault('recipe', trial['proposal']['recipe'])
+         label = key
+-        if trial['proposal'].get('operation') == 'Ablation':
+-            label += ' 对照'
+-        elif transferred:
++        if transferred:
+             label += ' 迁移' if index == 0 else f' AI {index}'
+         rows.append((label, row, True, msg))
+     if not finalist and candidates:
+@@ -229,15 +178,12 @@
+     note = (f'初筛种子 {w["seed"]}。重复基线相对首次基线的吞吐变化为 {percent(aa)}，'
+             f'本轮晋级门槛为 {percent(gate)}。候选列的变化均以重复基线为参照。')
+     if transferred:
+-        transfer = '4B 入围方案迁移到 8B' if eight else '1.7B 入围方案迁移到 4B'
+-        note += f' trial1 将 {transfer}，标注 AI 的候选由模型根据本轮实测提出。'
+-        if 'bridge' in state:
+-            note += ' 换卡基线用于检查跨租约波动。对照组由控制器预设。'
++        note += ' trial1 将 1.7B 入围方案迁移到 4B，后续候选由 AI 根据本轮实测提出。'
+         prior = history.get('trial1', {}).get('score')
+-        if prior and score and finalist != 'trial1' and not eight:
++        if prior and score and finalist != 'trial1':
+             note += f' {finalist} 比迁移方案的初筛吞吐变化为 {percent(score / prior)}，两者未直接交叉复测。'
+     screen = panel('screening', label, f'初筛吞吐变化 {percent(score)}',
+-                   baseline, best.get('metrics') or {}, rows, note, eight)
++                   baseline, best.get('metrics') or {}, rows, note)
+     tab, review = '', ''
+     if confirmed:
+         a, b = confirmed['baseline'], confirmed['candidate']
+@@ -251,10 +197,8 @@
+         seed = holdout[0][1].get('seed', '—')
+         note = (f'复测种子 {seed}，正序 A1 → B1 吞吐变化 {percent(ab)}，反序 B2 → A2 吞吐变化 '
+                 f'{percent(ba)}。每组汇总 {a["step_samples"]} 个稳态步样本，合并窗口后重新取中位数。')
+-        if eight and state.get('complete') and (folder/'confirm_restart'/'verified.json').exists():
+-            note += ' 双卡首步梯度参考、完整参数与 AdamW 状态校验、检查点恢复均通过。'
+         review = panel('confirmation', f'{finalist} 对比基线', f'交叉复测吞吐变化 {percent(pooled)}',
+-                       a, b, holdout, note, eight)
++                       a, b, holdout, note)
+         tab = '<label for="review">交叉复测 · ABBA</label>'
+     decision = '初筛完成 · 待复测' if state.get('screen_only') else '实验进行中'
+     if state.get('complete'):
+@@ -268,7 +212,7 @@
+             '复测 P95 步时升幅最多 5%。')
+     shape = (f'{w["layers"]} 层 · 隐藏维度 {w["hidden_size"]} · {w["heads"]} 个查询头 / '
+              f'{w["kv_heads"]} 个 KV 头 · {w.get("attention", "—")} · BF16 计算 / FP32 规约')
+-    model = "Qwen3-8B" if eight else "Qwen3-4B" if w["layers"] == 36 else "Qwen3-1.7B"
++    model = "Qwen3-4B" if w["layers"] == 36 else "Qwen3-1.7B"
+     device = safe(info.get('device', 'Ascend950DT_9582'))
+     head = f"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+@@ -297,7 +241,6 @@
+ padding:4px 16px;border-radius:24px;font-weight:650}h1{font-size:clamp(24px,4vw,36px);font-weight:650;margin:14px 0 0}
+ header p{margin:3px 0;color:#d6e5ed}nav{display:flex;gap:26px;border-bottom:1px solid #cdd8dc;margin:17px 0 24px}
+ nav label{cursor:pointer;padding:10px 2px;font-size:16px;font-weight:600;color:#627485;border-bottom:3px solid transparent}
+-summary{cursor:pointer;font-size:14px;font-weight:620;color:#007469;padding:8px 0}
+ input[name=stage]{position:absolute;opacity:0;width:1px;height:1px}
+ #review:focus-visible~nav [for=review],#search:focus-visible~nav [for=search]{outline:2px solid #007469;outline-offset:2px}
+ #review:checked~nav [for=review],#search:checked~nav [for=search]{color:#007469;border-color:currentColor}
+@@ -326,10 +269,6 @@
+     parser.add_argument('folder', type=Path)
+     parser.add_argument('output', type=Path)
+     args = parser.parse_args()
+-    state = read(args.folder/'campaign.json')
+-    if state.get('complete') and state.get('work') == EIGHT:
+-        from ascend.perf import replay
+-        replay(args.folder)
+     page = render(args.folder)
+     args.output.parent.mkdir(parents=True, exist_ok=True)
+     args.output.write_text(page, encoding='utf-8')
+--- a/ascend/scale.sh
++++ b/ascend/scale.sh
+@@ -1,12 +1,7 @@
+ #!/usr/bin/env bash
+-# One 4B or 8B campaign on the a5411 pool. Use the container's preinstalled Python.
++# One 4B campaign on the a5411 pool. Use the container's preinstalled Python.
+ set -eo pipefail
+ cd "$(dirname "$0")/.."
+ umask 077
+-minutes=${RSI_LEASE_MINUTES:-30}
+-if ! [[ $minutes =~ ^([1-9]|[12][0-9]|30)$ ]]; then
+-    echo "RSI_LEASE_MINUTES must be between 1 and 30 on a5411" >&2
+-    exit 2
+-fi
+-exec npu-run submit 2 --minutes "$minutes" -- bash -c \
+-    'source ascend/a5411.sh && exec python3 -u -m ascend.perf "$@" --model "${RSI_MODEL:-4b}" <&3 3<&-' runner "$@" 3<&0
++exec npu-run submit 2 --minutes 30 -- bash -c \
++    'source ascend/a5411.sh && exec python3 -u -m ascend.perf "$@" --model 4b <&3 3<&-' runner "$@" 3<&0
+--- a/ascend/task.py
++++ b/ascend/task.py
+@@ -4,7 +4,6 @@
+ 
+ BASE = {"forward": 0, "backward": 0}
+ AUDIT, SPLIT = 6, 3
+-STAGES = ('forward_ms', 'backward_ms', 'clip_ms', 'optimizer_ms')
+ WORK = dict(model="Qwen3", layers=8, hidden_size=512, intermediate_size=1536,
+             vocab_size=8192, heads=8, kv_heads=4, seq=SEQ, batch=BATCH,
+             world_size=2, steps=STEPS, warmup=WARMUP, seed=7123, dtype="bf16")
+@@ -22,12 +21,8 @@
+              kv_heads=8, head_dim=128, vocab_size=151936, tied=True,
+              batch=2, seq=2048, steps=10, warmup=2, attention='sdpa')
+ FOUR = dict(LARGE, layers=36, hidden_size=2560, intermediate_size=9728, heads=32)
+-EIGHT = dict(FOUR, hidden_size=4096, intermediate_size=12288, tied=False, batch=1)
+-EIGHT_PARAMS = 8_190_735_360
+ INCUMBENT = dict(forward=2, backward=0, keep=True, optimizer='local')
+ LARGE_BASE = dict(BASE, keep=False, optimizer='dtensor')
+-EIGHT_BASE = dict(LARGE_BASE, split_head=False, partial=False)
+-FOUR_WINNER = dict(EIGHT_BASE, optimizer='packed', keep=True, forward=1)
+ 
+ 
+ def validate_large(recipe):
+@@ -38,25 +33,3 @@
+         raise ValueError("Invalid Qwen3 implementation")
+     validate_recipe({k: recipe[k] for k in BASE})
+     return recipe
+-
+-
+-def validate_eight(recipe):
+-    if (type(recipe) is not dict or recipe.keys() != EIGHT_BASE.keys()
+-            or type(recipe['split_head']) is not bool or type(recipe['partial']) is not bool
+-            or recipe['optimizer'] == 'foreach' or (recipe['partial'] and not recipe['keep'])):
+-        raise ValueError('Invalid Qwen3-8B recipe')
+-    validate_large({k: recipe[k] for k in LARGE_BASE})
+-    return recipe
+-
+-
+-def fsdp_units(recipe, work):
+-    retain = {'reshard_after_forward': False}
+-    if (recipe.get('split_head') or recipe.get('partial')) and work != EIGHT:
+-        raise ValueError('Head separation and partial retention require the untied 8B model')
+-    if recipe.get('partial'):
+-        units = {'model.layers.{0-17}': {}, 'model.layers.{18-35}': retain}
+-    else:
+-        units = {'model.layers.{*}': retain if recipe.get('keep') else {}}
+-    if recipe.get('split_head'):
+-        units['lm_head'] = retain.copy()
+-    return units
+--- a/ascend/worker.py
++++ b/ascend/worker.py
+@@ -7,7 +7,7 @@
+ import time
+ from pathlib import Path
+ 
+-from ascend.task import AUDIT, SPLIT, WORK, LARGE, FOUR, EIGHT, STAGES, fsdp_units, validate_recipe, validate_large, validate_eight
++from ascend.task import AUDIT, SPLIT, WORK, LARGE, FOUR, validate_recipe, validate_large
+ from ascend.optim import step as optimizer_step
+ from evolve import write
+ 
+@@ -53,43 +53,35 @@
+     return records
+ 
+ 
+-def model_config(w, large):
+-    from transformers import Qwen3Config
++def train(args, device, rank):
++    import torch
++    import torch.distributed as dist
++    from transformers import Qwen3Config, Qwen3ForCausalLM
++    from fsdp_turbo.fsdp_turbo import FSDPTurbo
++    from fsdp_turbo.fsdp_turbo_config import FSDPTurboConfig, DistributedConfig, FSDPPlanConfig, DataConfig
++    from fsdp_turbo.training.checkpoint import Checkpointer, dataset_fingerprint
++    from fsdp_turbo.training.clip_grads import clip_grad_norm
++    from fsdp_turbo.utils.random import set_seed
++
++    if args.four and not args.large:
++        raise ValueError('--four requires --large')
++    w = dict(FOUR if args.four else LARGE if args.large else WORK, seed=args.seed)
++    set_seed(args.seed, set_deterministic=True)
++    recipe = validate_recipe(dict(forward=args.forward, backward=args.backward))
++    if args.large:
++        recipe = validate_large(dict(recipe, optimizer=args.optimizer, keep=args.keep))
++    elif args.keep or args.optimizer != 'dtensor':
++        raise ValueError('Use --large for alternate sharding or optimizer settings')
+     extra = (dict(rope_theta=1_000_000., rms_norm_eps=1e-6, bos_token_id=151643,
+-                  eos_token_id=151645, max_position_embeddings=40960) if large else
++                  eos_token_id=151645, max_position_embeddings=40960) if args.large else
+              dict(bos_token_id=1, eos_token_id=2, max_position_embeddings=w['seq']))
+-    return Qwen3Config(num_hidden_layers=w['layers'], hidden_size=w['hidden_size'],
++    config = Qwen3Config(num_hidden_layers=w['layers'], hidden_size=w['hidden_size'],
+                          intermediate_size=w['intermediate_size'], vocab_size=w['vocab_size'],
+                          num_attention_heads=w['heads'], num_key_value_heads=w['kv_heads'],
+                          head_dim=w.get('head_dim', 64), use_cache=False,
+                          tie_word_embeddings=w.get('tied', False), attention_dropout=0.,
+                          attn_implementation=w.get('attention', 'eager'),
+                          pad_token_id=0, **extra)
+-
+-
+-def train(args, device, rank):
+-    import torch
+-    import torch.distributed as dist
+-    from transformers import Qwen3ForCausalLM
+-    from fsdp_turbo.fsdp_turbo import FSDPTurbo
+-    from fsdp_turbo.fsdp_turbo_config import FSDPTurboConfig, DistributedConfig, FSDPPlanConfig
+-    from fsdp_turbo.utils.random import set_seed
+-
+-    if (args.four or args.eight) and not args.large:
+-        raise ValueError('model size requires --large')
+-    if not args.eight and (args.split_head or args.partial):
+-        raise ValueError('head and partial options require 8B')
+-    work = EIGHT if args.eight else FOUR if args.four else LARGE if args.large else WORK
+-    w = dict(work, seed=args.seed)
+-    set_seed(args.seed, set_deterministic=True)
+-    recipe = validate_recipe(dict(forward=args.forward, backward=args.backward))
+-    if args.large:
+-        recipe = validate_large(dict(recipe, optimizer=args.optimizer, keep=args.keep))
+-    elif args.keep or args.optimizer != 'dtensor':
+-        raise ValueError('Use --large for alternate sharding or optimizer settings')
+-    if args.eight:
+-        recipe = validate_eight(dict(recipe, split_head=args.split_head, partial=args.partial))
+-    config = model_config(w, args.large)
+     # Cache only a campaign's CPU initialization, never a trained candidate.
+     if args.initial is not None and args.initial.exists():
+         from transformers.initialization import no_init_weights
+@@ -111,7 +103,8 @@
+     if w.get('tied'):
+         network.lm_head.weight = network.model.embed_tokens.weight
+     nparams = sum(p.numel() for p in network.parameters())
+-    plan = FSDPPlanConfig(apply_modules=fsdp_units(recipe, work), param_dtype='bf16', reduce_dtype='fp32',
++    unit = {'reshard_after_forward': False} if args.keep else {}
++    plan = FSDPPlanConfig(apply_modules={'model.layers.{*}': unit}, param_dtype='bf16', reduce_dtype='fp32',
+                           num_to_forward_prefetch=args.forward, num_to_backward_prefetch=args.backward,
+                           fsdp_implementation='native')
+     cfg = FSDPTurboConfig(distributed=DistributedConfig(fully_shard_parallel_size=2, fsdp_plan=plan))
+@@ -121,26 +114,6 @@
+     shard_size = sum(local(p).numel() for p in model.parameters())
+     if shard_size * 2 != nparams or any(p.dtype != torch.float32 for p in model.parameters()):
+         raise RuntimeError('Expected FP32 master parameters fully sharded across 2 ranks')
+-    def run(one, **kw):
+-        trajectory(one, device, rank, w, model, config, nparams, shard_size, recipe, **kw)
+-
+-    if args.program_queue:
+-        if not args.eight or args.oracle and not args.save:
+-            raise ValueError("invalid evolution task")
+-        from evo8_plan import series
+-        series(args, model, rank, run)
+-    else:
+-        run(args)
+-
+-
+-def trajectory(args, device, rank, w, model, config, nparams, shard_size, recipe,
+-               *, program=None, optimizer_step=optimizer_step, state_hash=state_hash):
+-    import torch
+-    import torch.distributed as dist
+-    from fsdp_turbo.fsdp_turbo_config import DataConfig
+-    from fsdp_turbo.training.checkpoint import Checkpointer, dataset_fingerprint
+-    from fsdp_turbo.training.clip_grads import clip_grad_norm
+-
+     opt = torch.optim.AdamW(model.parameters(), lr=3e-4, betas=(.9, .95), eps=1e-8,
+                             weight_decay=.1, foreach=False, fused=False)
+     points = list(coordinates(model))
+@@ -163,49 +136,26 @@
+     batches = data[:, rank].contiguous().to(device)
+ 
+     oracle = {}
+-    profile = []
+-    if args.eight:
+-        torch.npu.empty_cache()
+ 
+     def update(step, audit):
+         ids = batches[step-1]
+         x, y = ids[:, :-1].contiguous(), ids[:, 1:].contiguous()
+-        # Sample only the audit. Synchronization here must not enter the timed windows.
+-        sample = args.eight and audit and step > SPLIT
+-        if sample:
+-            def mark():
+-                torch.accelerator.synchronize()
+-                return time.perf_counter()
+-            begin = mark()
+         logits = model(input_ids=x).logits
+         if logits.dtype != torch.bfloat16:
+             raise RuntimeError(f"Unexpected logits dtype {logits.dtype}")
+         loss = torch.nn.functional.cross_entropy(logits.flatten(0, 1).float(), y.flatten())
+-        if sample:
+-            fw = mark()
+         loss.backward()
+-        if sample:
+-            bw = mark()
+         del logits
+         if args.oracle and step == 1:
+             from ascend.oracle import verify
+             oracle.update(verify(config, model, x, y, loss, args.seed))
+-            if args.eight:
+-                torch.npu.empty_cache()
+             print(f"rank {rank}: dense reference {oracle}", flush=True)
+         if audit:
+             before = observe(points, opt, True)
+-        if sample:
+-            start_clip = mark()
+         norm = clip_grad_norm(model, 1.)
+-        if sample:
+-            clipped = mark()
+         optimizer_step(opt, args.optimizer)
+         opt.zero_grad(set_to_none=True)
+         model.on_step_end()
+-        if sample:
+-            durations = (fw-begin, bw-fw, clipped-start_clip, mark()-clipped)
+-            profile.append(dict(zip(STAGES, [t*1000 for t in durations], strict=True)))
+         if not audit:
+             return loss.detach(), norm
+         after = observe(points, opt, False)
+@@ -261,8 +211,6 @@
+           shard_size=shard_size, cube_cores=props.cube_core_num, memory_bytes=props.total_memory,
+           device=torch.accelerator.get_device_name(rank), torch=torch.__version__,
+           final_state_sha256=state_hash(model, opt) if times else digest,
+-          **(dict(program=program) if program else {}),
+-          **(dict(profile=profile) if args.eight else {}),
+           audit=audit, oracle=oracle, resume_step=start, audit_state_sha256=digest, times=times))
+     dist.barrier()
+ 
+@@ -274,14 +222,9 @@
+     parser.add_argument('--forward', type=int, default=0)
+     parser.add_argument('--backward', type=int, default=0)
+     parser.add_argument('--windows', type=int, default=3)
+-    parser.add_argument('--program-queue', type=Path)
+     parser.add_argument('--initial', type=Path)
+     parser.add_argument('--large', action='store_true')
+-    size = parser.add_mutually_exclusive_group()
+-    size.add_argument('--four', action='store_true')
+-    size.add_argument('--eight', action='store_true')
+-    parser.add_argument('--split-head', action='store_true')
+-    parser.add_argument('--partial', action='store_true')
++    parser.add_argument('--four', action='store_true')
+     parser.add_argument('--keep', action='store_true')
+     parser.add_argument('--optimizer', choices=['dtensor', 'local', 'foreach', 'packed'], default='dtensor')
+     parser.add_argument('--oracle', action='store_true')
+--- a/submit4.py
++++ b/submit4.py
+@@ -1,4 +1,4 @@
+-"""Start one 4B or 8B search in the existing a5411 container, independent of SSH lifetime."""
++"""Start one 4B search in the existing a5411 container, independent of SSH lifetime."""
+ import argparse
+ import os
+ import re
+@@ -7,21 +7,15 @@
+ from pathlib import Path
+ 
+ 
+-def start(name, rounds, key, *, screen_only=False, confirm_from=None, model='4b', initial_dir=None,
+-          extend_from=None, minutes=30):
++def start(name, rounds, key, *, screen_only=False, confirm_from=None):
+     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,80}', name):
+         raise ValueError('use a fresh experiment name, without a path')
+     if rounds not in range(4) or (rounds and not key.strip()):
+         raise ValueError('invalid round count or missing gateway key')
+-    if type(minutes) is not int or not 1 <= minutes <= 30:
+-        raise ValueError('a5411 lease duration must be between 1 and 30 minutes')
+-    if screen_only and (not rounds or confirm_from or extend_from):
++    if screen_only and (not rounds or confirm_from):
+         raise ValueError('screening requires 1 to 3 rounds')
+-    if extend_from is not None and (model != '8b' or confirm_from is not None):
+-        raise ValueError('only an 8B screening can be extended')
+-    for source in (confirm_from, extend_from):
+-        if source is not None and (rounds or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,80}', source)):
+-            raise ValueError('pass only the existing screening name, without a path')
++    if confirm_from is not None and (rounds or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,80}', confirm_from)):
++        raise ValueError('pass only the existing screening name, without a path')
+     root = Path(__file__).resolve().parent
+     folder = root / 'runs' / name
+     folder.parent.mkdir(mode=0o700, exist_ok=True)
+@@ -29,25 +23,16 @@
+         raise FileExistsError(folder)
+     log = folder.with_name(name + '.submit.log')
+     cmd = ['bash', 'ascend/scale.sh', 'runs/' + name, '--rounds', str(rounds)]
+-    if model not in ('4b', '8b'):
+-        raise ValueError('invalid model')
+-    if initial_dir:
+-        if model != '8b':
+-            raise ValueError('initial cache requires 8b')
+-        cmd += ['--initial-dir', initial_dir]
+     if screen_only:
+         cmd.append('--screen-only')
+     elif confirm_from:
+         cmd += ['--confirm-from', 'runs/' + confirm_from]
+-    elif extend_from:
+-        cmd += ['--extend-from', 'runs/' + extend_from]
+     # Keep both the pool wrapper and the job alive if the SSH connection drops.
+     # Preserve normal queueing, expiry and automatic release in npu-run submit.
+     with log.open('xb') as output:
+         child = subprocess.Popen(cmd, cwd=root, start_new_session=True,
+                                  stdin=subprocess.PIPE, stdout=output, stderr=subprocess.STDOUT,
+-                                 env=dict({k: v for k, v in os.environ.items() if k != 'OPENMLE_LLM_API_KEY'},
+-                                          RSI_MODEL=model, RSI_LEASE_MINUTES=str(minutes)))
++                                 env={k: v for k, v in os.environ.items() if k != 'OPENMLE_LLM_API_KEY'})
+         with child.stdin:
+             if rounds:
+                 child.stdin.write(key.strip() + b'\n')
+@@ -57,20 +42,13 @@
+ if __name__ == '__main__':
+     parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument('name')
+-    parser.add_argument('--model', choices=['4b','8b'], default='4b')
+-    parser.add_argument('--initial-dir')
+-    parser.add_argument('--minutes', type=int, default=30, help='a5411 lease, 1 to 30 minutes (default 30)')
+     parser.add_argument('--rounds', type=int, choices=range(4), default=0)
+     stages = parser.add_mutually_exclusive_group()
+     stages.add_argument('--screen-only', action='store_true')
+     stages.add_argument('--confirm-from')
+-    stages.add_argument('--extend-from')
+     args = parser.parse_args()
+-    if not 1 <= args.minutes <= 30:
+-        parser.error('use --minutes 1 to 30')
+-    if (args.confirm_from or args.extend_from) and args.rounds:
+-        parser.error('reusing the existing proposals, omit --rounds')
++    if args.confirm_from and args.rounds:
++        parser.error('confirmation reuses the existing proposals, omit --rounds')
+     os.umask(0o077)
+     start(args.name, args.rounds, sys.stdin.buffer.readline(1024) if args.rounds else b'',
+-          screen_only=args.screen_only, confirm_from=args.confirm_from,
+-          model=args.model, initial_dir=args.initial_dir, extend_from=args.extend_from, minutes=args.minutes)
++          screen_only=args.screen_only, confirm_from=args.confirm_from)
+--- a/ascend/prepare8.py
++++ /dev/null
+@@ -1,43 +0,0 @@
+-"""Build deterministic CPU-only Qwen3-8B starting weights before acquiring NPUs."""
+-import argparse
+-import os
+-from pathlib import Path
+-
+-from ascend.campaign import SEED, HOLDOUT
+-from ascend.task import EIGHT, EIGHT_PARAMS
+-from ascend.worker import model_config
+-
+-
+-def prepare(dest, seed):
+-    import torch
+-    from transformers import Qwen3ForCausalLM
+-    out = dest / f'{seed}.pt'
+-    if out.exists():
+-        raise FileExistsError(out)
+-    torch.default_generator.manual_seed(seed)
+-    torch.use_deterministic_algorithms(True)
+-    w = dict(EIGHT, seed=seed)
+-    print(f'CPU initialization {seed} started', flush=True)
+-    with torch.device('cpu'):
+-        network = Qwen3ForCausalLM(model_config(w, True))
+-    if sum(p.numel() for p in network.parameters()) != EIGHT_PARAMS:
+-        raise RuntimeError('Unexpected Qwen3-8B shape')
+-    tmp = out.with_suffix(f'.{os.getpid()}.tmp')
+-    try:
+-        torch.save(dict(work=w, weights=network.state_dict()), tmp)
+-        os.link(tmp, out)
+-    finally:
+-        tmp.unlink(missing_ok=True)
+-    print(f'{out} ready ({out.stat().st_size:,} bytes)', flush=True)
+-
+-
+-if __name__ == '__main__':
+-    parser = argparse.ArgumentParser(description=__doc__)
+-    parser.add_argument('dest', type=Path)
+-    parser.add_argument('--seed', type=int, choices=[SEED, HOLDOUT])
+-    args = parser.parse_args()
+-    os.umask(0o077)
+-    args.dest.mkdir(parents=True, exist_ok=True)
+-    os.environ['TORCH_DEVICE_BACKEND_AUTOLOAD'] = '0'
+-    for seed in [args.seed] if args.seed else [SEED, HOLDOUT]:
+-        prepare(args.dest, seed)

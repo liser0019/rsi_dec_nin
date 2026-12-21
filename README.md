@@ -1,4 +1,25 @@
-# GB10 上的 OpenRSI 研发与 TorchTitan 评测容器
+# Ascend RSI · 基于 FSDPTurbo 的昇腾双卡训练优化
+
+`ascend` 分支提供昇腾双卡训练、OpenMLE-Evo 提案选择与独立复测。原 NVIDIA GB10 / TorchTitan 流程保留在下方。
+
+在仓库根目录运行离线检查。将 OpenRSI 放到相邻目录或设置 `OPENRSI_ROOT` 指向包含 OpenMLE-Evo 的源码目录。
+
+```bash
+python3 -B -m unittest discover
+python3 -B evo8_confirm.py evidence/ascend/infra8-20 --replay
+```
+
+只有在线提案需要网关。在运行控制器的环境中设置 `OPENMLE_LLM_BASE_URL`，例如 `https://gateway.example.com/v1`，并按[训练说明](ascend/INFRA8.md)从标准输入传递密钥。离线回放不需要密钥或 NPU。历史实验的源文件摘要对应当时的实现，公开版已将网关地址改为运行时配置。
+
+> **12 月 17 日 · Infra8 双卡 20 轮**　[实测与验收](ascend/INFRA8_RESULTS.md) · [逐轮交互报告](evidence/ascend/infra8-20/index.html)
+
+> **Infra8 · 昇腾训练自主优化**　[新控制器、模型提案与复现方式](ascend/INFRA8.md)
+
+> **昇腾双卡训练 · Qwen3-8B 新增 20 轮**　[结果与收益归因](ascend/EVOLUTION_RESULTS.md) · [逐轮交互报告](evidence/ascend/evo20/index.html) · [运行与复核](ascend/EVOLUTION.md)
+>
+> **上轮 8B**　[历史迭代与收益归因](ascend/ITERATIONS.md) · [a5411 · Qwen3-8B 运行方式](ascend/QWEN8.md) · [8B 实测](ascend/QWEN8_RESULTS.md) · [8B 交互报告](evidence/ascend/perf-8b/index.html)
+>
+> **早期实验**　[a5411 · Qwen3-4B 自主优化](ascend/QWEN4.md) · [4B 实测](ascend/QWEN4_RESULTS.md) · [4B 交互报告](evidence/ascend/perf-4b/index.html) · [Qwen3-1.7B 指标与运行方式](ascend/PERF.md) · [MFU、步时与吞吐实测](ascend/PERF_RESULTS.md) · [1.7B 交互报告](evidence/ascend/perf-1p7b/index.html) · [小模型流程](ascend/README.md)。下文是原有的 GB10 路线。
 
 两个本地 ARM64 镜像共用 Docker Official Images 的 `buildpack-deps:noble`。两个 Dockerfile 的 `FROM` 固定了 ARM64 manifest 摘要。宿主机通过 NVIDIA CDI 把第 0 张 GPU 提供给评测服务。
 

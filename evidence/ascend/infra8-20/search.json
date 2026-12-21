@@ -1,0 +1,1322 @@
+{
+  "rounds": 20,
+  "files": {
+    "ascend/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "ascend/ablate.py": "6af1656d8441d26badd974917e16c996fe01be84a3ce116668dd45ba41501813",
+    "ascend/campaign.py": "c36a646fe8fa18aef22fdf1e155d4fad62b12025799561f0ceecc1060551539d",
+    "ascend/check_optimizer_cpu.py": "dbdd7899e5512e916ac6eb03fbd602ba20bb9ef85c876002687ef2aef92b395d",
+    "ascend/checks.py": "97d4b1f558ae8b0e2fcd61ae890df63cae39e5a2e525afa314f9a72e5b22983a",
+    "ascend/evaluate.py": "f1ac4280538f9af801012e6fe983118d368f1b0e4e25d6fc539b1044b5d76651",
+    "ascend/large_propose.py": "05b2cb4fa5ce78aab475c5136d4f42eb7a5c8185ed4bed8dbb1bf0ae03dcd950",
+    "ascend/metrics.py": "49904d003cc3434f7e157d327fa69152457e40c23f908d754fe8b86d7e99c8eb",
+    "ascend/optim.py": "38be5a601a69a098dc08bf4236e1daa7e2a36bf022e96ece63c287ad86cc2b09",
+    "ascend/oracle.py": "d38e61f6e6b03b8b0dbf8609f03cc78df2038940792ef00a9cc0479ae0f63107",
+    "ascend/pair.py": "7baf37b85ef77bd564db25ce616ed7689b36f31f96af87f6f4de3ec70793fafc",
+    "ascend/perf.py": "32169939b2808b8e91ee0c92fb89f5cc59ba0ad8782dbfa24e48cc0b614775d5",
+    "ascend/prepare8.py": "d5d564150ecbe15388a10be01cb5636bb9eda3d776b6f0c66a08b8ee7c1c5d44",
+    "ascend/propose.py": "379c678a350217a31c838700e59514f5cf6061521af5d6349c7c3da029ff0574",
+    "ascend/replay.py": "2a3eee9a79cfcee1ee098bd90acfeb7e87550b84500df4677903b036c060383f",
+    "ascend/report.py": "ff21cc228e59f02610c26227b8c259c1c1fb3ef7f5d6e9cf585ba93aec74fb9e",
+    "ascend/task.py": "b652bf9d392a9c721134e7c7c00dcffd850325044a64e95dc88c0366734f8e7b",
+    "ascend/test_checks.py": "60ae443695b7dfbfc2b908e1c4b36267c06fd872cd266c4778d425840cfd53b8",
+    "ascend/test_evaluate.py": "c0dc516445eb8837bbe55335ddfa6895ac705742408a9539e48f373a3b32e59c",
+    "ascend/test_large_propose.py": "2a4fa4052d84f3a4648e76f7a9b53bf19b83ad0efed8642f2ae4a1957a6555e7",
+    "ascend/test_metrics.py": "bf5b0c6dcdbffebc2008c493d01a4ce625936eaf8dee5ed0196f20b191a8abe4",
+    "ascend/test_perf.py": "444277834283c894a226b9b27e90c315ba436a9c80daa9ad353c2fadb911658d",
+    "ascend/test_propose.py": "61434df89c84ec22e59bcb298d64eb7eb826289a7e8d77072332bb8391034561",
+    "ascend/worker.py": "6ba67009589b41c0f79044d0a8ea6c59d8d8048ddb52e527d4e1ae3263258fd3",
+    "ascend/env.sh": "1cee9e6a5a8c02b1106347500c1851acad6c180c378d70162471df900fc3e172",
+    "ascend/run.sh": "ccd05909289dacc4e5314146b1b74f5843506c55d0e108e5b201c838df925372",
+    "ascend/a5411.sh": "07183cc598111a8222f52ae97db36f9495e408f8ddc1de64ca59172af2ba122e",
+    "ascend/scale.sh": "bbc879285656125c593935c90a3c03dcb84af84cd84bedb91d8eb93bd5ab6e6a",
+    "experiment/contract.py": "a879d5cb939f2b213859e22c678f7ae94746f82b29c1e6e5e66e37c3b9ee55fc",
+    "evolve.py": "9d96dfde89a8b3ca23cd294c5271597a600238dce45022c63afda2acd0e257fa",
+    "evo8.py": "0e5ec88373a74606c1f378e9725fd80cafae680b295cf280812ac789d6332a06",
+    "evo8_plan.py": "91464d0bbad7cbee915c96f3f2bee5cf046922c45c047a2ac1b38ce9797d7dc4",
+    "infra8/__init__.py": "fdf5f1798bbd754adf16a2c543a46c32d6891cd715e7cca4cfc1d9fab99610f0",
+    "infra8/__main__.py": "1640964d71187e25646138df22de207816c70296be426cfac214be2bbf7e4fc4",
+    "infra8/model.py": "a670dc7c958b426582f22a8e84e085f7a060bcf655f97ea182e3895dafb2ff0a",
+    "infra8/patch.py": "c226eb5826984836a8cb0ed458edc1c53447db9412ca5c19d8af19c9a1eea38f",
+    "infra8/policy.py": "54e864540f6f736cc04fd055071f6167b15a29de0fb3036a3e246805f92e29c2",
+    "infra.json": "ae13c8b93dacb46b7f603b3831b9d4e43f02eb6583a6563f31622e0a45d1a5ac",
+    "prior.json": "641633e89ba2620e69826e452f7ff01104ca8563d4fcf96a988ede6e10547f5b",
+    "retry_evo8.py": "90d193fc76267cd1d031d3406a2eb48c58b8b76069f6a6ebc5d8644536c3f3c9",
+    "evo8_confirm.py": "5bfe569aa689354bfe798fce746129b8fff0543132da8f44fa43a98262e3c761"
+  },
+  "work": {
+    "model": "Qwen3",
+    "layers": 36,
+    "hidden_size": 4096,
+    "intermediate_size": 12288,
+    "vocab_size": 151936,
+    "heads": 32,
+    "kv_heads": 8,
+    "seq": 2048,
+    "batch": 1,
+    "world_size": 2,
+    "steps": 10,
+    "warmup": 2,
+    "seed": 7123,
+    "dtype": "bf16",
+    "head_dim": 128,
+    "tied": false,
+    "attention": "sdpa"
+  },
+  "history": [
+    {
+      "id": "native",
+      "parent": null,
+      "program": {
+        "f": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          0,
+          0,
+          0
+        ],
+        "retain": 0,
+        "opt": "dtensor",
+        "chunks": 1,
+        "sum": false,
+        "rms": false
+      },
+      "score": 0.8048980588082592,
+      "feedback": "below_noise",
+      "metrics": {
+        "mfu_pct": 20.03662281791936,
+        "step_ms": 1117.2763671875,
+        "p50_ms": 1115.379638671875,
+        "p95_ms": 1150.89306640625,
+        "step_samples": 24,
+        "e2e_ms": 1116.224365234375,
+        "tokens_s": 3666.058032097097,
+        "tokens_s_per_device": 1833.0290160485486,
+        "global_tokens": 4096,
+        "linear_flops_per_token": 45408583680,
+        "attention_flops_per_token": 1812824064,
+        "flops_per_token": 47221407744,
+        "flops_per_step": 193418886119424,
+        "peak_tflops_per_device": 432,
+        "achieved_tflops_per_device": 86.55821057341163,
+        "peak_gib": 67.82979583740234,
+        "stage_ms": {
+          "forward_ms": 212.6519801095128,
+          "backward_ms": 781.6880601458251,
+          "clip_ms": 32.60667994618416,
+          "optimizer_ms": 113.77266002818942
+        }
+      }
+    },
+    {
+      "id": "anchor",
+      "parent": "native",
+      "program": {
+        "f": [
+          2,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          2
+        ],
+        "retain": 0,
+        "opt": "packed",
+        "chunks": 1,
+        "sum": false,
+        "rms": false
+      },
+      "score": 1.0,
+      "feedback": "below_noise",
+      "metrics": {
+        "mfu_pct": 24.89336705269957,
+        "step_ms": 899.2935791015625,
+        "p50_ms": 899.2785034179688,
+        "p95_ms": 904.382568359375,
+        "step_samples": 48,
+        "e2e_ms": 899.2497253417969,
+        "tokens_s": 4554.686139416342,
+        "tokens_s_per_device": 2277.343069708171,
+        "global_tokens": 4096,
+        "linear_flops_per_token": 45408583680,
+        "attention_flops_per_token": 1812824064,
+        "flops_per_token": 47221407744,
+        "flops_per_step": 193418886119424,
+        "peak_tflops_per_device": 432,
+        "achieved_tflops_per_device": 107.53934566766215,
+        "peak_gib": 67.82979583740234,
+        "stage_ms": {
+          "forward_ms": 213.98658491671085,
+          "backward_ms": 569.5496649714187,
+          "clip_ms": 29.801624943502247,
+          "optimizer_ms": 105.79069994855672
+        }
+      }
+    },
+    {
+      "id": "r01",
+      "parent": "prior/r10",
+      "program": {
+        "code": "(3 if i<12 else 2+(i%12)//10, 3 if i>=24 else 2+(i%12)//10)",
+        "opt": "packed",
+        "chunks": 1,
+        "retain": 0,
+        "rms": false,
+        "sum": true,
+        "mlp": "g,u = gate_up(x)\nh = swiglu(g,u)\ny = down(h)\nreturn y",
+        "f": [
+          3,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          3
+        ]
+      },
+      "score": null,
+      "feedback": "numeric_failure",
+      "metrics": null,
+      "mode": "imported",
+      "failure": {
+        "kind": "numeric_failure",
+        "rank": 0,
+        "step": 1,
+        "field": "loss",
+        "abs_error": 0.00099182,
+        "before_first_update": true,
+        "nearest_passing": "anchor",
+        "changed": [
+          "sum",
+          "mlp",
+          "schedule"
+        ]
+      }
+    },
+    {
+      "id": "r02",
+      "parent": "anchor",
+      "program": {
+        "f": [
+          2,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          2
+        ],
+        "retain": 0,
+        "sum": true,
+        "opt": "bulk",
+        "chunks": 1,
+        "rms": false
+      },
+      "score": 1.0101283458557078,
+      "feedback": "below_noise",
+      "metrics": {
+        "mfu_pct": 25.145495683722395,
+        "step_ms": 890.2765502929688,
+        "p50_ms": 890.4758911132812,
+        "p95_ms": 893.7576904296875,
+        "step_samples": 24,
+        "e2e_ms": 890.18896484375,
+        "tokens_s": 4600.817575900549,
+        "tokens_s_per_device": 2300.4087879502745,
+        "global_tokens": 4096,
+        "linear_flops_per_token": 45408583680,
+        "attention_flops_per_token": 1812824064,
+        "flops_per_token": 47221407744,
+        "flops_per_step": 193418886119424,
+        "peak_tflops_per_device": 432,
+        "achieved_tflops_per_device": 108.62854135368075,
+        "peak_gib": 67.82979583740234,
+        "stage_ms": {
+          "forward_ms": 213.60804000869393,
+          "backward_ms": 561.7667399346828,
+          "clip_ms": 34.03324005194008,
+          "optimizer_ms": 105.55282002314925
+        }
+      },
+      "mode": "diversify"
+    },
+    {
+      "id": "r03",
+      "parent": "r02",
+      "program": {
+        "b": [
+          2,
+          2,
+          3
+        ],
+        "chunks": 1,
+        "f": [
+          3,
+          2,
+          2
+        ],
+        "opt": "local",
+        "retain": 0,
+        "rms": false,
+        "sum": true
+      },
+      "score": 1.0077652642927113,
+      "feedback": "below_noise",
+      "metrics": {
+        "mfu_pct": 25.086670626999254,
+        "step_ms": 892.3641357421875,
+        "p50_ms": 892.8147583007812,
+        "p95_ms": 894.0731201171875,
+        "step_samples": 24,
+        "e2e_ms": 892.2670288085938,
+        "tokens_s": 4590.054481059258,
+        "tokens_s_per_device": 2295.027240529629,
+        "global_tokens": 4096,
+        "linear_flops_per_token": 45408583680,
+        "attention_flops_per_token": 1812824064,
+        "flops_per_token": 47221407744,
+        "flops_per_step": 193418886119424,
+        "peak_tflops_per_device": 432,
+        "achieved_tflops_per_device": 108.37441710863678,
+        "peak_gib": 67.82979583740234,
+        "stage_ms": {
+          "forward_ms": 213.15856999717653,
+          "backward_ms": 561.964739812538,
+          "clip_ms": 34.61921005509794,
+          "optimizer_ms": 105.75531981885433
+        }
+      },
+      "mode": "explore"
+    },
+    {
+      "id": "r04",
+      "parent": "anchor",
+      "program": {
+        "f": [
+          3,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          3
+        ],
+        "retain": 2,
+        "opt": "bulk",
+        "sum": true,
+        "chunks": 1,
+        "rms": false
+      },
+      "score": 1.0188383106315944,
+      "feedback": "below_noise",
+      "metrics": {
+        "mfu_pct": 25.362316033904623,
+        "step_ms": 882.6656494140625,
+        "p50_ms": 882.6541137695312,
+        "p95_ms": 885.7022094726562,
+        "step_samples": 24,
+        "e2e_ms": 882.610595703125,
+        "tokens_s": 4640.4887317400835,
+        "tokens_s_per_device": 2320.2443658700417,
+        "global_tokens": 4096,
+        "linear_flops_per_token": 45408583680,
+        "attention_flops_per_token": 1812824064,
+        "flops_per_token": 47221407744,
+        "flops_per_step": 193418886119424,
+        "peak_tflops_per_device": 432,
+        "achieved_tflops_per_device": 109.56520526646796,
+        "peak_gib": 68.54857635498047,
+        "stage_ms": {
+          "forward_ms": 211.83420019224286,
+          "backward_ms": 553.6390198394656,
+          "clip_ms": 27.3639599326998,
+          "optimizer_ms": 105.4386398755014
+        }
+      },
+      "mode": "escape"
+    },
+    {
+      "id": "r05",
+      "parent": "r02",
+      "program": {
+        "f": [
+          3,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          3
+        ],
+        "opt": "bulk",
+        "retain": 2,
+        "sum": true,
+        "rms": false,
+        "chunks": 1,
+        "mlp": "u = up(x)\ng = gate(x)\ns = silu(g)\nh = mul(s,u)\ny = down(h)\nreturn y"
+      },
+      "score": 1.02042812611871,
+      "feedback": "passed",
+      "metrics": {
+        "mfu_pct": 25.40189189437146,
+        "step_ms": 881.2904663085938,
+        "p50_ms": 881.6347045898438,
+        "p95_ms": 882.7252807617188,
+        "step_samples": 24,
+        "e2e_ms": 881.37109375,
+        "tokens_s": 4647.729842303479,
+        "tokens_s_per_device": 2323.8649211517395,
+        "global_tokens": 4096,
+        "linear_flops_per_token": 45408583680,
+        "attention_flops_per_token": 1812824064,
+        "flops_per_token": 47221407744,
+        "flops_per_step": 193418886119424,
+        "peak_tflops_per_device": 432,
+        "achieved_tflops_per_device": 109.7361729836847,
+        "peak_gib": 68.54857635498047,
+        "stage_ms": {
+          "forward_ms": 211.95448003709316,
+          "backward_ms": 553.0268501024693,
+          "clip_ms": 28.621389996260405,
+          "optimizer_ms": 105.33076012507081
+        }
+      },
+      "mode": "escape"
+    },
+    {
+      "id": "r06",
+      "parent": "native",
+      "program": {
+        "f": [
+          3,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          3
+        ],
+        "retain": 2,
+        "sum": true,
+        "opt": "bulk",
+        "chunks": 1,
+        "rms": false,
+        "mlp": "g = gate(x)\nu = up(x)\ns = silu(g)\nh = mul(s,u)\ny = down(h)\nreturn y"
+      },
+      "score": 1.018928425833047,
+      "feedback": "below_noise",
+      "metrics": {
+        "mfu_pct": 25.364559304691415,
+        "step_ms": 882.5875854492188,
+        "p50_ms": 882.4635009765625,
+        "p95_ms": 885.1670532226562,
+        "step_samples": 24,
+        "e2e_ms": 882.32373046875,
+        "tokens_s": 4640.899178199092,
+        "tokens_s_per_device": 2320.449589099546,
+        "global_tokens": 4096,
+        "linear_flops_per_token": 45408583680,
+        "attention_flops_per_token": 1812824064,
+        "flops_per_token": 47221407744,
+        "flops_per_step": 193418886119424,
+        "peak_tflops_per_device": 432,
+        "achieved_tflops_per_device": 109.5748961962669,
+        "peak_gib": 68.54857635498047,
+        "stage_ms": {
+          "forward_ms": 212.0284598786384,
+          "backward_ms": 552.8537500649691,
+          "clip_ms": 27.32583018951118,
+          "optimizer_ms": 105.49112013541162
+        }
+      },
+      "mode": "escape"
+    },
+    {
+      "id": "r07",
+      "parent": "r03",
+      "program": {
+        "f": [
+          3,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          3
+        ],
+        "retain": 4,
+        "sum": true,
+        "opt": "bulk",
+        "chunks": 1,
+        "rms": false,
+        "mlp": "u = up(x)\ng = gate(x)\ns = silu(g)\nh = mul(s,u)\ny = down(h)\nreturn y"
+      },
+      "score": 1.0194785515486857,
+      "feedback": "below_noise",
+      "metrics": {
+        "mfu_pct": 25.378253786055936,
+        "step_ms": 882.111328125,
+        "p50_ms": 882.31591796875,
+        "p95_ms": 883.0289306640625,
+        "step_samples": 24,
+        "e2e_ms": 881.9937133789062,
+        "tokens_s": 4643.4048281710475,
+        "tokens_s_per_device": 2321.7024140855237,
+        "global_tokens": 4096,
+        "linear_flops_per_token": 45408583680,
+        "attention_flops_per_token": 1812824064,
+        "flops_per_token": 47221407744,
+        "flops_per_step": 193418886119424,
+        "peak_tflops_per_device": 432,
+        "achieved_tflops_per_device": 109.63405635576164,
+        "peak_gib": 69.26736450195312,
+        "stage_ms": {
+          "forward_ms": 213.90092000365257,
+          "backward_ms": 554.639789974317,
+          "clip_ms": 31.460130121558905,
+          "optimizer_ms": 108.06373995728791
+        }
+      },
+      "mode": "escape"
+    },
+    {
+      "id": "r08",
+      "parent": "r02",
+      "program": {
+        "f": [
+          3,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          3
+        ],
+        "opt": "bulk",
+        "chunks": 1,
+        "retain": 2,
+        "sum": true,
+        "rms": false,
+        "mlp": "g,u = gate_up(x)\ns = silu(g)\nh = mul(s,u)\ny = down(h)\nreturn y"
+      },
+      "score": null,
+      "feedback": "numeric_failure",
+      "metrics": null,
+      "mode": "escape",
+      "failure": {
+        "kind": "numeric_failure",
+        "rank": 0,
+        "step": 1,
+        "field": "grad_norm",
+        "abs_error": 0.0014781,
+        "before_first_update": false,
+        "nearest_passing": "r04",
+        "changed": [
+          "mlp"
+        ]
+      }
+    },
+    {
+      "id": "r09",
+      "parent": "r07",
+      "program": {
+        "f": [
+          3,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          3
+        ],
+        "retain": 2,
+        "sum": true,
+        "opt": "bulk",
+        "chunks": 1,
+        "rms": false,
+        "mlp": "u = up(x)\ng = gate(x)\nh = swiglu(g,u)\ny = down(h)\nreturn y"
+      },
+      "score": null,
+      "feedback": "numeric_failure",
+      "metrics": null,
+      "mode": "escape",
+      "failure": {
+        "kind": "numeric_failure",
+        "rank": 0,
+        "step": 1,
+        "field": "loss",
+        "abs_error": 0.00099182,
+        "before_first_update": true,
+        "nearest_passing": "r04",
+        "changed": [
+          "mlp"
+        ]
+      }
+    },
+    {
+      "id": "r10",
+      "parent": "r05",
+      "program": {
+        "f": [
+          3,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          3
+        ],
+        "retain": 1,
+        "sum": true,
+        "opt": "bulk",
+        "chunks": 1,
+        "rms": false,
+        "mlp": "u = up(x)\ng = gate(x)\ns = silu(g)\nh = mul(s,u)\ny = down(h)\nreturn y"
+      },
+      "score": 1.0190963686922858,
+      "feedback": "below_noise",
+      "metrics": {
+        "mfu_pct": 25.368739967930324,
+        "step_ms": 882.442138671875,
+        "p50_ms": 882.7588500976562,
+        "p95_ms": 883.7865600585938,
+        "step_samples": 24,
+        "e2e_ms": 882.4281005859375,
+        "tokens_s": 4641.66410521228,
+        "tokens_s_per_device": 2320.83205260614,
+        "global_tokens": 4096,
+        "linear_flops_per_token": 45408583680,
+        "attention_flops_per_token": 1812824064,
+        "flops_per_token": 47221407744,
+        "flops_per_step": 193418886119424,
+        "peak_tflops_per_device": 432,
+        "achieved_tflops_per_device": 109.592956661459,
+        "peak_gib": 68.1891860961914,
+        "stage_ms": {
+          "forward_ms": 211.9527398608625,
+          "backward_ms": 553.468180121854,
+          "clip_ms": 23.383589927107096,
+          "optimizer_ms": 105.21271987818182
+        }
+      },
+      "mode": "escape"
+    },
+    {
+      "id": "r11",
+      "parent": "r10",
+      "program": {
+        "f": [
+          3,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          3
+        ],
+        "retain": 2,
+        "sum": true,
+        "opt": "bulk",
+        "chunks": 2,
+        "rms": false,
+        "mlp": "u = up(x)\ng = gate(x)\ns = silu(g)\nh = mul(s,u)\ny = down(h)\nreturn y"
+      },
+      "score": 1.0182569964443309,
+      "feedback": "below_noise",
+      "metrics": {
+        "mfu_pct": 25.347845166468126,
+        "step_ms": 883.1695556640625,
+        "p50_ms": 883.2767333984375,
+        "p95_ms": 886.2218627929688,
+        "step_samples": 24,
+        "e2e_ms": 882.9852905273438,
+        "tokens_s": 4637.8410280687085,
+        "tokens_s_per_device": 2318.9205140343543,
+        "global_tokens": 4096,
+        "linear_flops_per_token": 45408583680,
+        "attention_flops_per_token": 1812824064,
+        "flops_per_token": 47221407744,
+        "flops_per_step": 193418886119424,
+        "peak_tflops_per_device": 432,
+        "achieved_tflops_per_device": 109.50269111914231,
+        "peak_gib": 68.54857635498047,
+        "stage_ms": {
+          "forward_ms": 212.42061001248658,
+          "backward_ms": 553.1955899205059,
+          "clip_ms": 32.40435989573598,
+          "optimizer_ms": 105.95664009451866
+        }
+      },
+      "mode": "escape"
+    },
+    {
+      "id": "r12",
+      "parent": "anchor",
+      "program": {
+        "f": [
+          3,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          3
+        ],
+        "opt": "bulk",
+        "retain": 2,
+        "chunks": 8,
+        "rms": false,
+        "sum": true,
+        "mlp": "u = up(x)\ng = gate(x)\ns = silu(g)\nh = mul(s,u)\ny = down(h)\nreturn y"
+      },
+      "score": 1.018149480996212,
+      "feedback": "below_noise",
+      "metrics": {
+        "mfu_pct": 25.34516874495427,
+        "step_ms": 883.2628173828125,
+        "p50_ms": 883.7645874023438,
+        "p95_ms": 884.6981201171875,
+        "step_samples": 24,
+        "e2e_ms": 883.099609375,
+        "tokens_s": 4637.3513289473885,
+        "tokens_s_per_device": 2318.6756644736943,
+        "global_tokens": 4096,
+        "linear_flops_per_token": 45408583680,
+        "attention_flops_per_token": 1812824064,
+        "flops_per_token": 47221407744,
+        "flops_per_step": 193418886119424,
+        "peak_tflops_per_device": 432,
+        "achieved_tflops_per_device": 109.49112897820245,
+        "peak_gib": 68.54857635498047,
+        "stage_ms": {
+          "forward_ms": 211.79217007011175,
+          "backward_ms": 553.1441199127585,
+          "clip_ms": 28.80665985867381,
+          "optimizer_ms": 105.71548994630575
+        }
+      },
+      "mode": "escape"
+    },
+    {
+      "id": "r13",
+      "parent": "r12",
+      "program": {
+        "f": [
+          3,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          3
+        ],
+        "retain": 2,
+        "sum": true,
+        "opt": "packed",
+        "chunks": 1,
+        "rms": false,
+        "mlp": "u = up(x)\ng = gate(x)\ns = silu(g)\nh = mul(s,u)\ny = down(h)\nreturn y"
+      },
+      "score": 1.0173229057574271,
+      "feedback": "below_noise",
+      "metrics": {
+        "mfu_pct": 25.32459250413853,
+        "step_ms": 883.98046875,
+        "p50_ms": 884.1966552734375,
+        "p95_ms": 885.7408447265625,
+        "step_samples": 24,
+        "e2e_ms": 883.8024291992188,
+        "tokens_s": 4633.586538164111,
+        "tokens_s_per_device": 2316.7932690820553,
+        "global_tokens": 4096,
+        "linear_flops_per_token": 45408583680,
+        "attention_flops_per_token": 1812824064,
+        "flops_per_token": 47221407744,
+        "flops_per_step": 193418886119424,
+        "peak_tflops_per_device": 432,
+        "achieved_tflops_per_device": 109.40223961787844,
+        "peak_gib": 68.54857635498047,
+        "stage_ms": {
+          "forward_ms": 212.54408988170326,
+          "backward_ms": 553.5180501174182,
+          "clip_ms": 35.56259977631271,
+          "optimizer_ms": 106.23144987039268
+        }
+      },
+      "mode": "escape"
+    },
+    {
+      "id": "r14",
+      "parent": "anchor",
+      "program": {
+        "f": [
+          3,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          3
+        ],
+        "retain": 2,
+        "sum": true,
+        "opt": "foreach",
+        "chunks": 1,
+        "rms": false,
+        "mlp": "u = up(x)\ng = gate(x)\ns = silu(g)\nh = mul(s,u)\ny = down(h)\nreturn y"
+      },
+      "score": null,
+      "feedback": "numeric_failure",
+      "metrics": null,
+      "mode": "escape",
+      "failure": {
+        "kind": "numeric_failure",
+        "rank": 0,
+        "step": 3,
+        "field": "loss",
+        "abs_error": 9.0599e-05,
+        "before_first_update": false,
+        "nearest_passing": "r05",
+        "changed": [
+          "opt"
+        ]
+      }
+    },
+    {
+      "id": "r15",
+      "parent": "r06",
+      "program": {
+        "f": [
+          3,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          3
+        ],
+        "opt": "bulk",
+        "retain": 2,
+        "sum": true,
+        "chunks": 4,
+        "rms": false,
+        "mlp": "u = up(x)\ng = gate(x)\ns = silu(g)\nh = mul(s,u)\ny = down(h)\nreturn y"
+      },
+      "score": 1.0200320256537532,
+      "feedback": "passed",
+      "metrics": {
+        "mfu_pct": 25.392031620107545,
+        "step_ms": 881.6326904296875,
+        "p50_ms": 881.2645263671875,
+        "p95_ms": 888.1456909179688,
+        "step_samples": 24,
+        "e2e_ms": 881.6793823242188,
+        "tokens_s": 4645.925729005924,
+        "tokens_s_per_device": 2322.962864502962,
+        "global_tokens": 4096,
+        "linear_flops_per_token": 45408583680,
+        "attention_flops_per_token": 1812824064,
+        "flops_per_token": 47221407744,
+        "flops_per_step": 193418886119424,
+        "peak_tflops_per_device": 432,
+        "achieved_tflops_per_device": 109.6935765988646,
+        "peak_gib": 68.54857635498047,
+        "stage_ms": {
+          "forward_ms": 212.03171997331083,
+          "backward_ms": 551.796309882775,
+          "clip_ms": 32.31059992685914,
+          "optimizer_ms": 107.08707012236118
+        }
+      },
+      "mode": "escape"
+    },
+    {
+      "id": "r16",
+      "parent": "r03",
+      "program": {
+        "f": [
+          3,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          3
+        ],
+        "opt": "local",
+        "retain": 2,
+        "sum": true,
+        "rms": false,
+        "chunks": 1,
+        "mlp": "u = up(x)\ng = gate(x)\ns = silu(g)\nh = mul(s,u)\ny = down(h)\nreturn y"
+      },
+      "score": 1.0190927033810522,
+      "feedback": "below_noise",
+      "metrics": {
+        "mfu_pct": 25.368648725992422,
+        "step_ms": 882.4453125,
+        "p50_ms": 882.4791870117188,
+        "p95_ms": 883.4109497070312,
+        "step_samples": 24,
+        "e2e_ms": 882.3880004882812,
+        "tokens_s": 4641.647410870008,
+        "tokens_s_per_device": 2320.823705435004,
+        "global_tokens": 4096,
+        "linear_flops_per_token": 45408583680,
+        "attention_flops_per_token": 1812824064,
+        "flops_per_token": 47221407744,
+        "flops_per_step": 193418886119424,
+        "peak_tflops_per_device": 432,
+        "achieved_tflops_per_device": 109.59256249628727,
+        "peak_gib": 68.54857635498047,
+        "stage_ms": {
+          "forward_ms": 211.34002995677292,
+          "backward_ms": 551.1590999085456,
+          "clip_ms": 37.96997992321849,
+          "optimizer_ms": 105.75596010312438
+        }
+      },
+      "mode": "escape"
+    },
+    {
+      "id": "r17",
+      "parent": "r04",
+      "program": {
+        "chunks": 2,
+        "code": "(2 if i<12 else 3, 3 if i<12 else 2)",
+        "mlp": "u = up(x)\ng = gate(x)\ns = silu(g)\nh = mul(s,u)\ny = down(h)\nreturn y",
+        "opt": "bulk",
+        "retain": 4,
+        "rms": false,
+        "sum": true,
+        "f": [
+          2,
+          3,
+          3
+        ],
+        "b": [
+          3,
+          2,
+          2
+        ]
+      },
+      "score": 1.0185041991967836,
+      "feedback": "below_noise",
+      "metrics": {
+        "mfu_pct": 25.35399887532137,
+        "step_ms": 882.9552001953125,
+        "p50_ms": 882.41748046875,
+        "p95_ms": 893.1358032226562,
+        "step_samples": 24,
+        "e2e_ms": 882.7081909179688,
+        "tokens_s": 4638.9669590189305,
+        "tokens_s_per_device": 2319.4834795094653,
+        "global_tokens": 4096,
+        "linear_flops_per_token": 45408583680,
+        "attention_flops_per_token": 1812824064,
+        "flops_per_token": 47221407744,
+        "flops_per_step": 193418886119424,
+        "peak_tflops_per_device": 432,
+        "achieved_tflops_per_device": 109.52927514138833,
+        "peak_gib": 69.26736450195312,
+        "stage_ms": {
+          "forward_ms": 212.16689003631473,
+          "backward_ms": 552.91258986108,
+          "clip_ms": 29.658079845830798,
+          "optimizer_ms": 105.52536998875439
+        }
+      },
+      "mode": "escape"
+    },
+    {
+      "id": "r18",
+      "parent": "r07",
+      "program": {
+        "f": [
+          3,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          3
+        ],
+        "retain": 4,
+        "sum": true,
+        "opt": "bulk",
+        "chunks": 4,
+        "rms": false,
+        "mlp": "u = up(x)\ng = gate(x)\ns = silu(g)\nh = mul(s,u)\ny = down(h)\nreturn y"
+      },
+      "score": 1.0197353814193937,
+      "feedback": "below_noise",
+      "metrics": {
+        "mfu_pct": 25.384647146297567,
+        "step_ms": 881.88916015625,
+        "p50_ms": 881.93701171875,
+        "p95_ms": 882.8905639648438,
+        "step_samples": 24,
+        "e2e_ms": 881.6459350585938,
+        "tokens_s": 4644.574607623349,
+        "tokens_s_per_device": 2322.2873038116745,
+        "global_tokens": 4096,
+        "linear_flops_per_token": 45408583680,
+        "attention_flops_per_token": 1812824064,
+        "flops_per_token": 47221407744,
+        "flops_per_step": 193418886119424,
+        "peak_tflops_per_device": 432,
+        "achieved_tflops_per_device": 109.66167567200549,
+        "peak_gib": 69.26736450195312,
+        "stage_ms": {
+          "forward_ms": 212.1061801444739,
+          "backward_ms": 552.5638600811362,
+          "clip_ms": 24.717070162296295,
+          "optimizer_ms": 106.75135999917984
+        }
+      },
+      "mode": "escape"
+    },
+    {
+      "id": "r19",
+      "parent": "r17",
+      "program": {
+        "f": [
+          3,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          3
+        ],
+        "chunks": 1,
+        "opt": "dtensor",
+        "retain": 2,
+        "rms": false,
+        "sum": true,
+        "mlp": "u = up(x)\ng = gate(x)\ns = silu(g)\nh = mul(s,u)\ny = down(h)\nreturn y"
+      },
+      "score": 1.018989803480687,
+      "feedback": "below_noise",
+      "metrics": {
+        "mfu_pct": 25.366087201002944,
+        "step_ms": 882.534423828125,
+        "p50_ms": 883.2261352539062,
+        "p95_ms": 890.2164306640625,
+        "step_samples": 24,
+        "e2e_ms": 883.0463256835938,
+        "tokens_s": 4641.178734120067,
+        "tokens_s_per_device": 2320.5893670600335,
+        "global_tokens": 4096,
+        "linear_flops_per_token": 45408583680,
+        "attention_flops_per_token": 1812824064,
+        "flops_per_token": 47221407744,
+        "flops_per_step": 193418886119424,
+        "peak_tflops_per_device": 432,
+        "achieved_tflops_per_device": 109.58149670833272,
+        "peak_gib": 68.54857635498047,
+        "stage_ms": {
+          "forward_ms": 211.2779300659895,
+          "backward_ms": 551.5916999429464,
+          "clip_ms": 27.170540066435933,
+          "optimizer_ms": 117.41895996965468
+        }
+      },
+      "mode": "escape"
+    },
+    {
+      "id": "r20",
+      "parent": "r07",
+      "program": {
+        "chunks": 2,
+        "code": "(3 if i<12 else 2, 2 if i<12 else (3 if i<27 else 2))",
+        "opt": "bulk",
+        "retain": 1,
+        "rms": false,
+        "sum": true,
+        "mlp": "u = up(x)\ng = gate(x)\ns = silu(g)\nh = mul(s,u)\ny = down(h)\nreturn y",
+        "f": [
+          3,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          3,
+          3
+        ]
+      },
+      "score": 1.0173138446337895,
+      "feedback": "below_noise",
+      "metrics": {
+        "mfu_pct": 25.324366942261904,
+        "step_ms": 883.9883422851562,
+        "p50_ms": 884.0220336914062,
+        "p95_ms": 884.7787475585938,
+        "step_samples": 24,
+        "e2e_ms": 883.9043579101562,
+        "tokens_s": 4633.5452675898705,
+        "tokens_s_per_device": 2316.7726337949352,
+        "global_tokens": 4096,
+        "linear_flops_per_token": 45408583680,
+        "attention_flops_per_token": 1812824064,
+        "flops_per_token": 47221407744,
+        "flops_per_step": 193418886119424,
+        "peak_tflops_per_device": 432,
+        "achieved_tflops_per_device": 109.40126519057144,
+        "peak_gib": 68.1891860961914,
+        "stage_ms": {
+          "forward_ms": 210.62699984759092,
+          "backward_ms": 555.6241599842906,
+          "clip_ms": 42.328239884227514,
+          "optimizer_ms": 105.58835999108851
+        }
+      },
+      "mode": "escape"
+    }
+  ],
+  "complete": true,
+  "native": {
+    "mfu_pct": 20.03662281791936,
+    "step_ms": 1117.2763671875,
+    "p50_ms": 1115.379638671875,
+    "p95_ms": 1150.89306640625,
+    "step_samples": 24,
+    "e2e_ms": 1116.224365234375,
+    "tokens_s": 3666.058032097097,
+    "tokens_s_per_device": 1833.0290160485486,
+    "global_tokens": 4096,
+    "linear_flops_per_token": 45408583680,
+    "attention_flops_per_token": 1812824064,
+    "flops_per_token": 47221407744,
+    "flops_per_step": 193418886119424,
+    "peak_tflops_per_device": 432,
+    "achieved_tflops_per_device": 86.55821057341163,
+    "peak_gib": 67.82979583740234,
+    "stage_ms": {
+      "forward_ms": 212.6519801095128,
+      "backward_ms": 781.6880601458251,
+      "clip_ms": 32.60667994618416,
+      "optimizer_ms": 113.77266002818942
+    }
+  },
+  "anchor": {
+    "mfu_pct": 24.89336705269957,
+    "step_ms": 899.2935791015625,
+    "p50_ms": 899.2785034179688,
+    "p95_ms": 904.382568359375,
+    "step_samples": 48,
+    "e2e_ms": 899.2497253417969,
+    "tokens_s": 4554.686139416342,
+    "tokens_s_per_device": 2277.343069708171,
+    "global_tokens": 4096,
+    "linear_flops_per_token": 45408583680,
+    "attention_flops_per_token": 1812824064,
+    "flops_per_token": 47221407744,
+    "flops_per_step": 193418886119424,
+    "peak_tflops_per_device": 432,
+    "achieved_tflops_per_device": 107.53934566766215,
+    "peak_gib": 67.82979583740234,
+    "stage_ms": {
+      "forward_ms": 213.98658491671085,
+      "backward_ms": 569.5496649714187,
+      "clip_ms": 29.801624943502247,
+      "optimizer_ms": 105.79069994855672
+    }
+  },
+  "threshold": 1.02,
+  "policy": {
+    "version": "infra8-v1",
+    "rounds": 20,
+    "adaptive": false,
+    "prior_sha256": "641633e89ba2620e69826e452f7ff01104ca8563d4fcf96a988ede6e10547f5b",
+    "model": "dashscope/deepseek-v4.1-flash",
+    "output_limit": 6144,
+    "first_probe_sha256": "f972afc5491de857bcc3cf7fe3950fd4a23231e5cd798a138aaa0655d18614af"
+  },
+  "calibration": {
+    "sigma_pair": 0.001336115,
+    "paired_ms_log_rms": 0.001336115,
+    "split_log_rms": 0.000941256,
+    "white_floor": 0.000256937,
+    "promotion_ratio": 1.002675803,
+    "escape_ratio": 1.02020134
+  },
+  "closing": {
+    "mfu_pct": 24.943297575333833,
+    "step_ms": 897.493408203125,
+    "p50_ms": 897.35986328125,
+    "p95_ms": 900.1251831054688,
+    "step_samples": 24,
+    "e2e_ms": 897.2520751953125,
+    "tokens_s": 4563.821820374834,
+    "tokens_s_per_device": 2281.910910187417,
+    "global_tokens": 4096,
+    "linear_flops_per_token": 45408583680,
+    "attention_flops_per_token": 1812824064,
+    "flops_per_token": 47221407744,
+    "flops_per_step": 193418886119424,
+    "peak_tflops_per_device": 432,
+    "achieved_tflops_per_device": 107.75504552544217,
+    "peak_gib": 67.82979583740234,
+    "stage_ms": {
+      "forward_ms": 212.06916007213295,
+      "backward_ms": 568.1378901936114,
+      "clip_ms": 24.4951699860394,
+      "optimizer_ms": 105.54867004975677
+    }
+  },
+  "closing_noise": {
+    "sigma_pair": 0.002387173,
+    "paired_ms_log_rms": 0.002387173,
+    "split_log_rms": 0.000785897,
+    "white_floor": 0.000267544,
+    "promotion_ratio": 1.004785761,
+    "escape_ratio": 1.02020134
+  },
+  "analysis": {
+    "diagnosis": {
+      "best": "r05",
+      "valid_trials": 16,
+      "next_mode": "escape",
+      "phases_ms": {
+        "forward_ms": 211.95,
+        "backward_ms": 553.03,
+        "clip_ms": 28.62,
+        "optimizer_ms": 105.33
+      },
+      "largest_phase": "backward_ms",
+      "distinct_peak_gib": [
+        67.83,
+        68.189,
+        68.549,
+        69.267
+      ],
+      "independent_operator_families": 16
+    },
+    "effects": [
+      {
+        "change": "mlp",
+        "before": "r04",
+        "after": "r05",
+        "gain_pct": 0.156
+      },
+      {
+        "change": "mlp",
+        "before": "r04",
+        "after": "r06",
+        "gain_pct": 0.0088
+      },
+      {
+        "change": "mlp",
+        "before": "r05",
+        "after": "r06",
+        "gain_pct": -0.147
+      },
+      {
+        "change": "chunks",
+        "before": "r05",
+        "after": "r11",
+        "gain_pct": -0.2128
+      },
+      {
+        "change": "chunks",
+        "before": "r05",
+        "after": "r12",
+        "gain_pct": -0.2233
+      },
+      {
+        "change": "opt",
+        "before": "r05",
+        "after": "r13",
+        "gain_pct": -0.3043
+      },
+      {
+        "change": "chunks",
+        "before": "r05",
+        "after": "r15",
+        "gain_pct": -0.0388
+      },
+      {
+        "change": "opt",
+        "before": "r05",
+        "after": "r16",
+        "gain_pct": -0.1309
+      },
+      {
+        "change": "opt",
+        "before": "r05",
+        "after": "r19",
+        "gain_pct": -0.141
+      },
+      {
+        "change": "chunks",
+        "before": "r07",
+        "after": "r18",
+        "gain_pct": 0.0252
+      },
+      {
+        "change": "chunks",
+        "before": "r11",
+        "after": "r12",
+        "gain_pct": -0.0106
+      },
+      {
+        "change": "chunks",
+        "before": "r11",
+        "after": "r15",
+        "gain_pct": 0.1743
+      },
+      {
+        "change": "chunks",
+        "before": "r12",
+        "after": "r15",
+        "gain_pct": 0.1849
+      },
+      {
+        "change": "opt",
+        "before": "r13",
+        "after": "r16",
+        "gain_pct": 0.174
+      },
+      {
+        "change": "opt",
+        "before": "r13",
+        "after": "r19",
+        "gain_pct": 0.1639
+      },
+      {
+        "change": "opt",
+        "before": "r16",
+        "after": "r19",
+        "gain_pct": -0.0101
+      }
+    ],
+    "attempts": 47,
+    "tokens": 590922,
+    "missing_usage": 0,
+    "rejected": 27
+  },
+  "finalist": "r05"
+}

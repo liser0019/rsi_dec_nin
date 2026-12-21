@@ -1,0 +1,247 @@
+{
+  "work": {
+    "model": "Qwen3",
+    "layers": 8,
+    "hidden_size": 512,
+    "intermediate_size": 1536,
+    "vocab_size": 8192,
+    "heads": 8,
+    "kv_heads": 4,
+    "seq": 512,
+    "batch": 2,
+    "world_size": 2,
+    "steps": 20,
+    "warmup": 5,
+    "seed": 7123,
+    "dtype": "bf16"
+  },
+  "rounds": 2,
+  "accepted": "base",
+  "complete": true,
+  "files": {
+    "ascend/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "ascend/campaign.py": "2d5e3754178ae8cf7767d71c6fa6d174959edf5c786dcad20d6e7e8b306ba2fc",
+    "ascend/checks.py": "97d4b1f558ae8b0e2fcd61ae890df63cae39e5a2e525afa314f9a72e5b22983a",
+    "ascend/evaluate.py": "58cbab15d0b0ae668a49eabcd15213aa3f968fe18bd68e8784117fb6fe4e63cf",
+    "ascend/oracle.py": "eafc0014b4562e6163af24edea77af5e1bdfa6b4a54ab97051b6ab5e8e104c88",
+    "ascend/propose.py": "379c678a350217a31c838700e59514f5cf6061521af5d6349c7c3da029ff0574",
+    "ascend/task.py": "def2a10ecd6564983b5b522afe67344dca37f91dd8d21dffe5068f4d235ef8bb",
+    "ascend/test_checks.py": "60ae443695b7dfbfc2b908e1c4b36267c06fd872cd266c4778d425840cfd53b8",
+    "ascend/test_propose.py": "61434df89c84ec22e59bcb298d64eb7eb826289a7e8d77072332bb8391034561",
+    "ascend/worker.py": "b38b5d7f341b12ef6e995454992345a8f75b26ef2d733737c36507b78cb2e1dc",
+    "ascend/env.sh": "1cee9e6a5a8c02b1106347500c1851acad6c180c378d70162471df900fc3e172",
+    "experiment/contract.py": "a879d5cb939f2b213859e22c678f7ae94746f82b29c1e6e5e66e37c3b9ee55fc",
+    "evolve.py": "9d96dfde89a8b3ca23cd294c5271597a600238dce45022c63afda2acd0e257fa"
+  },
+  "history": [
+    {
+      "id": "base",
+      "recipe": {
+        "forward": 0,
+        "backward": 0
+      },
+      "parent": null,
+      "score": 1.0,
+      "feedback": "passed"
+    },
+    {
+      "id": "trial1",
+      "recipe": {
+        "forward": 2,
+        "backward": 2
+      },
+      "parent": "base",
+      "score": 1.0682937727082373,
+      "feedback": "passed"
+    },
+    {
+      "id": "trial2",
+      "recipe": {
+        "forward": 1,
+        "backward": 2
+      },
+      "parent": "trial1",
+      "score": 0.9970895448014621,
+      "feedback": "below_noise"
+    }
+  ],
+  "trials": [
+    {
+      "id": "trial1",
+      "proposal": {
+        "recipe": {
+          "forward": 2,
+          "backward": 2
+        },
+        "hypothesis": "前后向各预取2层可更好重叠参数通信与计算，且当前显存余量足以覆盖额外预取开销，预期提速。",
+        "parent": "base",
+        "operation": "Improve",
+        "usage": {
+          "prompt_tokens": 458,
+          "completion_tokens": 571,
+          "total_tokens": 1029
+        },
+        "selection": {
+          "seed": 43,
+          "utilities": [
+            {
+              "id": "base",
+              "family": "baseline",
+              "novelty": 1.0,
+              "utility": 0.75,
+              "score": 0.5,
+              "delta": 0.0,
+              "probability": 1.0
+            }
+          ]
+        },
+        "model": "dashscope/deepseek-v4.1-flash",
+        "attempts": 1
+      },
+      "result": {
+        "pairs": [
+          {
+            "steady": 1.0692453058601978,
+            "e2e": 1.064496100366283
+          },
+          {
+            "steady": 1.0857435950213383,
+            "e2e": 1.0879822461335122
+          },
+          {
+            "steady": 1.0666974869649226,
+            "e2e": 1.0632760804865327
+          }
+        ],
+        "steady": 1.0692453058601978,
+        "e2e": 1.064496100366283,
+        "score": 1.0682937727082373
+      }
+    },
+    {
+      "id": "trial2",
+      "proposal": {
+        "recipe": {
+          "forward": 1,
+          "backward": 2
+        },
+        "hypothesis": "将前向预取从2降至1可减少冗余预取开销，同时保留反向2层重叠以维持HCCL通信隐藏，预期速度比不低于父配置。",
+        "parent": "trial1",
+        "operation": "Improve",
+        "usage": {
+          "prompt_tokens": 480,
+          "completion_tokens": 710,
+          "total_tokens": 1190
+        },
+        "selection": {
+          "seed": 44,
+          "utilities": [
+            {
+              "id": "base",
+              "family": "baseline",
+              "novelty": 1.0,
+              "utility": 0.25,
+              "score": 0.0,
+              "delta": 0.0,
+              "probability": 0.19781611144141825
+            },
+            {
+              "id": "trial1",
+              "family": "forward+backward",
+              "novelty": 1.0,
+              "utility": 1.65,
+              "score": 1.0,
+              "delta": 1.0,
+              "probability": 0.8021838885585817
+            }
+          ]
+        },
+        "model": "dashscope/deepseek-v4.1-flash",
+        "attempts": 1
+      },
+      "result": {
+        "pairs": [
+          {
+            "steady": 0.9989168023224826,
+            "e2e": 0.9895591203376058
+          },
+          {
+            "steady": 1.010188438320423,
+            "e2e": 1.0109950850774585
+          },
+          {
+            "steady": 0.9905391379989846,
+            "e2e": 0.9898138785374032
+          }
+        ],
+        "steady": 0.9989168023224826,
+        "e2e": 0.9898138785374032,
+        "score": 0.9970895448014621
+      }
+    }
+  ],
+  "aa": {
+    "pairs": [
+      {
+        "steady": 1.0020680076162736,
+        "e2e": 1.008279326115654
+      },
+      {
+        "steady": 0.9779561246459361,
+        "e2e": 0.9802990712223186
+      },
+      {
+        "steady": 1.1550840745672342,
+        "e2e": 1.1202884861903581
+      }
+    ],
+    "steady": 1.0020680076162736,
+    "e2e": 1.008279326115654,
+    "score": 1.003307202653168
+  },
+  "threshold": 1.0440877507081279,
+  "finalist": "trial1",
+  "confirmation": {
+    "ab": {
+      "pairs": [
+        {
+          "steady": 1.1264533073044765,
+          "e2e": 1.145416066322569
+        },
+        {
+          "steady": 1.0326726424126418,
+          "e2e": 1.0528011043984709
+        },
+        {
+          "steady": 0.9384277257830165,
+          "e2e": 0.9569774271267492
+        }
+      ],
+      "steady": 1.0326726424126418,
+      "e2e": 1.0528011043984709,
+      "score": 1.0366673100380732
+    },
+    "ba": {
+      "pairs": [
+        {
+          "steady": 1.050059217017457,
+          "e2e": 1.0065533536643563
+        },
+        {
+          "steady": 1.0055594972402564,
+          "e2e": 1.0057352840951805
+        },
+        {
+          "steady": 0.958835528921863,
+          "e2e": 0.9599859615580608
+        }
+      ],
+      "steady": 1.0055594972402564,
+      "e2e": 1.0057352840951805,
+      "score": 1.005594652153085
+    },
+    "steady": 1.019116069826449,
+    "e2e": 1.0061443188797683,
+    "score": 1.0165084090477263
+  }
+}

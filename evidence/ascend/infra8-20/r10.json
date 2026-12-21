@@ -1,0 +1,145 @@
+{
+  "model": "dashscope/deepseek-v4.1-flash",
+  "stage": "escape",
+  "parent": "r05",
+  "selection": {
+    "seed": 53,
+    "utilities": [
+      {
+        "id": "native",
+        "family": "baseline",
+        "novelty": 1.0,
+        "utility": 0.25,
+        "score": 0.0,
+        "delta": 0.0,
+        "probability": 0.05317833765473741
+      },
+      {
+        "id": "anchor",
+        "family": "forward+backward",
+        "novelty": 0.31622776601683794,
+        "utility": 1.3489008615539093,
+        "score": 0.9052191354383737,
+        "delta": 0.9115619615283148,
+        "probability": 0.1595810570865125
+      },
+      {
+        "id": "r02",
+        "family": "forward+backward",
+        "novelty": 0.31622776601683794,
+        "utility": 1.0501976066130196,
+        "score": 0.9522118635625608,
+        "delta": 0.04732200386562319,
+        "probability": 0.11837395612534692
+      },
+      {
+        "id": "r03",
+        "family": "forward+backward",
+        "novelty": 0.31622776601683794,
+        "utility": 1.0203047591102836,
+        "score": 0.9412478176060741,
+        "delta": 0.0,
+        "probability": 0.11488778686405003
+      },
+      {
+        "id": "r04",
+        "family": "forward+backward",
+        "novelty": 0.31622776601683794,
+        "utility": 1.1068874362833296,
+        "score": 0.9926236951208033,
+        "delta": 0.08801699914579222,
+        "probability": 0.12527841277813845
+      },
+      {
+        "id": "r05",
+        "family": "forward+backward",
+        "novelty": 0.31622776601683794,
+        "utility": 1.0983061357305772,
+        "score": 1.0,
+        "delta": 0.048122985565919235,
+        "probability": 0.12420796057026509
+      },
+      {
+        "id": "r06",
+        "family": "forward+backward",
+        "novelty": 0.31622776601683794,
+        "utility": 1.472098746277078,
+        "score": 0.9930418047728684,
+        "delta": 1.0,
+        "probability": 0.18050344667816912
+      },
+      {
+        "id": "r07",
+        "family": "forward+backward",
+        "novelty": 0.31622776601683794,
+        "utility": 1.0965420662069718,
+        "score": 0.9955942361923149,
+        "delta": 0.054727221276118496,
+        "probability": 0.12398904224278047
+      }
+    ]
+  },
+  "attempts": [
+    {
+      "messages": [
+        {
+          "role": "system",
+          "content": "你是 OpenRSI 的昇腾双卡训练优化提案者。基于实测历史和父代，自主编写一个尚未测试的分片调度与优化器程序。目标固定每步4096 token，提高MFU、吞吐并降低稳态步时及P95；分数为相对anchor的吞吐比。不得修改数学定义，完整参数和AdamW两个矩必须逐位一致。失败和测量波动不能当作收益。各阶段耗时为单独审计同步值。\nf 和 b 各为三个0..3整数的数组，按前向层号0-11、12-23、24-35给每段指定前向和反向预取深度，0关闭。\nretain 整数0/1/2/4，指定最后几层在前向后保留已聚合权重。sum 布尔，指定以SUM与独立缩放完成FP32规约。\nopt 为dtensor原生、local本地分片、packed一维向量打包、bulk打包并批量回写、foreach批量算术之一。chunks 为1/2/4/8，仅packed或bulk可将大词表矩阵按首维分块，其他必须1。rms 布尔，控制残差路径的昇腾融合归一化。\n可选逐层预取代码。code 是字符串，为一个 Python 二元组表达式，依次返回前向深度和反向深度。\n唯一变量 i 为从0到35的当前层号。可用0到36的整数，+ - % // 比较和条件表达式 x if 条件 else y。\n禁止函数调用、属性、and、or、导入、长代码。每个输出深度必须为0到3的整数，code 限320字符。\n控制器逐层解析，不执行任意代码，并将0/12/24层的值记作 f、b。\n可选 mlp 字段为替换全部 Qwen3MLP.forward 的函数体字符串。原始数学定义 down(silu(gate(x))*up(x))。\n只允许一行一条局部变量赋值，最后 return 一个变量。每项只计算一次，参数必须是已有变量，使用每个投影一次。\ngate(x) 输出 g、up(x) 输出 u，或双变量解包 gate_up(x) 合并投影。silu(g) 输出 s、mul(s,u) 输出 h，\n或 swiglu(g,u) 融合输出 h。down(h) 输出 y，必须返回 y。局部变量名自选。不可重复赋值、嵌套、导入或写注释。\n只改变量名或照抄原顺序不构成新补丁。省略 mlp 表示使用原生前馈层。\n每轮返回 JSON 数组，含 2 到 3 个不同的 {program,hypothesis} 对象。假设用简短中文。\n每个 program 使用基础七字段，或用 code 代替 f 和 b。两种写法都允许另加可选的 mlp。不同程序应检验不同机制。\nwarm 从历史有效经验出发，diversify 和 explore 尝试不同机制，escape 代表此前收益不足，必须尝试本次没测过的机制族。\n换预取深度不算切换机制族。不要重交历史程序。refine 可微调。失败对照仅表示观察到的差异，不能推断所有组合都失败。\n只依据初筛信息决策，禁止改变评测和训练任务。"
+        },
+        {
+          "role": "user",
+          "content": "{\"calibration\": {\"escape_ratio\": 1.02020134, \"paired_ms_log_rms\": 0.001336115, \"promotion_ratio\": 1.002675803, \"sigma_pair\": 0.001336115, \"split_log_rms\": 0.000941256, \"white_floor\": 0.000256937}, \"diagnosis\": {\"best\": \"r05\", \"distinct_peak_gib\": [67.83, 68.549, 69.267], \"independent_operator_families\": 6, \"largest_phase\": \"backward_ms\", \"next_mode\": \"escape\", \"phases_ms\": {\"backward_ms\": 553.03, \"clip_ms\": 28.62, \"forward_ms\": 211.95, \"optimizer_ms\": 105.33}, \"valid_trials\": 6}, \"earlier_screen\": [{\"id\": \"r01\", \"metrics\": {\"mfu_pct\": 24.969, \"p95_ms\": 897.986, \"peak_gib\": 67.83, \"step_ms\": 896.57, \"tokens_s\": 4568.52}, \"phases_ms\": {\"backward_ms\": 568.2, \"clip_ms\": 25.03, \"forward_ms\": 211.07, \"optimizer_ms\": 105.71}, \"program\": {\"b\": [3, 3, 3], \"chunks\": 1, \"f\": [3, 3, 3], \"opt\": \"packed\", \"retain\": 0, \"rms\": false, \"sum\": false}, \"status\": \"below_noise\"}, {\"id\": \"r02\", \"metrics\": {\"mfu_pct\": 24.978, \"p95_ms\": 897.562, \"peak_gib\": 67.83, \"step_ms\": 896.253, \"tokens_s\": 4570.14}, \"phases_ms\": {\"backward_ms\": 568.18, \"clip_ms\": 24.15, \"forward_ms\": 211.34, \"optimizer_ms\": 105.63}, \"program\": {\"b\": [2, 2, 3], \"chunks\": 1, \"f\": [3, 2, 2], \"opt\": \"packed\", \"retain\": 0, \"rms\": false, \"sum\": false}, \"status\": \"below_noise\"}, {\"id\": \"r03\", \"metrics\": {\"mfu_pct\": 24.969, \"p95_ms\": 897.141, \"peak_gib\": 67.83, \"step_ms\": 896.566, \"tokens_s\": 4568.542}, \"phases_ms\": {\"backward_ms\": 568.66, \"clip_ms\": 30.21, \"forward_ms\": 213.86, \"optimizer_ms\": 107.19}, \"program\": {\"b\": [2, 3, 3], \"chunks\": 1, \"f\": [3, 3, 2], \"opt\": \"packed\", \"retain\": 0, \"rms\": false, \"sum\": false}, \"status\": \"below_noise\"}, {\"id\": \"r04\", \"metrics\": {\"mfu_pct\": 25.194, \"p95_ms\": 889.784, \"peak_gib\": 67.83, \"step_ms\": 888.568, \"tokens_s\": 4609.662}, \"phases_ms\": {\"backward_ms\": 560.0, \"clip_ms\": 27.95, \"forward_ms\": 211.79, \"optimizer_ms\": 106.08}, \"program\": {\"b\": [2, 2, 2], \"chunks\": 1, \"f\": [2, 2, 2], \"opt\": \"packed\", \"retain\": 0, \"rms\": false, \"sum\": true}, \"status\": \"below_noise\"}, {\"id\": \"r05\", \"metrics\": {\"mfu_pct\": 25.198, \"p95_ms\": 889.647, \"peak_gib\": 67.83, \"step_ms\": 888.432, \"tokens_s\": 4610.372}, \"phases_ms\": {\"backward_ms\": 560.13, \"clip_ms\": 29.88, \"forward_ms\": 211.57, \"optimizer_ms\": 105.62}, \"program\": {\"b\": [2, 2, 3], \"chunks\": 1, \"f\": [3, 2, 2], \"opt\": \"packed\", \"retain\": 0, \"rms\": false, \"sum\": true}, \"status\": \"below_noise\"}, {\"failure\": {\"abs_error\": 0.0010252, \"before_first_update\": true, \"changed\": [\"opt\", \"chunks\", \"rms\"], \"field\": \"loss\", \"kind\": \"numeric_failure\", \"nearest_passing\": \"anchor\", \"rank\": 0, \"step\": 1}, \"id\": \"r06\", \"metrics\": {}, \"phases_ms\": {}, \"program\": {\"b\": [2, 2, 2], \"chunks\": 4, \"f\": [2, 2, 2], \"opt\": \"bulk\", \"retain\": 0, \"rms\": true, \"sum\": false}, \"status\": \"numeric_failure\"}, {\"failure\": {\"abs_error\": 9.0599e-05, \"before_first_update\": false, \"changed\": [\"opt\"], \"field\": \"loss\", \"kind\": \"numeric_failure\", \"nearest_passing\": \"anchor\", \"rank\": 0, \"step\": 3}, \"id\": \"r07\", \"metrics\": {}, \"phases_ms\": {}, \"program\": {\"b\": [2, 2, 2], \"chunks\": 1, \"f\": [2, 2, 2], \"opt\": \"foreach\", \"retain\": 0, \"rms\": false, \"sum\": false}, \"status\": \"numeric_failure\"}, {\"id\": \"r08\", \"metrics\": {\"mfu_pct\": 24.977, \"p95_ms\": 897.18, \"peak_gib\": 67.83, \"step_ms\": 896.267, \"tokens_s\": 4570.064}, \"phases_ms\": {\"backward_ms\": 568.18, \"clip_ms\": 27.85, \"forward_ms\": 211.64, \"optimizer_ms\": 105.76}, \"program\": {\"b\": [2, 2, 2], \"chunks\": 2, \"f\": [2, 2, 2], \"opt\": \"packed\", \"retain\": 0, \"rms\": false, \"sum\": false}, \"status\": \"below_noise\"}, {\"id\": \"r09\", \"metrics\": {\"mfu_pct\": 24.949, \"p95_ms\": 898.356, \"peak_gib\": 67.83, \"step_ms\": 897.281, \"tokens_s\": 4564.901}, \"phases_ms\": {\"backward_ms\": 568.19, \"clip_ms\": 25.37, \"forward_ms\": 211.23, \"optimizer_ms\": 106.07}, \"program\": {\"b\": [2, 2, 2], \"chunks\": 4, \"f\": [2, 2, 2], \"opt\": \"packed\", \"retain\": 0, \"rms\": false, \"sum\": false}, \"status\": \"below_noise\"}, {\"id\": \"r10\", \"metrics\": {\"mfu_pct\": 24.926, \"p95_ms\": 898.668, \"peak_gib\": 67.83, \"step_ms\": 898.104, \"tokens_s\": 4560.72}, \"phases_ms\": {\"backward_ms\": 568.26, \"clip_ms\": 41.86, \"forward_ms\": 211.24, \"optimizer_ms\": 105.8}, \"program\": {\"b\": [2, 2, 2], \"chunks\": 1, \"f\": [2, 2, 2], \"opt\": \"local\", \"retain\": 0, \"rms\": false, \"sum\": false}, \"status\": \"below_noise\"}, {\"id\": \"r11\", \"metrics\": {\"mfu_pct\": 25.199, \"p95_ms\": 889.121, \"peak_gib\": 67.83, \"step_ms\": 888.374, \"tokens_s\": 4610.672}, \"phases_ms\": {\"backward_ms\": 560.44, \"clip_ms\": 26.62, \"forward_ms\": 210.92, \"optimizer_ms\": 105.47}, \"program\": {\"b\": [2, 2, 3], \"chunks\": 1, \"code\": \"(3 if i<12 else 2+(i%12)//10, 3 if i>=24 else 2+(i%12)//10)\", \"f\": [3, 2, 2], \"opt\": \"packed\", \"retain\": 0, \"rms\": false, \"sum\": true}, \"status\": \"below_noise\"}, {\"id\": \"r12\", \"metrics\": {\"mfu_pct\": 25.186, \"p95_ms\": 890.247, \"peak_gib\": 67.83, \"step_ms\": 888.841, \"tokens_s\": 4608.247}, \"phases_ms\": {\"backward_ms\": 560.53, \"clip_ms\": 26.22, \"forward_ms\": 211.26, \"optimizer_ms\": 105.51}, \"program\": {\"b\": [2, 2, 3], \"chunks\": 1, \"code\": \"(3 if i<12 else (3 if (i%12)>8 else 2), 3 if i>=24 else (3 if (i%12)>8 else 2))\", \"f\": [3, 2, 2], \"opt\": \"packed\", \"retain\": 0, \"rms\": false, \"sum\": true}, \"status\": \"below_noise\"}, {\"id\": \"r13\", \"metrics\": {\"mfu_pct\": 25.196, \"p95_ms\": 889.25, \"peak_gib\": 67.83, \"step_ms\": 888.489, \"tokens_s\": 4610.072}, \"phases_ms\": {\"backward_ms\": 560.21, \"clip_ms\": 23.84, \"forward_ms\": 211.37, \"optimizer_ms\": 105.47}, \"program\": {\"b\": [3, 3, 3], \"chunks\": 1, \"code\": \"(3 if i>=0 else 0, 3 if i>=0 else 0)\", \"f\": [3, 3, 3], \"opt\": \"packed\", \"retain\": 0, \"rms\": false, \"sum\": true}, \"status\": \"below_noise\"}, {\"id\": \"r14\", \"metrics\": {\"mfu_pct\": 25.176, \"p95_ms\": 890.055, \"peak_gib\": 67.83, \"step_ms\": 889.208, \"tokens_s\": 4606.346}, \"phases_ms\": {\"backward_ms\": 560.36, \"clip_ms\": 29.91, \"forward_ms\": 211.29, \"optimizer_ms\": 105.82}, \"program\": {\"b\": [2, 2, 3], \"chunks\": 1, \"code\": \"(3 if i < 24 else 2, 3 if i >= 24 else 2)\", \"f\": [3, 3, 2], \"opt\": \"packed\", \"retain\": 0, \"rms\": false, \"sum\": true}, \"status\": \"below_noise\"}, {\"id\": \"r15\", \"metrics\": {\"mfu_pct\": 25.163, \"p95_ms\": 891.053, \"peak_gib\": 67.83, \"step_ms\": 889.651, \"tokens_s\": 4604.053}, \"phases_ms\": {\"backward_ms\": 561.13, \"clip_ms\": 26.72, \"forward_ms\": 211.24, \"optimizer_ms\": 105.77}, \"program\": {\"b\": [2, 2, 3], \"chunks\": 1, \"code\": \"(3 if i < 12 else (3 if i % 12 > 10 else 2), 3 if i > 23 else (3 if i % 12 > 10 else 2))\", \"f\": [3, 2, 2], \"opt\": \"packed\", \"retain\": 0, \"rms\": false, \"sum\": true}, \"status\": \"below_noise\"}, {\"failure\": {\"abs_error\": 0.0010252, \"before_first_update\": true, \"changed\": [\"rms\"], \"field\": \"loss\", \"kind\": \"numeric_failure\", \"nearest_passing\": \"r05\", \"rank\": 0, \"step\": 1}, \"id\": \"r16\", \"metrics\": {}, \"phases_ms\": {}, \"program\": {\"b\": [2, 2, 3], \"chunks\": 1, \"f\": [3, 2, 2], \"opt\": \"packed\", \"retain\": 0, \"rms\": true, \"sum\": true}, \"status\": \"numeric_failure\"}, {\"id\": \"r17\", \"metrics\": {\"mfu_pct\": 25.156, \"p95_ms\": 895.744, \"peak_gib\": 67.83, \"step_ms\": 889.894, \"tokens_s\": 4602.795}, \"phases_ms\": {\"backward_ms\": 560.91, \"clip_ms\": 30.88, \"forward_ms\": 211.35, \"optimizer_ms\": 105.61}, \"program\": {\"b\": [2, 3, 3], \"chunks\": 1, \"f\": [3, 3, 2], \"opt\": \"packed\", \"retain\": 0, \"rms\": false, \"sum\": true}, \"status\": \"below_noise\"}, {\"id\": \"r18\", \"metrics\": {\"mfu_pct\": 25.168, \"p95_ms\": 890.248, \"peak_gib\": 67.83, \"step_ms\": 889.497, \"tokens_s\": 4604.849}, \"phases_ms\": {\"backward_ms\": 560.73, \"clip_ms\": 23.04, \"forward_ms\": 210.87, \"optimizer_ms\": 105.6}, \"program\": {\"b\": [2, 2, 3], \"chunks\": 2, \"f\": [3, 2, 2], \"opt\": \"packed\", \"retain\": 0, \"rms\": false, \"sum\": true}, \"status\": \"below_noise\"}, {\"id\": \"r19\", \"metrics\": {\"mfu_pct\": 25.184, \"p95_ms\": 894.449, \"peak_gib\": 67.83, \"step_ms\": 888.915, \"tokens_s\": 4607.867}, \"phases_ms\": {\"backward_ms\": 560.75, \"clip_ms\": 26.9, \"forward_ms\": 211.16, \"optimizer_ms\": 105.51}, \"program\": {\"b\": [2, 2, 3], \"chunks\": 1, \"f\": [3, 2, 3], \"opt\": \"packed\", \"retain\": 0, \"rms\": false, \"sum\": true}, \"status\": \"below_noise\"}, {\"id\": \"r20\", \"metrics\": {\"mfu_pct\": 25.187, \"p95_ms\": 890.18, \"peak_gib\": 67.83, \"step_ms\": 888.796, \"tokens_s\": 4608.482}, \"phases_ms\": {\"backward_ms\": 560.85, \"clip_ms\": 27.22, \"forward_ms\": 213.21, \"optimizer_ms\": 105.77}, \"program\": {\"b\": [2, 2, 2], \"chunks\": 1, \"f\": [3, 2, 2], \"opt\": \"packed\", \"retain\": 0, \"rms\": false, \"sum\": true}, \"status\": \"below_noise\"}], \"hardware\": {\"cube_cores\": 32, \"device\": \"Ascend950DT_9582\", \"memory_bytes\": 98515812352, \"nparams\": 8190735360, \"shard_size\": 4095367680, \"torch\": \"2.10.0+cpu\"}, \"history\": [{\"id\": \"native\", \"metrics\": {\"mfu_pct\": 20.037, \"p95_ms\": 1150.893, \"peak_gib\": 67.83, \"step_ms\": 1117.276, \"tokens_s\": 3666.058}, \"phases_ms\": {\"backward_ms\": 781.69, \"clip_ms\": 32.61, \"forward_ms\": 212.65, \"optimizer_ms\": 113.77}, \"program\": {\"b\": [0, 0, 0], \"chunks\": 1, \"f\": [0, 0, 0], \"opt\": \"dtensor\", \"retain\": 0, \"rms\": false, \"sum\": false}, \"status\": \"below_noise\"}, {\"id\": \"anchor\", \"metrics\": {\"mfu_pct\": 24.893, \"p95_ms\": 904.383, \"peak_gib\": 67.83, \"step_ms\": 899.294, \"tokens_s\": 4554.686}, \"phases_ms\": {\"backward_ms\": 569.55, \"clip_ms\": 29.8, \"forward_ms\": 213.99, \"optimizer_ms\": 105.79}, \"program\": {\"b\": [2, 2, 2], \"chunks\": 1, \"f\": [2, 2, 2], \"opt\": \"packed\", \"retain\": 0, \"rms\": false, \"sum\": false}, \"status\": \"below_noise\"}, {\"failure\": {\"abs_error\": 0.00099182, \"before_first_update\": true, \"changed\": [\"sum\", \"mlp\", \"schedule\"], \"field\": \"loss\", \"kind\": \"numeric_failure\", \"nearest_passing\": \"anchor\", \"rank\": 0, \"step\": 1}, \"id\": \"r01\", \"metrics\": {}, \"phases_ms\": {}, \"program\": {\"b\": [2, 2, 3], \"chunks\": 1, \"code\": \"(3 if i<12 else 2+(i%12)//10, 3 if i>=24 else 2+(i%12)//10)\", \"f\": [3, 2, 2], \"mlp\": \"g,u = gate_up(x)\\nh = swiglu(g,u)\\ny = down(h)\\nreturn y\", \"opt\": \"packed\", \"retain\": 0, \"rms\": false, \"sum\": true}, \"status\": \"numeric_failure\"}, {\"id\": \"r02\", \"metrics\": {\"mfu_pct\": 25.145, \"p95_ms\": 893.758, \"peak_gib\": 67.83, \"step_ms\": 890.277, \"tokens_s\": 4600.818}, \"phases_ms\": {\"backward_ms\": 561.77, \"clip_ms\": 34.03, \"forward_ms\": 213.61, \"optimizer_ms\": 105.55}, \"program\": {\"b\": [2, 2, 2], \"chunks\": 1, \"f\": [2, 2, 2], \"opt\": \"bulk\", \"retain\": 0, \"rms\": false, \"sum\": true}, \"status\": \"below_noise\"}, {\"id\": \"r03\", \"metrics\": {\"mfu_pct\": 25.087, \"p95_ms\": 894.073, \"peak_gib\": 67.83, \"step_ms\": 892.364, \"tokens_s\": 4590.054}, \"phases_ms\": {\"backward_ms\": 561.96, \"clip_ms\": 34.62, \"forward_ms\": 213.16, \"optimizer_ms\": 105.76}, \"program\": {\"b\": [2, 2, 3], \"chunks\": 1, \"f\": [3, 2, 2], \"opt\": \"local\", \"retain\": 0, \"rms\": false, \"sum\": true}, \"status\": \"below_noise\"}, {\"id\": \"r04\", \"metrics\": {\"mfu_pct\": 25.362, \"p95_ms\": 885.702, \"peak_gib\": 68.549, \"step_ms\": 882.666, \"tokens_s\": 4640.489}, \"phases_ms\": {\"backward_ms\": 553.64, \"clip_ms\": 27.36, \"forward_ms\": 211.83, \"optimizer_ms\": 105.44}, \"program\": {\"b\": [2, 2, 3], \"chunks\": 1, \"f\": [3, 2, 2], \"opt\": \"bulk\", \"retain\": 2, \"rms\": false, \"sum\": true}, \"status\": \"below_noise\"}, {\"id\": \"r05\", \"metrics\": {\"mfu_pct\": 25.402, \"p95_ms\": 882.725, \"peak_gib\": 68.549, \"step_ms\": 881.29, \"tokens_s\": 4647.73}, \"phases_ms\": {\"backward_ms\": 553.03, \"clip_ms\": 28.62, \"forward_ms\": 211.95, \"optimizer_ms\": 105.33}, \"program\": {\"b\": [2, 2, 3], \"chunks\": 1, \"f\": [3, 2, 2], \"mlp\": \"u = up(x)\\ng = gate(x)\\ns = silu(g)\\nh = mul(s,u)\\ny = down(h)\\nreturn y\", \"opt\": \"bulk\", \"retain\": 2, \"rms\": false, \"sum\": true}, \"status\": \"passed\"}, {\"id\": \"r06\", \"metrics\": {\"mfu_pct\": 25.365, \"p95_ms\": 885.167, \"peak_gib\": 68.549, \"step_ms\": 882.588, \"tokens_s\": 4640.899}, \"phases_ms\": {\"backward_ms\": 552.85, \"clip_ms\": 27.33, \"forward_ms\": 212.03, \"optimizer_ms\": 105.49}, \"program\": {\"b\": [2, 2, 3], \"chunks\": 1, \"f\": [3, 2, 2], \"mlp\": \"g = gate(x)\\nu = up(x)\\ns = silu(g)\\nh = mul(s,u)\\ny = down(h)\\nreturn y\", \"opt\": \"bulk\", \"retain\": 2, \"rms\": false, \"sum\": true}, \"status\": \"below_noise\"}, {\"id\": \"r07\", \"metrics\": {\"mfu_pct\": 25.378, \"p95_ms\": 883.029, \"peak_gib\": 69.267, \"step_ms\": 882.111, \"tokens_s\": 4643.405}, \"phases_ms\": {\"backward_ms\": 554.64, \"clip_ms\": 31.46, \"forward_ms\": 213.9, \"optimizer_ms\": 108.06}, \"program\": {\"b\": [2, 2, 3], \"chunks\": 1, \"f\": [3, 2, 2], \"mlp\": \"u = up(x)\\ng = gate(x)\\ns = silu(g)\\nh = mul(s,u)\\ny = down(h)\\nreturn y\", \"opt\": \"bulk\", \"retain\": 4, \"rms\": false, \"sum\": true}, \"status\": \"below_noise\"}, {\"failure\": {\"abs_error\": 0.0014781, \"before_first_update\": false, \"changed\": [\"mlp\"], \"field\": \"grad_norm\", \"kind\": \"numeric_failure\", \"nearest_passing\": \"r04\", \"rank\": 0, \"step\": 1}, \"id\": \"r08\", \"metrics\": {}, \"phases_ms\": {}, \"program\": {\"b\": [2, 2, 3], \"chunks\": 1, \"f\": [3, 2, 2], \"mlp\": \"g,u = gate_up(x)\\ns = silu(g)\\nh = mul(s,u)\\ny = down(h)\\nreturn y\", \"opt\": \"bulk\", \"retain\": 2, \"rms\": false, \"sum\": true}, \"status\": \"numeric_failure\"}, {\"failure\": {\"abs_error\": 0.00099182, \"before_first_update\": true, \"changed\": [\"mlp\"], \"field\": \"loss\", \"kind\": \"numeric_failure\", \"nearest_passing\": \"r04\", \"rank\": 0, \"step\": 1}, \"id\": \"r09\", \"metrics\": {}, \"phases_ms\": {}, \"program\": {\"b\": [2, 2, 3], \"chunks\": 1, \"f\": [3, 2, 2], \"mlp\": \"u = up(x)\\ng = gate(x)\\nh = swiglu(g,u)\\ny = down(h)\\nreturn y\", \"opt\": \"bulk\", \"retain\": 2, \"rms\": false, \"sum\": true}, \"status\": \"numeric_failure\"}], \"mode\": \"escape\", \"parent\": \"r05\", \"previous_error\": null, \"schedule_consumer\": \"def targets(p, i):\\n    \\\"\\\"\\\"Layer numbers are in forward order, also for the backward schedule.\\\"\\\"\\\"\\n    n=36-p['retain']\\n    f,b=schedule(p['code'])[i] if 'code' in p else (p['f'][i//12],p['b'][i//12])\\n    return (list(range(i+1,min(36,i+1+f))),\\n            [j for j in range(i-1,max(-1,i-1-b),-1) if j<n],i<n)\\n\", \"workload\": {\"attention\": \"sdpa\", \"batch\": 1, \"dtype\": \"bf16\", \"head_dim\": 128, \"heads\": 32, \"hidden_size\": 4096, \"intermediate_size\": 12288, \"kv_heads\": 8, \"layers\": 36, \"model\": \"Qwen3\", \"seed\": 7123, \"seq\": 2048, \"steps\": 10, \"tied\": false, \"vocab_size\": 151936, \"warmup\": 2, \"world_size\": 2}}"
+        }
+      ],
+      "reply": "[\n  {\n    \"program\": {\n      \"f\": [3, 2, 2],\n      \"b\": [2, 2, 3],\n      \"retain\": 1,\n      \"sum\": true,\n      \"opt\": \"bulk\",\n      \"chunks\": 1,\n      \"rms\": false,\n      \"mlp\": \"u = up(x)\\ng = gate(x)\\ns = silu(g)\\nh = mul(s,u)\\ny = down(h)\\nreturn y\"\n    },\n    \"hypothesis\": \"测试仅保留1层聚合权重，配合bulk与SUM，检验较少保留层能否降低内存压力并保留大部分反向收益。\"\n  },\n  {\n    \"program\": {\n      \"f\": [3, 2, 2],\n      \"b\": [2, 2, 3],\n      \"retain\": 2,\n      \"sum\": true,\n      \"opt\": \"bulk\",\n      \"chunks\": 2,\n      \"rms\": false,\n      \"mlp\": \"u = up(x)\\ng = gate(x)\\ns = silu(g)\\nh = mul(s,u)\\ny = down(h)\\nreturn y\"\n    },\n    \"hypothesis\": \"在已通过的bulk+retain2路径上引入大词表首维二分块，检验分块批量回写能否改善优化器与访存重叠。\"\n  },\n  {\n    \"program\": {\n      \"f\": [3, 2, 2],\n      \"b\": [2, 2, 3],\n      \"retain\": 2,\n      \"sum\": true,\n      \"opt\": \"packed\",\n      \"chunks\": 1,\n      \"rms\": false,\n      \"mlp\": \"u = up(x)\\ng = gate(x)\\ns = silu(g)\\nh = mul(s,u)\\ny = down(h)\\nreturn y\"\n    },\n    \"hypothesis\": \"测试packed优化器与retain2保留机制的组合，拆分辨识保留层收益是否依赖bulk回写路径。\"\n  }\n]",
+      "usage": {
+        "prompt_tokens": 6883,
+        "completion_tokens": 5667,
+        "total_tokens": 12550
+      }
+    }
+  ],
+  "program": {
+    "f": [
+      3,
+      2,
+      2
+    ],
+    "b": [
+      2,
+      2,
+      3
+    ],
+    "retain": 1,
+    "sum": true,
+    "opt": "bulk",
+    "chunks": 1,
+    "rms": false,
+    "mlp": "u = up(x)\ng = gate(x)\ns = silu(g)\nh = mul(s,u)\ny = down(h)\nreturn y"
+  },
+  "hypothesis": "测试仅保留1层聚合权重，配合bulk与SUM，检验较少保留层能否降低内存压力并保留大部分反向收益。",
+  "choice": 0,
+  "predictions": [
+    {
+      "log_gain": 0.01450388,
+      "uncertainty": 0.01116655,
+      "new_family": true,
+      "eligible": true,
+      "utility": 0.03125371
+    },
+    {
+      "log_gain": 0.02010788,
+      "uncertainty": 0.00363906,
+      "new_family": true,
+      "eligible": true,
+      "utility": 0.02556647
+    },
+    {
+      "log_gain": 0.01828095,
+      "uncertainty": 0.00442869,
+      "new_family": true,
+      "eligible": true,
+      "utility": 0.02492399
+    }
+  ]
+}

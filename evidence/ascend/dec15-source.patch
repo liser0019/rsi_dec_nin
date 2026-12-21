@@ -1,0 +1,454 @@
+--- a/ascend/campaign.py
++++ b/ascend/campaign.py
+@@ -8,7 +8,7 @@
+ 
+ from ascend.evaluate import evaluate, paired
+ from ascend.propose import propose
+-from ascend.task import BASE, WORK, validate_recipe, validate_large
++from ascend.task import BASE, WORK, validate_recipe
+ from evolve import scores, sha, write
+ 
+ WINDOWS = 3
+@@ -26,19 +26,14 @@
+                                       Path('experiment/contract.py'), Path('evolve.py')]}
+ 
+ 
+-def launch(folder, name, recipe, seed, reference=None, save=False, resume=None, *, cache=None):
+-    large = cache is not None
+-    (validate_large if large else validate_recipe)(recipe)
++def launch(folder, name, recipe, seed, reference=None, save=False, resume=None):
++    validate_recipe(recipe)
+     out = folder / name
+     out.mkdir()
+     windows = 0 if resume else WINDOWS
+     cmd = ['torchrun', '--standalone', '--nproc-per-node=2', '-m', 'ascend.worker', '--out', str(out),
+            '--seed', str(seed), '--windows', str(windows), '--forward', str(recipe['forward']),
+            '--backward', str(recipe['backward'])]
+-    if large:
+-        cmd += ['--large', '--initial', str(cache / f'{seed}.pt'), '--optimizer', recipe['optimizer']]
+-        if recipe['keep']:
+-            cmd.append('--keep')
+     if save:
+         cmd += ['--save', '--oracle']
+     if resume:
+@@ -53,7 +48,7 @@
+         with subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=log,
+                               stderr=subprocess.STDOUT) as p:
+             try:
+-                code = p.wait(timeout=400 if large else 180)
++                code = p.wait(timeout=180)
+             except subprocess.TimeoutExpired:
+                 p.terminate()
+                 # torchrun forwards TERM and reaps ranks. Stop the campaign on
+@@ -65,13 +60,8 @@
+                 raise
+     if code:
+         raise subprocess.CalledProcessError(code, cmd)
+-    summary = evaluate(out, recipe, seed, windows, reference, bool(resume), save, large=large)
++    summary = evaluate(out, recipe, seed, windows, reference, bool(resume), save)
+     write(out / 'verified.json', compact(summary))
+-    if 'metrics' in summary:
+-        m = summary['metrics']
+-        print(f"{name}: MFU={m['mfu_pct']:.2f}% step={m['step_ms']:.2f}ms "
+-              f"P95={m['p95_ms']:.2f}ms throughput={m['tokens_s']:.0f} token/s", flush=True)
+-        return summary
+     print(f"{name}: passed {summary.get('tokens_s', 0):.0f} token/s" if windows
+           else f'{name}: DCP replay passed', flush=True)
+     return summary
+@@ -83,10 +73,10 @@
+     return 1 + max(.02, 2 * noise, 2 * abs(aa['score'] - 1))
+ 
+ 
+-def ask(history, workload, secret, proposer=propose):
++def ask(history, workload, secret):
+     os.environ["OPENMLE_LLM_API_KEY"] = secret
+     try:
+-        return proposer(history, workload)
++        return propose(history, workload)
+     finally:
+         os.environ.pop("OPENMLE_LLM_API_KEY", None)
+ 
+--- a/ascend/evaluate.py
++++ b/ascend/evaluate.py
+@@ -4,32 +4,26 @@
+ import re
+ 
+ from ascend import checks
+-from ascend.task import AUDIT, SPLIT, WORK, LARGE, validate_recipe, validate_large
+-from ascend.metrics import summarize
++from ascend.task import AUDIT, SPLIT, WORK, validate_recipe
+ from evolve import read, scores
+ 
+ 
+-def evaluate(path, recipe, seed, windows, reference=None, restart=False, oracle=False, *, legacy=False, large=False):
+-    work = LARGE if large else WORK
+-    validate = validate_large if large else validate_recipe
++def evaluate(path, recipe, seed, windows, reference=None, restart=False, oracle=False, *, legacy=False):
+     ranks = [read(path / f'rank{i}.json') for i in (0, 1)]
+     for i, rank in enumerate(ranks):
+-        if (rank["rank"] != i or rank["recipe"] != validate(recipe)
+-                or rank['work'] != dict(work, seed=seed) or rank['shard_size'] * 2 != rank['nparams']
++        if (rank["rank"] != i or rank["recipe"] != validate_recipe(recipe)
++                or rank['work'] != dict(WORK, seed=seed) or rank['shard_size'] * 2 != rank['nparams']
+                 or rank['resume_step'] != (SPLIT if restart else 0)
+                 or len(rank['times']) != windows or len(rank['audit']) != AUDIT-rank['resume_step']
+                 or any(r['rank'] != i for r in rank['audit'])):
+             raise ValueError(f'invalid rank {i} or workload')
+     info = {k: ranks[0][k] for k in ('nparams', 'shard_size', 'device', 'torch')}
+-    measured = large or 'cube_cores' in ranks[0]
+-    if measured:
+-        info.update({k: ranks[0][k] for k in ('cube_cores', 'memory_bytes')})
+     if any(ranks[1][k] != v for k, v in info.items()) or ranks[0]['times'] != ranks[1]['times']:
+         raise ValueError('ranks disagree on hardware, sharding, or reduced measurements')
+     actual = [r for rank in ranks for r in rank['audit']]
+     if restart:
+         actual += [r for r in reference['rows'] if r['step'] <= SPLIT]
+-    tokens = work['batch'] * work['seq']
++    tokens = WORK['batch'] * WORK['seq']
+     audit = checks.validate(actual, steps=AUDIT, tokens=tokens)
+     hashes = [r['audit_state_sha256'] for r in ranks]
+     if any(not re.fullmatch('[a-f0-9]{64}', h) for h in hashes):
+@@ -71,10 +65,6 @@
+         ms = statistics.median(r['steady_ms'] for r in times)
+         summary.update(steady_ms=ms, tokens_s=tokens*2*1000/ms,
+                        peak_gib=max(r['peak_gib'] for r in times))
+-        if measured:
+-            summary['metrics'] = summarize(work, times, info['nparams'], info['device'], info['cube_cores'])
+-            if not summary['metrics']['step_samples']:
+-                raise ValueError('missing steady-step latency samples')
+     return summary
+ 
+ 
+--- a/ascend/oracle.py
++++ b/ascend/oracle.py
+@@ -49,8 +49,6 @@
+         raise ValueError(f"rank={rank} incomplete parameter coverage: {shard_size=} {nparams=}")
+ 
+     dense.to(x.device)
+-    if network_config.tie_word_embeddings:
+-        dense.lm_head.weight = dense.model.embed_tokens.weight
+     for p in dense.parameters():
+         p.data = p.detach().bfloat16()
+     logits = dense(input_ids=x).logits
+@@ -59,31 +57,37 @@
+     dense_loss = torch.nn.functional.cross_entropy(logits.flatten(0, 1).float(), y.flatten())
+     dense_loss.backward()
+ 
+-    # Use an independent CPU collective, in chunks to avoid multi-GB Gloo messages.
+-    error_sq = reference_sq = max_abs = 0.0
+-    worst = None
+-    count = 0
++    # Match the FSDP reduce_dtype, but use one ordinary all-reduce independent
++    # of the FSDP units and reduce-scatter implementation.
++    grads = []
+     for name, p in dense.named_parameters():
+         if p.grad is None or p.grad.shape != p.shape or p.grad.dtype != torch.bfloat16:
+             raise ValueError(f"rank={rank} {name}: missing or invalid dense BF16 gradient")
+-        grad = sharded[name].grad.to_local().detach().flatten()
+-        for owner, portion in enumerate(p.grad.chunk(2, dim=0)):
+-            offset = 0
+-            for block in portion.flatten().split(2**23):
+-                mean = block.cpu().float()
+-                dist.all_reduce(mean, op=dist.ReduceOp.SUM)
+-                if owner == rank:
+-                    expected = mean.mul_(0.5).double()
+-                    diff = grad.narrow(0, offset, block.numel()).cpu().double() - expected
+-                    error_sq += diff.square().sum().item()
+-                    reference_sq += expected.square().sum().item()
+-                    peak = diff.abs().max().item()
+-                    if peak > max_abs:
+-                        max_abs, worst = peak, name
+-                    count += block.numel()
+-                offset += block.numel()
+-    if count != shard_size or not reference_sq or not math.isfinite(error_sq + reference_sq):
+-        raise ValueError(f"rank={rank} invalid dense gradient coverage or nonfinite values")
++        grads.append(p.grad.flatten())
++    mean = torch.cat(grads).cpu().float()  # Gloo provides an independent reduction.
++    dist.all_reduce(mean, op=dist.ReduceOp.SUM)
++    mean.mul_(0.5)
++
++    # Accumulate in double on the host. Each DTensor is compared by name and
++    # split before flattening, not by slicing the concatenated model in half.
++    offset = 0
++    error_sq = reference_sq = max_abs = 0.0
++    worst = None
++    for name, p in dense.named_parameters():
++        expected = mean.narrow(0, offset, p.numel()).view_as(p).chunk(2, dim=0)[rank].cpu().double()
++        offset += p.numel()
++        diff = sharded[name].grad.to_local().detach().cpu().double() - expected
++        squared, target = diff.square().sum().item(), expected.square().sum().item()
++        if not math.isfinite(squared) or not math.isfinite(target):
++            raise ValueError(f"rank={rank} {name}: nonfinite gradient or residual")
++        error_sq += squared
++        reference_sq += target
++        peak = diff.abs().max().item()
++        if peak > max_abs:
++            max_abs, worst = peak, name
++
++    if offset != nparams or not reference_sq:
++        raise ValueError(f"rank={rank} invalid dense gradient coverage: {offset=} {nparams=} {reference_sq=}")
+     actual_loss, reference_loss = loss.detach().item(), dense_loss.item()
+     if not math.isfinite(actual_loss) or not math.isfinite(reference_loss):
+         raise ValueError(f"rank={rank} nonfinite loss: {actual_loss=} {reference_loss=}")
+--- a/ascend/pair.py
++++ b/ascend/pair.py
+@@ -1,28 +1,21 @@
+ """Rerun a fixed recipe against the baseline on a third seed, without using the gateway."""
+ import argparse
+ import os
+-import tempfile
+ from pathlib import Path
+ 
+ from ascend.campaign import SEED, WINDOWS, fingerprints, launch, compact
+ from ascend.evaluate import evaluate, paired
+-from ascend.perf import delta
+-from ascend.task import BASE, LARGE_BASE, validate_recipe, validate_large
++from ascend.task import BASE, validate_recipe
+ from evolve import read, write
+-
+-
+-def compare(a, b, large):
+-    return delta(a['metrics'], b['metrics']) if large else paired(a, b)
+ 
+ 
+ def verify(folder):
+     pair = read(folder / 'pair.json')
+     seed = pair['seed']
+-    large = pair.get('large', False)
+-    base = evaluate(folder / 'a', LARGE_BASE if large else BASE, seed, WINDOWS, large=large)
+-    b = evaluate(folder / 'b', pair['recipe'], seed, WINDOWS, base, large=large)
++    base = evaluate(folder / 'a', BASE, seed, WINDOWS)
++    b = evaluate(folder / 'b', pair['recipe'], seed, WINDOWS, base)
+     if (compact(base) != read(folder / 'a/verified.json') or compact(b) != read(folder / 'b/verified.json')
+-            or compare(base, b, large) != pair['result']):
++            or paired(base, b) != pair['result']):
+         raise ValueError('inconsistent paired results')
+     print(f"PASS seed={seed} final hashes agree, score={pair['result']['score']:.5f}")
+ 
+@@ -32,29 +25,18 @@
+     parser.add_argument('folder', type=Path)
+     parser.add_argument('--recipe', type=int, nargs=2, metavar=('FORWARD', 'BACKWARD'))
+     parser.add_argument('--seed', type=int, default=SEED + 2000)
+-    parser.add_argument('--large', action='store_true')
+-    parser.add_argument('--optimizer', choices=['dtensor', 'local', 'foreach'], default='dtensor')
+-    parser.add_argument('--keep', action='store_true')
+     args = parser.parse_args()
+     if args.recipe is not None:
+         if not os.getenv('NPU_POOL_LEASE'):
+             parser.error('use npu-run submit 2 for a new measurement')
+         recipe = validate_recipe(dict(zip(('forward', 'backward'), args.recipe)))
+-        if args.large:
+-            recipe = validate_large(dict(recipe, keep=args.keep, optimizer=args.optimizer))
+-            os.environ['OMP_NUM_THREADS'] = '6'
+-        elif args.keep or args.optimizer != 'dtensor':
+-            parser.error('--keep and alternate optimizers require --large')
+         args.folder.mkdir(parents=True, exist_ok=False)
+         files = fingerprints()
+-        with tempfile.TemporaryDirectory(dir=args.folder) as temp:
+-            cache = Path(temp) if args.large else None
+-            a = launch(args.folder, 'a', LARGE_BASE if args.large else BASE, args.seed, cache=cache)
+-            b = launch(args.folder, 'b', recipe, args.seed, a, cache=cache)
++        a = launch(args.folder, 'a', BASE, args.seed)
++        b = launch(args.folder, 'b', recipe, args.seed, a)
+         if fingerprints() != files:
+             raise ValueError('source changed during pair')
+-        write(args.folder / 'pair.json', dict(recipe=recipe, seed=args.seed, files=files,
+-                                               large=args.large, result=compare(a, b, args.large)))
++        write(args.folder / 'pair.json', dict(recipe=recipe, seed=args.seed, files=files, result=paired(a, b)))
+     verify(args.folder)
+ 
+ 
+--- a/ascend/task.py
++++ b/ascend/task.py
+@@ -14,20 +14,3 @@
+             or any(type(x) is not int or x not in range(3) for x in recipe.values())):
+         raise ValueError("Expected two integer prefetch depths in [0, 2]")
+     return recipe
+-
+-
+-# Qwen/Qwen3-1.7B shape, random initialization. Fixed for all candidates.
+-LARGE = dict(WORK, layers=28, hidden_size=2048, intermediate_size=6144, heads=16,
+-             kv_heads=8, head_dim=128, vocab_size=151936, tied=True,
+-             batch=2, seq=2048, steps=10, warmup=2, attention='sdpa')
+-LARGE_BASE = dict(BASE, keep=False, optimizer='dtensor')
+-
+-
+-def validate_large(recipe):
+-    if (type(recipe) is not dict or recipe.keys() != LARGE_BASE.keys()
+-            or type(recipe['keep']) is not bool
+-            or recipe['optimizer'] not in ('dtensor', 'local', 'foreach')
+-            or (recipe['keep'] and recipe['backward'] != 0)):
+-        raise ValueError("Invalid Qwen3-1.7B implementation")
+-    validate_recipe({k: recipe[k] for k in BASE})
+-    return recipe
+--- a/ascend/worker.py
++++ b/ascend/worker.py
+@@ -6,8 +6,7 @@
+ import time
+ from pathlib import Path
+ 
+-from ascend.task import AUDIT, SPLIT, WORK, LARGE, validate_recipe, validate_large
+-from ascend.optim import step as optimizer_step
++from ascend.task import AUDIT, SPLIT, WORK, validate_recipe
+ from evolve import write
+ 
+ 
+@@ -21,7 +20,7 @@
+         state = opt.state[p]
+         digest.update(name.encode())
+         for t in (p, state['exp_avg'], state['exp_avg_sq']):
+-            digest.update(memoryview(local(t).contiguous().cpu().numpy()))
++            digest.update(local(t).cpu().numpy().tobytes())
+         digest.update(str(int(state['step'].item())).encode())
+     return digest.hexdigest()
+ 
+@@ -30,8 +29,7 @@
+     for name, p in model.named_parameters():
+         if name.endswith(('layers.0.self_attn.q_proj.weight', 'layers.3.self_attn.v_proj.weight',
+                           'layers.5.mlp.up_proj.weight', 'layers.7.mlp.down_proj.weight',
+-                          'layers.7.post_attention_layernorm.weight',
+-                          'embed_tokens.weight' if model.model.config.tie_word_embeddings else 'lm_head.weight')):
++                          'layers.7.post_attention_layernorm.weight', 'lm_head.weight')):
+             size = local(p).numel()
+             yield name, p, (0, size // 3, size - 1)
+ 
+@@ -62,46 +60,18 @@
+     from fsdp_turbo.training.clip_grads import clip_grad_norm
+     from fsdp_turbo.utils.random import set_seed
+ 
+-    w = dict(LARGE if args.large else WORK, seed=args.seed)
++    w = dict(WORK, seed=args.seed)
+     set_seed(args.seed, set_deterministic=True)
+     recipe = validate_recipe(dict(forward=args.forward, backward=args.backward))
+-    if args.large:
+-        recipe = validate_large(dict(recipe, optimizer=args.optimizer, keep=args.keep))
+-    elif args.keep or args.optimizer != 'dtensor':
+-        raise ValueError('Use --large for alternate sharding or optimizer settings')
+-    extra = (dict(rope_theta=1_000_000., rms_norm_eps=1e-6, bos_token_id=151643,
+-                  eos_token_id=151645, max_position_embeddings=40960) if args.large else
+-             dict(bos_token_id=1, eos_token_id=2, max_position_embeddings=w['seq']))
+     config = Qwen3Config(num_hidden_layers=w['layers'], hidden_size=w['hidden_size'],
+                          intermediate_size=w['intermediate_size'], vocab_size=w['vocab_size'],
+                          num_attention_heads=w['heads'], num_key_value_heads=w['kv_heads'],
+-                         head_dim=w.get('head_dim', 64), use_cache=False,
+-                         tie_word_embeddings=w.get('tied', False), attention_dropout=0.,
+-                         attn_implementation=w.get('attention', 'eager'),
+-                         pad_token_id=0, **extra)
+-    # Cache only a campaign's CPU initialization, never a trained candidate.
+-    if args.initial is not None and args.initial.exists():
+-        from transformers.initialization import no_init_weights
+-        with no_init_weights():
+-            network = Qwen3ForCausalLM(config)
+-        initial = torch.load(args.initial, weights_only=True, mmap=True, map_location='cpu')
+-        if initial['work'] != w:
+-            raise ValueError('initialization cache does not match the workload')
+-        network.load_state_dict(initial['weights'], strict=True, assign=True)
+-        del initial
+-    else:
+-        network = Qwen3ForCausalLM(config)
+-        if args.initial is not None:
+-            if rank == 0:
+-                torch.save(dict(work=w, weights=network.state_dict()), args.initial.with_suffix('.tmp'))
+-                args.initial.with_suffix('.tmp').replace(args.initial)
+-            dist.barrier()
+-    network = network.train().to(device)
+-    if w.get('tied'):
+-        network.lm_head.weight = network.model.embed_tokens.weight
++                         head_dim=64, max_position_embeddings=w['seq'], use_cache=False,
++                         tie_word_embeddings=False, attention_dropout=0., attn_implementation='eager',
++                         pad_token_id=0, bos_token_id=1, eos_token_id=2)
++    network = Qwen3ForCausalLM(config).train().to(device)
+     nparams = sum(p.numel() for p in network.parameters())
+-    unit = {'reshard_after_forward': False} if args.keep else {}
+-    plan = FSDPPlanConfig(apply_modules={'model.layers.{*}': unit}, param_dtype='bf16', reduce_dtype='fp32',
++    plan = FSDPPlanConfig(apply_modules={'model.layers.{*}': {}}, param_dtype='bf16', reduce_dtype='fp32',
+                           num_to_forward_prefetch=args.forward, num_to_backward_prefetch=args.backward,
+                           fsdp_implementation='native')
+     cfg = FSDPTurboConfig(distributed=DistributedConfig(fully_shard_parallel_size=2, fsdp_plan=plan))
+@@ -149,7 +119,7 @@
+         if audit:
+             before = observe(points, opt, True)
+         norm = clip_grad_norm(model, 1.)
+-        optimizer_step(opt, args.optimizer)
++        opt.step()
+         opt.zero_grad(set_to_none=True)
+         model.on_step_end()
+         if not audit:
+@@ -178,34 +148,25 @@
+         torch.accelerator.synchronize()
+         dist.barrier()
+         torch.accelerator.reset_peak_memory_stats()
+-        samples = []
+         begin = time.perf_counter()
+         for j in range(w['steps']):
+             if j == w['warmup']:
+                 torch.accelerator.synchronize()
+-                mid = previous = time.perf_counter()
++                mid = time.perf_counter()
+             loss, norm = update(AUDIT + window*w['steps'] + j + 1, False)
+-            if j >= w['warmup']:
+-                torch.accelerator.synchronize()
+-                stop = time.perf_counter()
+-                samples.append((stop - previous)*1000)
+-                previous = stop
+         torch.accelerator.synchronize()
+         end = time.perf_counter()
+         stats = torch.tensor([(end-mid)*1000 / (w['steps']-w['warmup']),
+-                              (end-begin)*1000/w['steps'], torch.accelerator.max_memory_allocated()/2**30, *samples],
++                              (end-begin)*1000/w['steps'], torch.accelerator.max_memory_allocated()/2**30],
+                              device=device, dtype=torch.float32)
+         dist.all_reduce(stats, op=dist.ReduceOp.MAX)
+-        steady, e2e, peak, *samples = stats.tolist()
++        steady, e2e, peak = stats.tolist()
+         dist.all_reduce(loss)
+         times.append(dict(steady_ms=steady, e2e_ms=e2e, peak_gib=peak, loss=loss.item()/2, norm=norm))
+-        times[-1]['step_ms'] = samples
+         if rank == 0:
+             print(f'window {window} steady={steady:.3f}ms all={e2e:.3f}ms peak={peak:.2f}GiB', flush=True)
+-    props = torch.npu.get_device_properties(rank)
+     write(args.out / f'rank{rank}.json', dict(rank=rank, work=w, recipe=recipe, nparams=nparams,
+-          shard_size=shard_size, cube_cores=props.cube_core_num, memory_bytes=props.total_memory,
+-          device=torch.accelerator.get_device_name(rank), torch=torch.__version__,
++          shard_size=shard_size, device=torch.accelerator.get_device_name(rank), torch=torch.__version__,
+           final_state_sha256=state_hash(model, opt) if times else digest,
+           audit=audit, oracle=oracle, resume_step=start, audit_state_sha256=digest, times=times))
+     dist.barrier()
+@@ -218,10 +179,6 @@
+     parser.add_argument('--forward', type=int, default=0)
+     parser.add_argument('--backward', type=int, default=0)
+     parser.add_argument('--windows', type=int, default=3)
+-    parser.add_argument('--initial', type=Path)
+-    parser.add_argument('--large', action='store_true')
+-    parser.add_argument('--keep', action='store_true')
+-    parser.add_argument('--optimizer', choices=['dtensor', 'local', 'foreach'], default='dtensor')
+     parser.add_argument('--oracle', action='store_true')
+     group = parser.add_mutually_exclusive_group()
+     group.add_argument('--save', action='store_true')
+@@ -229,7 +186,7 @@
+     args = parser.parse_args()
+     if not os.getenv('NPU_POOL_LEASE') or int(os.environ.get('WORLD_SIZE', '0')) != 2:
+         raise RuntimeError('This task requires a two-card npu-run lease and torchrun')
+-    faulthandler.dump_traceback_later(270, repeat=True)
++    faulthandler.dump_traceback_later(90, repeat=True)
+     import torch
+     import torch.distributed as dist
+     from fsdp_turbo.utils.device import set_accelerator_compatible
+--- a/ascend/run.sh
++++ b/ascend/run.sh
+@@ -4,15 +4,10 @@
+ cd "$(dirname "$0")/.."
+ umask 077
+ module=ascend.campaign
+-minutes=20
+ if [[ "${1:-}" == "pair" ]]; then
+     shift
+     module=ascend.pair
+-elif [[ "${1:-}" == "perf" ]]; then
+-    shift
+-    module=ascend.perf
+-    minutes=28
+ fi
+ # Preserve stdin over npu-run job control. The trainer subprocess gets /dev/null.
+-exec npu-run submit 2 --minutes "$minutes" -- bash -c \
++exec npu-run submit 2 --minutes 20 -- bash -c \
+     'source ascend/env.sh && exec python3 -u -m "$@" <&3 3<&-' runner "$module" "$@" 3<&0

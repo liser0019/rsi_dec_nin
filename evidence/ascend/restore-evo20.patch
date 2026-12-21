@@ -1,0 +1,260 @@
+--- a/evo8.py
++++ b/evo8.py
+@@ -39,13 +39,8 @@
+         raise ValueError(msg)
+ 
+ 
+-def files(root=None):
+-    paths = [Path('evo8.py'), Path('evo8_plan.py'), *sorted(Path('infra8').glob('*.py'))]
+-    pins = dict(fingerprints(), **{str(p):sha(p) for p in paths})
+-    if root is not None and (root/'infra.json').exists():
+-        pins.update({name:sha(root/name) for name in ('infra.json','prior.json')})
+-        pins.update({name:sha(Path(name)) for name in ('retry_evo8.py','evo8_confirm.py')})
+-    return pins
++def files():
++    return dict(fingerprints(),**{k:sha(Path(k)) for k in ['evo8.py','evo8_plan.py']})
+ 
+ 
+ def strict_pairs(pairs):
+@@ -60,7 +55,6 @@
+     check(type(answer['hypothesis']) is str and 0<len(answer['hypothesis'])<=480,'invalid hypothesis')
+     p=answer['program']
+     check(type(p) is dict,'program not an object')
+-    check('mlp' not in p,'MLP patches require Infra8')
+     if phase==2:
+         check(set(p)=={'code','retain','opt','chunks','sum','rms'} and type(p['code']) is str,'expected code program')
+         table=schedule(p['code'])
+@@ -157,18 +151,11 @@
+ 
+ 
+ def run_screen(root,key=None,offline=False):
+-    enhanced = (root/'infra.json').exists()
+-    if enhanced:
+-        from infra8 import policy
+-        from infra8.model import calibration, failure, oom_from_log
+-        config, prior = policy.load(root)
+-    pins=read(root/'sources.json') if offline or (root/'sources.json').exists() else files(root)
+-    if enhanced:
+-        check(all(pins.get(n)==sha(root/n) for n in ('infra.json','prior.json')), 'contract drift')
++    pins=read(root/'sources.json') if offline or (root/'sources.json').exists() else files()
+     if not offline:
+-        check(pins==files(root),'code change since previous lease')
++        check(pins==files(),'code change since previous lease')
+         write(root/'sources.json',pins)
+-    state=dict(rounds=config["rounds"] if enhanced else 20,files=pins,work=EIGHT,history=[],complete=False)
++    state=dict(rounds=20,files=pins,work=EIGHT,history=[],complete=False)
+     proc=None
+     idx=0
+     start=time.monotonic()
+@@ -179,7 +166,7 @@
+         nonlocal proc,idx,queue
+         sub=root/name
+         if not offline:
+-            check(pins==files(root),'source drift')
++            check(pins==files(),'source drift')
+         if not all((sub/f'rank{i}.json').exists() for i in range(2)):
+             check(not offline,'missing rank records')
+             if time.monotonic()-start>60*(int(os.environ['EVO_MINUTES'])-5):
+@@ -191,36 +178,19 @@
+                 queue=root/('queue'+str(time.time_ns()))
+                 queue.mkdir()
+                 proc=worker(root,queue,SEED)
+-            offset=(queue/'worker.log').stat().st_size if enhanced else 0
+             print('dispatch',name,p,flush=True)
+             write(queue/f'job{idx}.json',dict(name=name,program=p))
+             while not (queue/f'done{idx}.json').exists():
+                 if proc.poll() is not None:
+-                    if enhanced and name.startswith('r') and name[1:].isdigit():
+-                        with (queue/'worker.log').open('rb') as errlog:
+-                            errlog.seek(offset)
+-                            diagnostic=oom_from_log(errlog.read().decode(errors='replace'))
+-                        if diagnostic:
+-                            write(sub/'oom.json',dict(program=p,exit_code=proc.returncode,diagnostic=diagnostic))
+-                            proc,idx=None,0
+-                            return None
+                     raise RuntimeError(f'worker exited {proc.returncode}, see {queue}/worker.log')
+                 time.sleep(.5)
+             idx+=1
+-            check(files(root)==pins,'source drift')
++            check(files()==pins,'source drift')
+         return validate_result(root,name,p,SEED,ref)
+ 
+     queue=None
+     def verified(name,p,ref):
+-        if enhanced and name.startswith('r') and name[1:].isdigit() and (root/name/'oom.json').exists():
+-            incident=read(root/name/'oom.json')
+-            check(incident['program']==p and incident['exit_code']!=0
+-                  and incident['diagnostic']['kind']=='npu_oom'
+-                  and not (root/name/'verified.json').exists(), 'invalid OOM record')
+-            return None
+         r=measure(name,p,ref)
+-        if r is None:
+-            return None
+         if not offline:
+             write(root/name/'verified.json',compact(r))
+         check(read(root/name/'verified.json')==compact(r),'measurement drift')
+@@ -239,31 +209,18 @@
+         a=verified('anchor',ANCHOR,base)
+         b=verified('repeat',ANCHOR,base)
+         state.update(native=pooled(base),anchor=pooled(a,b),threshold=noise_threshold(a,b))
+-        if enhanced:
+-            check(prior['environment']==base['info'],'experience hardware/software mismatch')
+-            state['policy']=config
+-            state['calibration']=calibration(a,b)
+-            if config['adaptive']:
+-                state['threshold']=state['calibration']['promotion_ratio']
+         row('native',NATIVE,base)
+         row('anchor',ANCHOR,a,'native')
+         state['history'][-1].update(metrics=state['anchor'],score=1.)
+         summarize('repeat',b)
+         save()
+-        for n in range(1,state['rounds']+1):
++        for n in range(1,21):
+             name=f'r{n:02d}'
+             path=root/(name+'.json')
+-            if enhanced:
+-                imported = n==1 and 'first_probe_sha256' in config
+-                controller = (policy.continuation(prior) if imported else
+-                              policy.Controller(prior,state['history'],state['calibration']))
+-                log = controller.run(path,key,offline or imported)
+-                p = log['program']
+-            else:
+-                if not offline and not path.exists():
+-                    generate(state['history'],n,key,path)
+-                log=read(path)
+-                p=verify_proposal(log,state['history'],n)
++            if not offline and not path.exists():
++                generate(state['history'],n,key,path)
++            log=read(path)
++            p=verify_proposal(log,state['history'],n)
+             try:
+                 result=verified(name,p,base)
+             except ValueError as exc:
+@@ -274,36 +231,17 @@
+                 if not offline:
+                     write(root/name/'failure.json',dict(reason=str(exc)))
+                 check(read(root/name/'failure.json')==dict(reason=str(exc)),'failure drift')
+-            parent = 'prior/'+log['parent'] if enhanced and imported else log['parent']
+-            row(name,p,result,parent)
+-            if enhanced:
+-                entry=state['history'][-1]
+-                entry['mode']='imported' if imported else log['stage']
+-                if result is None:
+-                    if (root/name/'oom.json').exists():
+-                        entry['failure']=read(root/name/'oom.json')['diagnostic']
+-                        entry['feedback']='npu_oom'
+-                    else:
+-                        entry['failure']=failure(read(root/name/'failure.json')['reason'],p,state['history'][:-1])
+-                save()
++            row(name,p,result,log['parent'])
+         tail=verified('closing',ANCHOR,base)
+         state['closing']=summarize('closing',tail)
+-        if enhanced:
+-            state['closing_noise']=calibration(a,b,tail)
+-            state['analysis']=policy.summary(root,state)
+-        if enhanced and config['adaptive']:
+-            state['threshold']=max(state['threshold'],state['closing_noise']['promotion_ratio'])
+-        else:
+-            state['threshold']=max(state['threshold'],noise_threshold(b,tail))
+-        best=max((h for h in state['history'][2:] if h['score'] is not None),key=lambda x:x['score'],default=None)
+-        state.update(finalist=best['id'] if best else None,complete=True)
++        state['threshold']=max(state['threshold'],noise_threshold(b,tail))
++        best=max((h for h in state['history'][2:] if h['score'] is not None),key=lambda x:x['score'])
++        state.update(finalist=best['id'],complete=True)
+         save()
+         if offline:
+             check(read(root/'search.json')==state,'screen replay mismatch')
+         return state
+     finally:
+-        if enhanced and not offline:
+-            policy.launch_record(root,start,state['complete'])
+         if proc is not None and proc.poll() is None:
+             write(queue/f'job{idx}.json',None)
+             proc.wait(timeout=120)
+@@ -337,8 +275,6 @@
+         print('PASS',result['finalist'])
+         return
+     if args.submit:
+-        if (root/'infra.json').exists():
+-            check(read(root/'sources.json')==files(root),'contract or source changed')
+         check(6<=args.minutes<=30,'invalid duration')
+         secret=sys.stdin.buffer.readline(1024).strip()
+         check(secret,'gateway key required')
+--- a/evo8_plan.py
++++ b/evo8_plan.py
+@@ -54,13 +54,8 @@
+ 
+ 
+ def validate(p):
+-    if type(p) is not dict or p.keys()-{'code','mlp'} != NATIVE.keys():
++    if type(p) is not dict or p.keys()-{'code'} != NATIVE.keys():
+         raise ValueError('wrong program fields')
+-    if 'mlp' in p:
+-        from infra8.patch import compile_body
+-        if type(p['mlp']) is not str:
+-            raise ValueError('mlp must be a string')
+-        compile_body(p['mlp'])
+     if 'code' in p:
+         if type(p['code']) is not str:
+             raise ValueError('code must be a string')
+@@ -94,9 +89,7 @@
+     if len(layers)!=36:
+         raise ValueError('wrong decoder shape')
+     net.set_force_sum_reduction_for_comms(p['sum'])
+-    from infra8.patch import install_mlp
+     for i,m in enumerate(layers):
+-        install_mlp(m,p.get('mlp'))
+         f,b,shard=targets(p,i)
+         m.set_modules_to_forward_prefetch([layers[j] for j in f])
+         m.set_modules_to_backward_prefetch([layers[j] for j in b])
+@@ -184,7 +177,7 @@
+     saved=[x.detach().to_local().cpu() for x in model.parameters()] if resident else []
+     for idx in range(64):
+         path=folder/f'job{idx}.json'
+-        deadline=time.monotonic()+(480 if (args.out/'infra.json').exists() else 180)
++        deadline=time.monotonic()+180
+         while not path.is_file():
+             if time.monotonic()>deadline:
+                 raise TimeoutError('controller stopped responding')
+--- a/evo8_confirm.py
++++ b/evo8_confirm.py
+@@ -16,7 +16,6 @@
+ 
+ def run(root,offline=False,recover=False):
+     screen=run_screen(root,offline=True)
+-    check(screen['finalist'] is not None, 'all candidates invalid, retain anchor')
+     best=next(h for h in screen['history'] if h['id']==screen['finalist'])
+     candidate=best['program']
+     dest=root/'holdout'
+@@ -24,7 +23,7 @@
+     version=dict(screen['files'],**{'evo8_confirm.py':sha(Path('evo8_confirm.py'))})
+     started=time.monotonic()
+     if not offline:
+-        check(files(root)==screen['files'],'screen and confirmation implementations differ')
++        check(files()==screen['files'],'screen and confirmation implementations differ')
+         dest.mkdir(exist_ok=True)
+         if recover:
+             check(read(dest/'sources.json')==version,'changed sources')
+@@ -36,7 +35,7 @@
+     state=dict(files=version,seed=HOLDOUT,finalist=best['id'],program=candidate,
+                threshold=screen['threshold'],complete=False)
+     def check_source():
+-        check(files(root)==screen['files'] and sha(Path('evo8_confirm.py'))==version['evo8_confirm.py'],
++        check(files()==screen['files'] and sha(Path('evo8_confirm.py'))==version['evo8_confirm.py'],
+               'source drift')
+     def trajectory(name,p,ref=None,save=False,resume=False):
+         sub=dest/name
+@@ -76,12 +75,7 @@
+     b1=trajectory('b1',candidate,a1,save=True)
+     b2=trajectory('b2',candidate,a1)
+     a2=trajectory('a2',ANCHOR,a1)
+-    if 'policy' in screen:
+-        from infra8.model import calibration
+-        state['noise']=calibration(a1,a2)
+-        if screen['policy']['adaptive']:
+-            state['threshold']=max(state['threshold'],state['noise']['promotion_ratio'])
+-    decision=confirm(a1,b1,b2,a2,best['score'],state['threshold'])
++    decision=confirm(a1,b1,b2,a2,best['score'],screen['threshold'])
+     state.update(abba=decision)
+     if not offline:
+         write(archive,state)

@@ -1,0 +1,45 @@
+{
+  "recipe": {
+    "forward": 2,
+    "backward": 2
+  },
+  "seed": 9123,
+  "files": {
+    "ascend/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "ascend/campaign.py": "094a99a3c2278140a57b85c89e408b807f059633433eb6a0ee61fe420fe62c36",
+    "ascend/checks.py": "97d4b1f558ae8b0e2fcd61ae890df63cae39e5a2e525afa314f9a72e5b22983a",
+    "ascend/evaluate.py": "817f0715f6dbada0f7a768c47f875043ffe9fe9529ba16fe2e4fe66b4dced545",
+    "ascend/oracle.py": "eafc0014b4562e6163af24edea77af5e1bdfa6b4a54ab97051b6ab5e8e104c88",
+    "ascend/pair.py": "a1f83214298bf1a6e161766c571c282ad483cac6bd3e4377501ef68c65627f74",
+    "ascend/propose.py": "379c678a350217a31c838700e59514f5cf6061521af5d6349c7c3da029ff0574",
+    "ascend/replay.py": "2a3eee9a79cfcee1ee098bd90acfeb7e87550b84500df4677903b036c060383f",
+    "ascend/task.py": "def2a10ecd6564983b5b522afe67344dca37f91dd8d21dffe5068f4d235ef8bb",
+    "ascend/test_checks.py": "60ae443695b7dfbfc2b908e1c4b36267c06fd872cd266c4778d425840cfd53b8",
+    "ascend/test_evaluate.py": "c0dc516445eb8837bbe55335ddfa6895ac705742408a9539e48f373a3b32e59c",
+    "ascend/test_propose.py": "61434df89c84ec22e59bcb298d64eb7eb826289a7e8d77072332bb8391034561",
+    "ascend/worker.py": "6fa23eb9826ded04fc6db6db9163c5c80e3d938b191645ce593506000202fc11",
+    "ascend/env.sh": "1cee9e6a5a8c02b1106347500c1851acad6c180c378d70162471df900fc3e172",
+    "ascend/run.sh": "1f809105ec8546b2caa6493355985bda5ce57e4f2830e0d06bb533f564389477",
+    "experiment/contract.py": "a879d5cb939f2b213859e22c678f7ae94746f82b29c1e6e5e66e37c3b9ee55fc",
+    "evolve.py": "9d96dfde89a8b3ca23cd294c5271597a600238dce45022c63afda2acd0e257fa"
+  },
+  "result": {
+    "pairs": [
+      {
+        "steady": 1.2522080004254224,
+        "e2e": 1.2469287188350198
+      },
+      {
+        "steady": 1.1956192490233952,
+        "e2e": 1.2151307425332982
+      },
+      {
+        "steady": 1.1547757124253404,
+        "e2e": 1.1300328068044665
+      }
+    ],
+    "steady": 1.1956192490233952,
+    "e2e": 1.2151307425332982,
+    "score": 1.1994963214446945
+  }
+}

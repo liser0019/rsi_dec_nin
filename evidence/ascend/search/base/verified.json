@@ -1,0 +1,83 @@
+{
+  "info": {
+    "nparams": 33564160,
+    "shard_size": 16782080,
+    "device": "Ascend950DT_9582",
+    "torch": "2.10.0+cpu"
+  },
+  "recipe": {
+    "forward": 0,
+    "backward": 0
+  },
+  "seed": 7123,
+  "audit": {
+    "steps": 6,
+    "ranks": 2,
+    "tokens_per_rank_step": 1024,
+    "transitions": 216,
+    "max_abs": {
+      "after": 8.465938061696932e-08,
+      "m": 8.476912531293901e-12,
+      "v": 4.479302369210869e-15
+    },
+    "dense": [
+      {
+        "rank": 0,
+        "tensors": 91,
+        "nparams": 33564160,
+        "shard_size": 16782080,
+        "actual_loss": 9.094804763793945,
+        "reference_loss": 9.094804763793945,
+        "loss_abs": 0.0,
+        "max_abs": 0.0,
+        "worst_parameter": null,
+        "reference_l2": 1.635072537234225,
+        "relative_l2": 0.0
+      },
+      {
+        "rank": 1,
+        "tensors": 91,
+        "nparams": 33564160,
+        "shard_size": 16782080,
+        "actual_loss": 9.11215591430664,
+        "reference_loss": 9.11215591430664,
+        "loss_abs": 0.0,
+        "max_abs": 0.0,
+        "worst_parameter": null,
+        "reference_l2": 1.629560305588128,
+        "relative_l2": 0.0
+      }
+    ],
+    "dense_global_norm": 2.3084473118453537
+  },
+  "hashes": [
+    "bd2a45a4adc00be282a86efc18990680c6b9a65d9f76c1fe5ee08b113fd14e37",
+    "7378dd629240eaf7488ca5a4f6549240508fbb71fc98a42a8a83d1a0b600b51d"
+  ],
+  "times": [
+    {
+      "steady_ms": 86.9727554321289,
+      "e2e_ms": 87.1244125366211,
+      "peak_gib": 0.7413830757141113,
+      "loss": 9.102892875671387,
+      "norm": 0.8474697487982529
+    },
+    {
+      "steady_ms": 85.01139831542969,
+      "e2e_ms": 85.53889465332031,
+      "peak_gib": 0.7413835525512695,
+      "loss": 9.086731910705566,
+      "norm": 0.5362755423911698
+    },
+    {
+      "steady_ms": 98.98455047607422,
+      "e2e_ms": 95.61266326904297,
+      "peak_gib": 0.7413835525512695,
+      "loss": 9.072052001953125,
+      "norm": 0.5194065833559155
+    }
+  ],
+  "steady_ms": 86.9727554321289,
+  "tokens_s": 23547.60395740482,
+  "peak_gib": 0.7413835525512695
+}

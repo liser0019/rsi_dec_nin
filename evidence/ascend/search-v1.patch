@@ -1,0 +1,153 @@
+--- a/ascend/worker.py
++++ b/ascend/worker.py
+@@ -167,7 +167,6 @@
+             print(f'window {window} steady={steady:.3f}ms all={e2e:.3f}ms peak={peak:.2f}GiB', flush=True)
+     write(args.out / f'rank{rank}.json', dict(rank=rank, work=w, recipe=recipe, nparams=nparams,
+           shard_size=shard_size, device=torch.accelerator.get_device_name(rank), torch=torch.__version__,
+-          final_state_sha256=state_hash(model, opt) if times else digest,
+           audit=audit, oracle=oracle, resume_step=start, audit_state_sha256=digest, times=times))
+     dist.barrier()
+ 
+--- a/ascend/evaluate.py
++++ b/ascend/evaluate.py
+@@ -1,14 +1,13 @@
+ """Replay two rank files offline, including the full-state digests and timing boundaries."""
+ import math
+ import statistics
+-import re
+ 
+ from ascend import checks
+ from ascend.task import AUDIT, SPLIT, WORK, validate_recipe
+ from evolve import read, scores
+ 
+ 
+-def evaluate(path, recipe, seed, windows, reference=None, restart=False, oracle=False, *, legacy=False):
++def evaluate(path, recipe, seed, windows, reference=None, restart=False, oracle=False):
+     ranks = [read(path / f'rank{i}.json') for i in (0, 1)]
+     for i, rank in enumerate(ranks):
+         if (rank["rank"] != i or rank["recipe"] != validate_recipe(recipe)
+@@ -26,8 +25,6 @@
+     tokens = WORK['batch'] * WORK['seq']
+     audit = checks.validate(actual, steps=AUDIT, tokens=tokens)
+     hashes = [r['audit_state_sha256'] for r in ranks]
+-    if any(not re.fullmatch('[a-f0-9]{64}', h) for h in hashes):
+-        raise ValueError('invalid state digest')
+     if oracle:
+         results = [r['oracle'] for r in ranks]
+         for i, item in enumerate(results):
+@@ -54,13 +51,6 @@
+         if reference and any(record[k] != reference['times'][i][k] for k in ('loss', 'norm')):
+             raise ValueError(f'training diverged in window {i}')
+     summary = dict(info=info, recipe=recipe, seed=seed, audit=audit, hashes=hashes, rows=actual, times=times)
+-    if not legacy:
+-        final = [r.get('final_state_sha256', '') for r in ranks]
+-        if (any(not re.fullmatch('[a-f0-9]{64}', h) for h in final)
+-                or (reference and not restart and final != reference['final_hashes'])
+-                or (restart and final != hashes)):
+-            raise ValueError('end-of-run state digest missing or different')
+-        summary['final_hashes'] = final
+     if times:
+         ms = statistics.median(r['steady_ms'] for r in times)
+         summary.update(steady_ms=ms, tokens_s=tokens*2*1000/ms,
+--- a/ascend/campaign.py
++++ b/ascend/campaign.py
+@@ -9,7 +9,7 @@
+ from ascend.evaluate import evaluate, paired
+ from ascend.propose import propose
+ from ascend.task import BASE, WORK, validate_recipe
+-from evolve import scores, sha, write
++from evolve import read, scores, sha, write
+ 
+ WINDOWS = 3
+ SEED = WORK['seed']
+@@ -20,12 +20,6 @@
+     return {k: v for k, v in result.items() if k != 'rows'}
+ 
+ 
+-def fingerprints():
+-    return {str(p): sha(p) for p in [*sorted(Path('ascend').glob('*.py')),
+-                                      Path('ascend/env.sh'), Path('ascend/run.sh'),
+-                                      Path('experiment/contract.py'), Path('evolve.py')]}
+-
+-
+ def launch(folder, name, recipe, seed, reference=None, save=False, resume=None):
+     validate_recipe(recipe)
+     out = folder / name
+@@ -51,12 +45,7 @@
+                 code = p.wait(timeout=180)
+             except subprocess.TimeoutExpired:
+                 p.terminate()
+-                # torchrun forwards TERM and reaps ranks. Stop the campaign on
+-                # timeout so the pool wrapper can clean up any lingering children.
+-                try:
+-                    p.wait(timeout=45)
+-                except subprocess.TimeoutExpired:
+-                    p.kill()
++                p.wait()
+                 raise
+     if code:
+         raise subprocess.CalledProcessError(code, cmd)
+@@ -83,24 +72,18 @@
+ 
+ def campaign(folder, rounds, secret):
+     folder.mkdir(parents=True, exist_ok=False)
+-    state = dict(version=2, work=WORK, rounds=rounds, accepted='base', complete=False,
+-                 files=fingerprints(), history=[], trials=[])
+-
+-    def measure(*args, **kwargs):
+-        if fingerprints() != state['files']:
+-            raise RuntimeError('Source changed during campaign')
+-        result = launch(folder, *args, **kwargs)
+-        if fingerprints() != state['files']:
+-            raise RuntimeError('Source changed during measurement')
+-        return result
+-
++    state = dict(work=WORK, rounds=rounds, accepted='base', complete=False,
++                 files={str(p): sha(p) for p in [*sorted(Path('ascend').glob('*.py')),
++                                                  Path('ascend/env.sh'), Path('experiment/contract.py'),
++                                                  Path('evolve.py')]},
++                 history=[], trials=[])
+     def persist():
+         write(folder / 'campaign.json', state)
+ 
+     persist()
+-    base = measure('base', BASE, SEED, save=True)
+-    measure('restart', BASE, SEED, base, resume='base')
+-    repeat = measure('repeat', BASE, SEED, base)
++    base = launch(folder, 'base', BASE, SEED, save=True)
++    launch(folder, 'restart', BASE, SEED, base, resume='base')
++    repeat = launch(folder, 'repeat', BASE, SEED, base)
+     aa = paired(base, repeat)
+     gate = threshold(aa)
+     state.update(aa=aa, threshold=gate)
+@@ -118,7 +101,7 @@
+         persist()
+         score = None
+         try:
+-            observed = measure(name, recipe, SEED, base)
++            observed = launch(folder, name, recipe, SEED, base)
+             trial['result'] = paired(repeat, observed)
+             score = trial['result']['score']
+             feedback = 'passed' if score > gate else 'below_noise'
+@@ -138,15 +121,15 @@
+         recipe = best['recipe']
+         state['finalist'] = best['id']
+         persist()
+-        a = measure('confirm_a1', BASE, HOLDOUT)
+-        b = measure('confirm_b1', recipe, HOLDOUT, a, save=True)
+-        b2 = measure('confirm_b2', recipe, HOLDOUT, a)
+-        a2 = measure('confirm_a2', BASE, HOLDOUT, a)
+-        measure('confirm_restart', recipe, HOLDOUT, b, resume='confirm_b1')
++        a = launch(folder, 'confirm_a1', BASE, HOLDOUT)
++        b = launch(folder, 'confirm_b1', recipe, HOLDOUT, a, save=True)
++        b2 = launch(folder, 'confirm_b2', recipe, HOLDOUT, a)
++        a2 = launch(folder, 'confirm_a2', BASE, HOLDOUT, a)
++        launch(folder, 'confirm_restart', recipe, HOLDOUT, b, resume='confirm_b1')
+         ab, ba = paired(a, b), paired(a2, b2)
+         result = scores(ab['pairs'] + ba['pairs'])
+         state['confirmation'] = dict(ab=ab, ba=ba, **result)
+-        if min(best['score'], result['score'], result['steady']) > gate and min(ab['score'], ba['score']) > 1:
++        if min(best['score'], result['score']) > gate and min(ab['score'], ba['score']) > 1:
+             state['accepted'] = best['id']
+         print(f"confirmation={result['score']:.5f}, accepted={state['accepted']}", flush=True)
+     elif rounds:

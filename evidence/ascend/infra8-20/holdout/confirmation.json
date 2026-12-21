@@ -1,0 +1,179 @@
+{
+  "files": {
+    "ascend/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "ascend/ablate.py": "6af1656d8441d26badd974917e16c996fe01be84a3ce116668dd45ba41501813",
+    "ascend/campaign.py": "c36a646fe8fa18aef22fdf1e155d4fad62b12025799561f0ceecc1060551539d",
+    "ascend/check_optimizer_cpu.py": "dbdd7899e5512e916ac6eb03fbd602ba20bb9ef85c876002687ef2aef92b395d",
+    "ascend/checks.py": "97d4b1f558ae8b0e2fcd61ae890df63cae39e5a2e525afa314f9a72e5b22983a",
+    "ascend/evaluate.py": "f1ac4280538f9af801012e6fe983118d368f1b0e4e25d6fc539b1044b5d76651",
+    "ascend/large_propose.py": "05b2cb4fa5ce78aab475c5136d4f42eb7a5c8185ed4bed8dbb1bf0ae03dcd950",
+    "ascend/metrics.py": "49904d003cc3434f7e157d327fa69152457e40c23f908d754fe8b86d7e99c8eb",
+    "ascend/optim.py": "38be5a601a69a098dc08bf4236e1daa7e2a36bf022e96ece63c287ad86cc2b09",
+    "ascend/oracle.py": "d38e61f6e6b03b8b0dbf8609f03cc78df2038940792ef00a9cc0479ae0f63107",
+    "ascend/pair.py": "7baf37b85ef77bd564db25ce616ed7689b36f31f96af87f6f4de3ec70793fafc",
+    "ascend/perf.py": "32169939b2808b8e91ee0c92fb89f5cc59ba0ad8782dbfa24e48cc0b614775d5",
+    "ascend/prepare8.py": "d5d564150ecbe15388a10be01cb5636bb9eda3d776b6f0c66a08b8ee7c1c5d44",
+    "ascend/propose.py": "379c678a350217a31c838700e59514f5cf6061521af5d6349c7c3da029ff0574",
+    "ascend/replay.py": "2a3eee9a79cfcee1ee098bd90acfeb7e87550b84500df4677903b036c060383f",
+    "ascend/report.py": "ff21cc228e59f02610c26227b8c259c1c1fb3ef7f5d6e9cf585ba93aec74fb9e",
+    "ascend/task.py": "b652bf9d392a9c721134e7c7c00dcffd850325044a64e95dc88c0366734f8e7b",
+    "ascend/test_checks.py": "60ae443695b7dfbfc2b908e1c4b36267c06fd872cd266c4778d425840cfd53b8",
+    "ascend/test_evaluate.py": "c0dc516445eb8837bbe55335ddfa6895ac705742408a9539e48f373a3b32e59c",
+    "ascend/test_large_propose.py": "2a4fa4052d84f3a4648e76f7a9b53bf19b83ad0efed8642f2ae4a1957a6555e7",
+    "ascend/test_metrics.py": "bf5b0c6dcdbffebc2008c493d01a4ce625936eaf8dee5ed0196f20b191a8abe4",
+    "ascend/test_perf.py": "444277834283c894a226b9b27e90c315ba436a9c80daa9ad353c2fadb911658d",
+    "ascend/test_propose.py": "61434df89c84ec22e59bcb298d64eb7eb826289a7e8d77072332bb8391034561",
+    "ascend/worker.py": "6ba67009589b41c0f79044d0a8ea6c59d8d8048ddb52e527d4e1ae3263258fd3",
+    "ascend/env.sh": "1cee9e6a5a8c02b1106347500c1851acad6c180c378d70162471df900fc3e172",
+    "ascend/run.sh": "ccd05909289dacc4e5314146b1b74f5843506c55d0e108e5b201c838df925372",
+    "ascend/a5411.sh": "07183cc598111a8222f52ae97db36f9495e408f8ddc1de64ca59172af2ba122e",
+    "ascend/scale.sh": "bbc879285656125c593935c90a3c03dcb84af84cd84bedb91d8eb93bd5ab6e6a",
+    "experiment/contract.py": "a879d5cb939f2b213859e22c678f7ae94746f82b29c1e6e5e66e37c3b9ee55fc",
+    "evolve.py": "9d96dfde89a8b3ca23cd294c5271597a600238dce45022c63afda2acd0e257fa",
+    "evo8.py": "0e5ec88373a74606c1f378e9725fd80cafae680b295cf280812ac789d6332a06",
+    "evo8_plan.py": "91464d0bbad7cbee915c96f3f2bee5cf046922c45c047a2ac1b38ce9797d7dc4",
+    "infra8/__init__.py": "fdf5f1798bbd754adf16a2c543a46c32d6891cd715e7cca4cfc1d9fab99610f0",
+    "infra8/__main__.py": "1640964d71187e25646138df22de207816c70296be426cfac214be2bbf7e4fc4",
+    "infra8/model.py": "a670dc7c958b426582f22a8e84e085f7a060bcf655f97ea182e3895dafb2ff0a",
+    "infra8/patch.py": "c226eb5826984836a8cb0ed458edc1c53447db9412ca5c19d8af19c9a1eea38f",
+    "infra8/policy.py": "54e864540f6f736cc04fd055071f6167b15a29de0fb3036a3e246805f92e29c2",
+    "infra.json": "ae13c8b93dacb46b7f603b3831b9d4e43f02eb6583a6563f31622e0a45d1a5ac",
+    "prior.json": "641633e89ba2620e69826e452f7ff01104ca8563d4fcf96a988ede6e10547f5b",
+    "retry_evo8.py": "90d193fc76267cd1d031d3406a2eb48c58b8b76069f6a6ebc5d8644536c3f3c9",
+    "evo8_confirm.py": "5bfe569aa689354bfe798fce746129b8fff0543132da8f44fa43a98262e3c761"
+  },
+  "seed": 8123,
+  "finalist": "r05",
+  "program": {
+    "f": [
+      3,
+      2,
+      2
+    ],
+    "b": [
+      2,
+      2,
+      3
+    ],
+    "opt": "bulk",
+    "retain": 2,
+    "sum": true,
+    "rms": false,
+    "chunks": 1,
+    "mlp": "u = up(x)\ng = gate(x)\ns = silu(g)\nh = mul(s,u)\ny = down(h)\nreturn y"
+  },
+  "threshold": 1.02,
+  "complete": true,
+  "noise": {
+    "sigma_pair": 0.001078001,
+    "paired_ms_log_rms": 0.001078001,
+    "split_log_rms": 0.000215138,
+    "white_floor": 0.000287657,
+    "promotion_ratio": 1.002158328,
+    "escape_ratio": 1.02020134
+  },
+  "abba": {
+    "baseline": {
+      "mfu_pct": 24.904825551036037,
+      "step_ms": 898.8798217773438,
+      "p50_ms": 899.138671875,
+      "p95_ms": 900.9256591796875,
+      "step_samples": 48,
+      "e2e_ms": 898.9201965332031,
+      "tokens_s": 4556.782676354922,
+      "tokens_s_per_device": 2278.391338177461,
+      "global_tokens": 4096,
+      "linear_flops_per_token": 45408583680,
+      "attention_flops_per_token": 1812824064,
+      "flops_per_token": 47221407744,
+      "flops_per_step": 193418886119424,
+      "peak_tflops_per_device": 432,
+      "achieved_tflops_per_device": 107.58884638047567,
+      "peak_gib": 67.82979583740234,
+      "stage_ms": {
+        "forward_ms": 212.02443505171686,
+        "backward_ms": 569.4656851701438,
+        "clip_ms": 35.735984914936125,
+        "optimizer_ms": 105.40813009720296
+      }
+    },
+    "candidate": {
+      "mfu_pct": 25.3608999433475,
+      "step_ms": 882.7149353027344,
+      "p50_ms": 882.8060913085938,
+      "p95_ms": 883.8231811523438,
+      "step_samples": 48,
+      "e2e_ms": 882.6857299804688,
+      "tokens_s": 4640.229632678916,
+      "tokens_s_per_device": 2320.114816339458,
+      "global_tokens": 4096,
+      "linear_flops_per_token": 45408583680,
+      "attention_flops_per_token": 1812824064,
+      "flops_per_token": 47221407744,
+      "flops_per_step": 193418886119424,
+      "peak_tflops_per_device": 432,
+      "achieved_tflops_per_device": 109.5590877552612,
+      "peak_gib": 68.54857635498047,
+      "stage_ms": {
+        "forward_ms": 214.49193498119712,
+        "backward_ms": 553.2939600525424,
+        "clip_ms": 26.432294980622828,
+        "optimizer_ms": 105.52682995330542
+      }
+    },
+    "ab": {
+      "score": 1.0177535788572127,
+      "mfu_points": 0.4422762155017459,
+      "step_ms": -15.67547607421875,
+      "p95_ms": -15.53076171875,
+      "tokens_s": 80.92233341816427
+    },
+    "ba": {
+      "score": 1.0193698771317325,
+      "mfu_points": 0.482006245996331,
+      "step_ms": -17.09442138671875,
+      "p95_ms": -17.7347412109375,
+      "tokens_s": 88.19165214187069
+    },
+    "combined": {
+      "score": 1.0183126917061458,
+      "mfu_points": 0.4560743923114643,
+      "step_ms": -16.164886474609375,
+      "p95_ms": -17.10247802734375,
+      "tokens_s": 83.44695632399362
+    },
+    "passed": false
+  },
+  "native": {
+    "mfu_pct": 20.12331636848985,
+    "step_ms": 1112.4630126953125,
+    "p50_ms": 1112.7220458984375,
+    "p95_ms": 1125.34619140625,
+    "step_samples": 24,
+    "e2e_ms": 1112.8441162109375,
+    "tokens_s": 3681.92016566562,
+    "tokens_s_per_device": 1840.96008283281,
+    "global_tokens": 4096,
+    "linear_flops_per_token": 45408583680,
+    "attention_flops_per_token": 1812824064,
+    "flops_per_token": 47221407744,
+    "flops_per_step": 193418886119424,
+    "peak_tflops_per_device": 432,
+    "achieved_tflops_per_device": 86.93272671187614,
+    "peak_gib": 67.82979583740234,
+    "stage_ms": {
+      "forward_ms": 214.96206987649202,
+      "backward_ms": 782.0130500476807,
+      "clip_ms": 37.33801003545523,
+      "optimizer_ms": 114.00003987364471
+    }
+  },
+  "vs_native": {
+    "score": 1.2602743742109497,
+    "mfu_points": 5.237583574857652,
+    "step_ms": -229.74807739257812,
+    "p95_ms": -241.52301025390625,
+    "tokens_s": 958.3094670132955
+  },
+  "accepted": "anchor"
+}

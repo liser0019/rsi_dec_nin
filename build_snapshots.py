@@ -16,6 +16,7 @@ skill performs on the workloads the experiment will use.
 A stage adopts one of them with T03_EXPERIENCE_SNAPSHOT=snapshots/S0/experience-snapshot.json (or S+).
 """
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -73,8 +74,19 @@ def proposals_with_hooks():
                     yield name, arm, row, hook, source
 
 
-def s0_hashes():
-    snapshot = json.loads((BEFORE / "campaign.json").read_text())["stage"]["experience_snapshot"]
+def s0_hashes(*, require_run=False):
+    campaign = BEFORE / "campaign.json"
+    if not require_run and not campaign.exists():
+        # A source checkout ships the archived inventory, but not runs/. Verify
+        # the exact frozen S0 before using its recorded membership for checks.
+        archive = ROOT / "evidence/ablation/skills-increment/library-inventory.json"
+        inventory = json.loads(archive.read_text())
+        frozen = (OUT / "S0/experience-snapshot.json").read_bytes()
+        if (inventory["S0_defined_by"].split()[-1] != BEFORE.name
+                or hashlib.sha256(frozen).hexdigest() != inventory["snapshot_sha256"]["S0"]):
+            raise ValueError("Frozen S0 does not match its archived inventory")
+        return {item["implementation_sha256"] for item in inventory["implementations"] if item["in_S0"]}
+    snapshot = json.loads(campaign.read_text())["stage"]["experience_snapshot"]
     return {implementation_hash(skill) for skill in snapshot["skills"]}
 
 
@@ -98,7 +110,7 @@ def s0_reflection_ids(reflections, library, old):
 def build():
     from experiment.experience import load_lessons, load_reflections, load_skills
 
-    old = s0_hashes()
+    old = s0_hashes(require_run=True)
     library = load_skills()
     for skill in library:
         # Screening results on other workloads are never part of a snapshot.
@@ -122,8 +134,6 @@ def build():
         folder = OUT / name
         folder.mkdir(exist_ok=True)
         (folder / "experience-snapshot.json").write_bytes(payload)
-        import hashlib
-
         digests[name] = hashlib.sha256(payload).hexdigest()
         # What a stage reads when it adopts a snapshot from another directory.
         (folder / "campaign.json").write_text(

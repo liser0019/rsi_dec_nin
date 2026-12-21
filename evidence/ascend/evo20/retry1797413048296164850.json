@@ -1,0 +1,6 @@
+{
+  "first_round": 15,
+  "launcher": "90d193fc76267cd1d031d3406a2eb48c58b8b76069f6a6ebc5d8644536c3f3c9",
+  "max_tokens": 6144,
+  "model": "dashscope/deepseek-v4.1-flash"
+}

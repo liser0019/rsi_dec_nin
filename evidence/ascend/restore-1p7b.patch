@@ -1,0 +1,580 @@
+--- a/ascend/campaign.py
++++ b/ascend/campaign.py
+@@ -22,14 +22,12 @@
+ 
+ def fingerprints():
+     return {str(p): sha(p) for p in [*sorted(Path('ascend').glob('*.py')),
+-                                      Path('ascend/env.sh'), Path('ascend/run.sh'), Path('ascend/a5411.sh'), Path('ascend/scale.sh'),
++                                      Path('ascend/env.sh'), Path('ascend/run.sh'),
+                                       Path('experiment/contract.py'), Path('evolve.py')]}
+ 
+ 
+-def launch(folder, name, recipe, seed, reference=None, save=False, resume=None, *, cache=None, four=False):
++def launch(folder, name, recipe, seed, reference=None, save=False, resume=None, *, cache=None):
+     large = cache is not None
+-    if four and not large:
+-        raise ValueError('missing cache for 4B')
+     (validate_large if large else validate_recipe)(recipe)
+     out = folder / name
+     out.mkdir()
+@@ -39,8 +37,6 @@
+            '--backward', str(recipe['backward'])]
+     if large:
+         cmd += ['--large', '--initial', str(cache / f'{seed}.pt'), '--optimizer', recipe['optimizer']]
+-        if four:
+-            cmd.append('--four')
+         if recipe['keep']:
+             cmd.append('--keep')
+     if save:
+@@ -57,7 +53,7 @@
+         with subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=log,
+                               stderr=subprocess.STDOUT) as p:
+             try:
+-                code = p.wait(timeout=780 if four else 400 if large else 180)
++                code = p.wait(timeout=400 if large else 180)
+             except subprocess.TimeoutExpired:
+                 p.terminate()
+                 # torchrun forwards TERM and reaps ranks. Stop the campaign on
+@@ -69,7 +65,7 @@
+                 raise
+     if code:
+         raise subprocess.CalledProcessError(code, cmd)
+-    summary = evaluate(out, recipe, seed, windows, reference, bool(resume), save, large=large, four=four)
++    summary = evaluate(out, recipe, seed, windows, reference, bool(resume), save, large=large)
+     write(out / 'verified.json', compact(summary))
+     if 'metrics' in summary:
+         m = summary['metrics']
+--- a/ascend/check_optimizer_cpu.py
++++ b/ascend/check_optimizer_cpu.py
+@@ -18,10 +18,9 @@
+         def shard(x):
+             return DTensor.from_local(x.clone(), mesh, [Shard(0)])
+         gen = torch.Generator().manual_seed(19 + rank)
+-        shapes = [(72, 32), (1280,), (64,), (8, 16), (64,), (1280,)]
+-        weights = [torch.randn(shape, generator=gen) for shape in shapes]
++        weights = [torch.randn(shape, generator=gen) for shape in [(72, 32), (8, 16), (32,)]]
+         opts = {}
+-        for name in ('dtensor', 'local', 'foreach', 'packed'):
++        for name in ('dtensor', 'local', 'foreach'):
+             params = [torch.nn.Parameter(shard(x)) for x in weights]
+             opts[name] = torch.optim.AdamW(params, lr=3e-4, betas=(.9, .95), eps=1e-8,
+                                            weight_decay=.1, foreach=False, fused=False)
+@@ -33,7 +32,7 @@
+                 step(opt, name)
+                 opt.zero_grad(set_to_none=True)
+             baseline = opts['dtensor']
+-            for name in ('local', 'foreach', 'packed'):
++            for name in ('local', 'foreach'):
+                 opt = opts[name]
+                 for ref, p in zip(baseline.param_groups[0]['params'], opt.param_groups[0]['params']):
+                     torch.testing.assert_close(ref.to_local(), p.to_local(), rtol=0, atol=0)
+@@ -41,23 +40,7 @@
+                         torch.testing.assert_close(baseline.state[ref][key].to_local(),
+                                                    opt.state[p][key].to_local(), rtol=0, atol=0)
+                     assert opt.state[p]['step'].item() == i
+-        packed = opts['packed']
+-        for p, g in zip(packed.param_groups[0]['params'], grads):
+-            p.grad = shard(g)
+-        state = packed.state[p]
+-        original = state.pop('step')
+-        for bad in (None, original - 1):
+-            if bad is not None:
+-                state['step'] = bad
+-            try:
+-                step(packed, 'packed')
+-            except RuntimeError as exc:
+-                assert 'Packed AdamW' in str(exc)
+-            else:
+-                raise AssertionError('Missing or divergent step was accepted')
+-        state['step'] = original
+-        assert all(s['step'].item() == 36 for s in packed.state.values())
+-        print(f'rank {rank} PASS 36 steps, local/foreach/packed match exactly, bad steps rejected')
++        print(f'rank {rank} PASS 36 steps, parameters and both moments match exactly')
+     finally:
+         dist.destroy_process_group()
+ 
+--- a/ascend/evaluate.py
++++ b/ascend/evaluate.py
+@@ -4,16 +4,13 @@
+ import re
+ 
+ from ascend import checks
+-from ascend.task import AUDIT, SPLIT, WORK, LARGE, FOUR, validate_recipe, validate_large
++from ascend.task import AUDIT, SPLIT, WORK, LARGE, validate_recipe, validate_large
+ from ascend.metrics import summarize
+ from evolve import read, scores
+ 
+ 
+-def evaluate(path, recipe, seed, windows, reference=None, restart=False, oracle=False, *, legacy=False,
+-             large=False, four=False):
+-    if four and not large:
+-        raise ValueError('four requires large')
+-    work = FOUR if four else LARGE if large else WORK
++def evaluate(path, recipe, seed, windows, reference=None, restart=False, oracle=False, *, legacy=False, large=False):
++    work = LARGE if large else WORK
+     validate = validate_large if large else validate_recipe
+     ranks = [read(path / f'rank{i}.json') for i in (0, 1)]
+     for i, rank in enumerate(ranks):
+--- a/ascend/large_propose.py
++++ b/ascend/large_propose.py
+@@ -3,7 +3,7 @@
+ from collections import Counter
+ 
+ from ascend import propose as evo
+-from ascend.task import FOUR, LARGE, LARGE_BASE, validate_large
++from ascend.task import LARGE, LARGE_BASE, validate_large
+ 
+ # Search combined schedules first, but leave isolated changes for attribution.
+ # Retained weights need no second gather or backward prefetch.
+@@ -11,9 +11,6 @@
+         for opt in ('local', 'foreach', 'dtensor')
+         for keep, f, b in ((True, 1, 0), (True, 2, 0), (True, 0, 0),
+                            (False, 0, 0), (False, 1, 1), (False, 2, 2))]
+-# The previous NPU campaign found foreach numerically different. Keep it out of 4B.
+-FOUR_GRID = [r for r in GRID if r['optimizer'] != 'foreach'] + [
+-    dict(r, optimizer='packed') for r in GRID if r['optimizer'] == 'local']
+ METRICS = ('mfu_pct', 'step_ms', 'p95_ms', 'tokens_s', 'peak_gib')
+ PROMPT = """你在两张昇腾 NPU 上优化 Qwen3-1.7B 的 FSDPTurbo 训练。以 parent 为起点，
+ 从 untried 中选出一个配置，逐位保持训练状态一致。提高 MFU (%) 和双卡总吞吐 (token/s)，
+@@ -25,17 +22,6 @@
+ foreach 在本地分片上批量执行，有舍入差异风险。首轮优先试 keep=true、forward 为 1 或 2
+ 且 optimizer=local 的组合。后续结合实测反馈探索更激进的 foreach 或单项改动。
+ 只返回一个 JSON 对象，字段为 recipe（原样选取一个配置）和 hypothesis（一句可验证的中文预期）。"""
+-
+-
+-FOUR_PROMPT = """在两卡 Ascend 950DT 上优化 Qwen3-4B 的 FSDPTurbo BF16 训练。
+-同样 8192 token/步，提高 MFU 与吞吐，降低步时与 P95。这三项相关，只按吞吐比计分。
+-固定正确性契约，参数、AdamW 状态和训练步都必须逐位一致。score 为 null 表示失败。
+-forward 和 backward 是预取层数。keep=true 保留权重到反向以减少通信。dtensor 为基线，
+-local 直接在 FP32 分片上做 AdamW。packed 将小型归一化向量合并后用相同的逐张量数学更新，
+-预期减少调度，有打包与回写成本。foreach 在上次实测中数值漂移已排除。
+-history 的第二项为从 1.7B 迁移的配置在 4B 上的实测。基于 parent，结合实测反馈从 untried
+-挑选能胜过当前最优者的方案。优先探索 packed 和权重保留，后续用历史成功或失败调整策略。
+-只返回 JSON 对象，包含 recipe（原样选一个 untried）与 hypothesis（一句可验证的中文预期）。"""
+ 
+ 
+ def _card(row):
+@@ -55,16 +41,14 @@
+             or len({h["id"] for h in history}) != len(history)):
+         raise ValueError("Missing baseline or invalid history")
+     cards = [_card(row) for row in history]
+-    four = workload == FOUR
+-    grid = FOUR_GRID if four else GRID
+-    untried = [r for r in grid if all(r != row['recipe'] for row in cards)]
++    untried = [r for r in GRID if all(r != row['recipe'] for row in cards)]
+     if not untried:
+         raise ValueError("Large-model grid exhausted")
+     parent, selection = evo._select(history)
+-    safe = {k: v for k, v in (FOUR if four else LARGE).items() if workload.get(k) == v}
++    safe = {k: v for k, v in LARGE.items() if workload.get(k) == v}
+     payload = dict(workload=safe, history=cards, untried=untried,
+                    parent=next(h['recipe'] for h in history if h['id'] == parent))
+-    messages = [dict(role='system', content=FOUR_PROMPT if four else PROMPT),
++    messages = [dict(role='system', content=PROMPT),
+                 dict(role='user', content=json.dumps(payload, allow_nan=False))]
+     usage = Counter()
+     for attempt in (1, 2):
+--- a/ascend/optim.py
++++ b/ascend/optim.py
+@@ -1,42 +1,4 @@
+ """Keep DCP-compatible master states, bypass DTensor dispatch for local AdamW math."""
+-
+-
+-def _packed(group, optimizer_state, adamw, kwargs):
+-    """Batch the many RMSNorm vectors without changing AdamW's scalar arithmetic."""
+-    import torch
+-    params = group['params']
+-    states = [optimizer_state.get(p) for p in params]
+-    if not params or any(p.grad is None for p in params) or any(
+-            not s or not {'step', 'exp_avg', 'exp_avg_sq'} <= s.keys() for s in states):
+-        raise RuntimeError('Packed AdamW requires every gradient and initialized state')
+-    steps = [s['step'] for s in states]
+-    # Non-capturable, non-fused AdamW stores scalar steps on the CPU. Never
+-    # synchronize hundreds of device scalars or merge divergent bias corrections.
+-    if any(not isinstance(t, torch.Tensor) or t.device.type != 'cpu' or t.ndim != 0 for t in steps):
+-        raise RuntimeError('Packed AdamW requires CPU scalar steps')
+-    count = steps[0].item()
+-    if not 1 <= count < float('inf') or count != int(count) or any(t.item() != count for t in steps):
+-        raise RuntimeError('Packed AdamW requires identical positive steps')
+-    matrices, vectors = [], []
+-    for p, state in zip(params, states):
+-        row = (p.to_local(), p.grad.to_local(), state['exp_avg'].to_local(),
+-               state['exp_avg_sq'].to_local(), state['step'])
+-        (vectors if p.ndim == 1 else matrices).append(row)
+-    if vectors:
+-        weights, grads, first, second, counters = zip(*vectors)
+-        bucket = [torch.cat(xs) for xs in (weights, grads, first, second)]
+-        matrices.append((*bucket, counters[0]))
+-    ps, gs, ms, vs, ts = map(list, zip(*matrices))
+-    adamw(ps, gs, ms, vs, [], ts, **kwargs)
+-    if vectors:
+-        # Copy back into the original storage used by FSDP and DCP. Device-to-
+-        # device copies stay on the current stream without a foreach-copy kernel.
+-        sizes = [p.numel() for p in weights]
+-        for dest, flat in ((weights, bucket[0]), (first, bucket[2]), (second, bucket[3])):
+-            for tensor, part in zip(dest, flat.split(sizes)):
+-                tensor.copy_(part, non_blocking=True)
+-        for t in counters[1:]:
+-            t.copy_(counters[0])
+ 
+ 
+ def step(opt, implementation):
+@@ -49,16 +11,13 @@
+     from torch.optim.adamw import adamw
+     with torch.no_grad():
+         for group in opt.param_groups:
+-            kwargs = dict(foreach=implementation == 'foreach', capturable=False, differentiable=False,
+-                          fused=False, amsgrad=False, beta1=group['betas'][0], beta2=group['betas'][1],
+-                          lr=group['lr'], weight_decay=group['weight_decay'], eps=group['eps'], maximize=False)
+-            if implementation == 'packed':
+-                _packed(group, opt.state, adamw, kwargs)
+-                continue
+             ps = [p for p in group['params'] if p.grad is not None]
+             states = [opt.state[p] for p in ps]
+             if not ps or any(not s for s in states):
+                 raise RuntimeError('AdamW state absent')
+             adamw([p.to_local() for p in ps], [p.grad.to_local() for p in ps],
+                   [s['exp_avg'].to_local() for s in states],
+-                  [s['exp_avg_sq'].to_local() for s in states], [], [s['step'] for s in states], **kwargs)
++                  [s['exp_avg_sq'].to_local() for s in states], [], [s['step'] for s in states],
++                  foreach=implementation == 'foreach', capturable=False, differentiable=False,
++                  fused=False, amsgrad=False, beta1=group['betas'][0], beta2=group['betas'][1],
++                  lr=group['lr'], weight_decay=group['weight_decay'], eps=group['eps'], maximize=False)
+--- a/ascend/perf.py
++++ b/ascend/perf.py
+@@ -1,7 +1,6 @@
+ """Metric-driven two-card Qwen3 training search and offline replay."""
+ import argparse
+ import os
+-import shutil
+ import statistics
+ import subprocess
+ import sys
+@@ -10,9 +9,9 @@
+ 
+ from ascend.campaign import SEED, HOLDOUT, WINDOWS, ask, compact, fingerprints, launch
+ from ascend.evaluate import evaluate
+-from ascend.large_propose import FOUR_GRID, GRID, propose
++from ascend.large_propose import GRID, propose
+ from ascend.metrics import summarize
+-from ascend.task import FOUR, INCUMBENT, LARGE, LARGE_BASE
++from ascend.task import LARGE, LARGE_BASE
+ from evolve import read, write
+ 
+ 
+@@ -21,9 +20,7 @@
+     if any(run['info'] != info or run['recipe'] != runs[0]['recipe'] or
+            run['seed'] != runs[0]['seed'] for run in runs):
+         raise ValueError('Cannot pool different workloads or configurations')
+-    # Each run was validated against its exact, fixed shape by evaluate.
+-    work = FOUR if info['nparams'] == 4_022_468_096 else LARGE
+-    return summarize(work, [t for run in runs for t in run['times']], info['nparams'],
++    return summarize(LARGE, [t for run in runs for t in run['times']], info['nparams'],
+                      info['device'], info['cube_cores'])
+ 
+ 
+@@ -54,55 +51,26 @@
+                 combined=combined, passed=passed)
+ 
+ 
+-def run(folder, rounds, *, secret=None, archive=None, cache=None, four=False,
+-        screen_only=False, screening=None):
++def run(folder, rounds, *, secret=None, archive=None, cache=None):
+     """Use identical decision logic on live measurements and archived rank files."""
+     offline = archive is not None
+-    if screen_only and (not four or not rounds or screening is not None):
+-        raise ValueError('screen-only requires a new 4B search')
+-    if screening is not None and (offline or not four or not rounds):
+-        raise ValueError('invalid screening input')
+-    source = read(screening/'campaign.json') if screening is not None else None
+-    work = FOUR if four else LARGE
+-    grid = FOUR_GRID if four else GRID
+-    state = dict(version=4 if four else 3, work=work, files=archive['files'] if offline else fingerprints(),
++    state = dict(version=3, work=LARGE, files=archive['files'] if offline else fingerprints(),
+                  rounds=rounds, history=[], trials=[], accepted='base', complete=False)
+-
+-    if source is not None:
+-        if (source['work'] != FOUR or source['rounds'] != rounds or not source.get('finalist')
+-                or len(source['trials']) != rounds + 1 or len(source['history']) != rounds + 2):
+-            raise ValueError('screening incomplete or from another model')
+-        # Re-evaluate both ranks before allocating any worker. A controller update
+-        # can add this feature without changing training or metric definitions.
+-        for path in ('ascend/worker.py', 'ascend/task.py', 'ascend/optim.py', 'ascend/metrics.py',
+-                     'ascend/large_propose.py', 'ascend/evaluate.py', 'ascend/oracle.py',
+-                     'ascend/checks.py', 'ascend/env.sh', 'ascend/a5411.sh', 'experiment/contract.py'):
+-            if state['files'][path] != source['files'].get(path):
+-                raise ValueError('incompatible screening source: ' + path)
+-        state['screening_files'] = source['files']
+-        for name in ['base', 'restart', 'repeat'] + [f'trial{i+1}' for i in range(rounds+1)]:
+-            (folder/name).mkdir()
+-            for key in ['rank0.json', 'rank1.json', 'verified.json']:
+-                src = screening/name/key
+-                if src.is_file():
+-                    shutil.copyfile(src, folder/name/key)
+-    elif offline and 'screening_files' in archive:
+-        state['screening_files'] = archive['screening_files']
+ 
+     def persist():
+         if not offline:
+             write(folder / 'campaign.json', state)
+ 
+     def measure(name, recipe, seed, ref=None, save=False, resume=None):
+-        if offline or (source is not None and not name.startswith('confirm_')):
++        if offline:
+             result = evaluate(folder / name, recipe, seed, 0 if resume else WINDOWS, ref,
+-                              bool(resume), save, large=True, four=four)
++                              bool(resume), save, large=True)
+             if compact(result) != read(folder/name/'verified.json'):
+                 raise AssertionError(f'{name}: archived summary differs')
+         else:
+             if fingerprints() != state['files']:
+                 raise RuntimeError('source changed before measurement')
+-            result = launch(folder, name, recipe, seed, ref, save, resume, cache=cache, **({"four": True} if four else {}))
++            result = launch(folder, name, recipe, seed, ref, save, resume, cache=cache)
+             if fingerprints() != state['files']:
+                 raise RuntimeError('source changed during measurement')
+         return result
+@@ -118,17 +86,12 @@
+     history.append(dict(id='base', recipe=LARGE_BASE, parent=None, score=1.,
+                         feedback='passed', metrics=pooled(repeat)))
+     persist()
+-    # In 4B search, first transfer the previous winner, then ask for new candidates.
+-    transfer = int(four and rounds > 0)
+-    for i in range(rounds + transfer):
++    for i in range(rounds):
+         name = f'trial{i+1}'
+-        logged = (archive if offline else source)['trials'][i] if offline or source is not None else None
+-        if i < transfer:
+-            p = dict(recipe=INCUMBENT, parent='base', operation='Transfer', source='perf-1p7b/trial2')
+-        else:
+-            p = logged['proposal'] if logged is not None else ask(history, work, secret, propose)
++        logged = archive['trials'][i] if offline else None
++        p = logged['proposal'] if offline else ask(history, LARGE, secret, propose)
+         recipe = p['recipe']
+-        if (recipe not in grid or recipe in [h['recipe'] for h in history]
++        if (recipe not in GRID or recipe in [h['recipe'] for h in history]
+                 or p['parent'] not in [h['id'] for h in history if h['score'] is not None]):
+             raise ValueError('invalid candidate or parent')
+         trial = dict(id=name, proposal=p)
+@@ -136,7 +99,7 @@
+         persist()
+         metrics = score = None
+         try:
+-            if logged is not None and logged.get('failure') == 'runtime_error':
++            if offline and logged.get('failure') == 'runtime_error':
+                 raise subprocess.CalledProcessError(1, name)
+             obs = measure(name, recipe, SEED, base)
+             metrics = pooled(obs)
+@@ -158,15 +121,6 @@
+             raise RuntimeError('no valid candidate')
+         best = max(eligible, key=lambda h: h['score'])
+         state['finalist'] = best['id']
+-        if source is not None and any(source[k] != state[k] for k in
+-                                      ('history', 'trials', 'aa', 'threshold', 'finalist')):
+-            raise ValueError('screening decision differs on replay')
+-        if screen_only:
+-            state['screen_only'] = True
+-            if offline and state != archive:
+-                raise ValueError('archived screening differs')
+-            persist()
+-            return state
+         persist()
+         recipe = best['recipe']
+         a1 = measure('confirm_a1', LARGE_BASE, HOLDOUT)
+@@ -188,19 +142,14 @@
+ 
+ def replay(folder):
+     archive = read(folder / 'campaign.json')
+-    return run(folder, archive['rounds'], archive=archive, four=archive['work'] == FOUR,
+-               screen_only=archive.get('screen_only', False))
++    return run(folder, archive['rounds'], archive=archive)
+ 
+ 
+ def main():
+     parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument('folder', type=Path)
+-    parser.add_argument('--model', choices=('1.7b', '4b'), default='1.7b')
+     parser.add_argument('--rounds', type=int, choices=range(4), default=0)
+-    stage = parser.add_mutually_exclusive_group()
+-    stage.add_argument('--replay', action='store_true')
+-    stage.add_argument('--screen-only', action='store_true')
+-    stage.add_argument('--confirm-from', type=Path)
++    parser.add_argument('--replay', action='store_true')
+     args = parser.parse_args()
+     if args.replay:
+         replay(args.folder)
+@@ -208,22 +157,15 @@
+         return
+     if not os.environ.get('NPU_POOL_LEASE'):
+         parser.error('start via bash ascend/run.sh perf')
+-    if args.confirm_from is not None:
+-        args.rounds = read(args.confirm_from/'campaign.json')['rounds']
+-        if args.rounds not in range(1, 4) or args.model != '4b':
+-            parser.error('a complete 4B screening is required')
+-    if args.screen_only and (args.model != '4b' or not args.rounds):
+-        parser.error('--screen-only requires --model 4b and --rounds 1..3')
+     key = os.environ.pop('OPENMLE_LLM_API_KEY', '')
+-    if args.rounds and args.confirm_from is None and not key:
++    if args.rounds and not key:
+         key = sys.stdin.readline().strip()
+         if not key:
+             parser.error('missing gateway key on stdin')
+     os.environ['OMP_NUM_THREADS'] = '6'
+     args.folder.mkdir(parents=True, exist_ok=False)
+     with tempfile.TemporaryDirectory(dir=args.folder) as temp:
+-        run(args.folder, args.rounds, secret=key, cache=Path(temp), four=args.model == '4b',
+-            screen_only=args.screen_only, screening=args.confirm_from)
++        run(args.folder, args.rounds, secret=key, cache=Path(temp))
+ 
+ 
+ if __name__ == '__main__':
+--- a/ascend/report.py
++++ b/ascend/report.py
+@@ -31,7 +31,7 @@
+ def recipe(config):
+     if not config:
+         return '—'
+-    impl = {'dtensor': 'DTensor', 'local': '本地分片', 'foreach': 'Foreach', 'packed': '向量打包'}.get(config['optimizer'], '未知')
++    impl = {'dtensor': 'DTensor', 'local': '本地分片', 'foreach': 'Foreach'}.get(config['optimizer'], '未知')
+     keep = '保留权重' if config['keep'] else '重新分片'
+     return f'{impl} · {keep} · {safe(config["forward"])}/{safe(config["backward"])}'
+ 
+@@ -151,8 +151,7 @@
+     baseline = repeat.get('metrics') or history.get('base', {}).get('metrics') or first.get('metrics') or {}
+     rows = [('首次基线', first, False, 'A/A 对照'), ('重复基线', repeat, False, '初筛参照')]
+     candidates = {}
+-    transferred = any(t['proposal'].get('operation') == 'Transfer' for t in state['trials'])
+-    for index, trial in enumerate(state['trials']):
++    for trial in state['trials']:
+         key = trial['id']
+         entry = history.get(key, {})
+         failure = trial.get('failure')
+@@ -165,10 +164,7 @@
+             msg = percent(entry['score'])
+             candidates[key] = row
+         row.setdefault('recipe', trial['proposal']['recipe'])
+-        label = key
+-        if transferred:
+-            label += ' 迁移' if index == 0 else f' AI {index}'
+-        rows.append((label, row, True, msg))
++        rows.append((key, row, True, msg))
+     if not finalist and candidates:
+         finalist = max(candidates, key=lambda k: history[k]['score'])
+     best = candidates.get(finalist, {})
+@@ -177,11 +173,6 @@
+     aa = state.get('aa', {}).get('score')
+     note = (f'初筛种子 {w["seed"]}。重复基线相对首次基线的吞吐变化为 {percent(aa)}，'
+             f'本轮晋级门槛为 {percent(gate)}。候选列的变化均以重复基线为参照。')
+-    if transferred:
+-        note += ' trial1 将 1.7B 入围方案迁移到 4B，后续候选由 AI 根据本轮实测提出。'
+-        prior = history.get('trial1', {}).get('score')
+-        if prior and score and finalist != 'trial1':
+-            note += f' {finalist} 比迁移方案的初筛吞吐变化为 {percent(score / prior)}，两者未直接交叉复测。'
+     screen = panel('screening', label, f'初筛吞吐变化 {percent(score)}',
+                    baseline, best.get('metrics') or {}, rows, note)
+     tab, review = '', ''
+@@ -200,7 +191,7 @@
+         review = panel('confirmation', f'{finalist} 对比基线', f'交叉复测吞吐变化 {percent(pooled)}',
+                        a, b, holdout, note)
+         tab = '<label for="review">交叉复测 · ABBA</label>'
+-    decision = '初筛完成 · 待复测' if state.get('screen_only') else '实验进行中'
++    decision = '实验进行中'
+     if state.get('complete'):
+         decision = ('保留基线' if state['accepted'] == 'base' else f'{state["accepted"]} 晋级')
+     selected = 'checked' if confirmed else 'disabled'
+@@ -212,14 +203,13 @@
+             '复测 P95 步时升幅最多 5%。')
+     shape = (f'{w["layers"]} 层 · 隐藏维度 {w["hidden_size"]} · {w["heads"]} 个查询头 / '
+              f'{w["kv_heads"]} 个 KV 头 · {w.get("attention", "—")} · BF16 计算 / FP32 规约')
+-    model = "Qwen3-4B" if w["layers"] == 36 else "Qwen3-1.7B"
+     device = safe(info.get('device', 'Ascend950DT_9582'))
+     head = f"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+-<title>{model} 双卡训练效率</title><style>{STYLE}</style></head><body><main>
++<title>Qwen3-1.7B 双卡训练效率</title><style>{STYLE}</style></head><body><main>
+ <header><div class="line"><span class="brand">FSDPTurbo &nbsp; / &nbsp; OpenRSI</span>
+-<span class="decision">{safe(decision)}</span></div><h1>{model} 双卡训练效率</h1>
++<span class="decision">{safe(decision)}</span></div><h1>Qwen3-1.7B 双卡训练效率</h1>
+ <p>2 × {device} &nbsp; · &nbsp; 每卡 {safe(w["batch"])} × {safe(w["seq"])} &nbsp; · &nbsp;
+ 每步共 {number(baseline.get('global_tokens'), 0)} token</p></header>"""
+     footer = f"""<aside><h3>如何判断收益</h3><p>{safe(rule)}固定工作量下，MFU 和吞吐与稳态步时成反比，只按吞吐比计分。
+--- a/ascend/task.py
++++ b/ascend/task.py
+@@ -20,16 +20,14 @@
+ LARGE = dict(WORK, layers=28, hidden_size=2048, intermediate_size=6144, heads=16,
+              kv_heads=8, head_dim=128, vocab_size=151936, tied=True,
+              batch=2, seq=2048, steps=10, warmup=2, attention='sdpa')
+-FOUR = dict(LARGE, layers=36, hidden_size=2560, intermediate_size=9728, heads=32)
+-INCUMBENT = dict(forward=2, backward=0, keep=True, optimizer='local')
+ LARGE_BASE = dict(BASE, keep=False, optimizer='dtensor')
+ 
+ 
+ def validate_large(recipe):
+     if (type(recipe) is not dict or recipe.keys() != LARGE_BASE.keys()
+             or type(recipe['keep']) is not bool
+-            or recipe['optimizer'] not in ('dtensor', 'local', 'foreach', 'packed')
++            or recipe['optimizer'] not in ('dtensor', 'local', 'foreach')
+             or (recipe['keep'] and recipe['backward'] != 0)):
+-        raise ValueError("Invalid Qwen3 implementation")
++        raise ValueError("Invalid Qwen3-1.7B implementation")
+     validate_recipe({k: recipe[k] for k in BASE})
+     return recipe
+--- a/ascend/worker.py
++++ b/ascend/worker.py
+@@ -3,11 +3,10 @@
+ import faulthandler
+ import hashlib
+ import os
+-import sys
+ import time
+ from pathlib import Path
+ 
+-from ascend.task import AUDIT, SPLIT, WORK, LARGE, FOUR, validate_recipe, validate_large
++from ascend.task import AUDIT, SPLIT, WORK, LARGE, validate_recipe, validate_large
+ from ascend.optim import step as optimizer_step
+ from evolve import write
+ 
+@@ -63,9 +62,7 @@
+     from fsdp_turbo.training.clip_grads import clip_grad_norm
+     from fsdp_turbo.utils.random import set_seed
+ 
+-    if args.four and not args.large:
+-        raise ValueError('--four requires --large')
+-    w = dict(FOUR if args.four else LARGE if args.large else WORK, seed=args.seed)
++    w = dict(LARGE if args.large else WORK, seed=args.seed)
+     set_seed(args.seed, set_deterministic=True)
+     recipe = validate_recipe(dict(forward=args.forward, backward=args.backward))
+     if args.large:
+@@ -145,7 +142,6 @@
+             raise RuntimeError(f"Unexpected logits dtype {logits.dtype}")
+         loss = torch.nn.functional.cross_entropy(logits.flatten(0, 1).float(), y.flatten())
+         loss.backward()
+-        del logits
+         if args.oracle and step == 1:
+             from ascend.oracle import verify
+             oracle.update(verify(config, model, x, y, loss, args.seed))
+@@ -224,9 +220,8 @@
+     parser.add_argument('--windows', type=int, default=3)
+     parser.add_argument('--initial', type=Path)
+     parser.add_argument('--large', action='store_true')
+-    parser.add_argument('--four', action='store_true')
+     parser.add_argument('--keep', action='store_true')
+-    parser.add_argument('--optimizer', choices=['dtensor', 'local', 'foreach', 'packed'], default='dtensor')
++    parser.add_argument('--optimizer', choices=['dtensor', 'local', 'foreach'], default='dtensor')
+     parser.add_argument('--oracle', action='store_true')
+     group = parser.add_mutually_exclusive_group()
+     group.add_argument('--save', action='store_true')
+@@ -235,12 +230,6 @@
+     if not os.getenv('NPU_POOL_LEASE') or int(os.environ.get('WORLD_SIZE', '0')) != 2:
+         raise RuntimeError('This task requires a two-card npu-run lease and torchrun')
+     faulthandler.dump_traceback_later(270, repeat=True)
+-    # The a5411 toolkit scans restricted custom-operator directories during
+-    # optional sparse-op registration. Dense Qwen3 uses PyTorch SDPA only.
+-    # Mark just that optional package unavailable, leaving CANN / torch_npu
+-    # and the standard operator paths intact.
+-    if os.environ.get('RSI_DENSE_ONLY') == '1':
+-        sys.modules['cann_ops_transformer'] = None
+     import torch
+     import torch.distributed as dist
+     from fsdp_turbo.utils.device import set_accelerator_compatible

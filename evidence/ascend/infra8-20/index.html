@@ -1,0 +1,147 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>8B 双卡训练 · OpenRSI 进化轨迹</title><style>
+*{box-sizing:border-box}body{margin:0;color:#162b3c;background:#f5f7f8;font:15px/1.6 system-ui,'PingFang SC','Microsoft YaHei',sans-serif;
+font-variant-numeric:tabular-nums}main{max-width:1170px;margin:auto;padding:30px 28px}header{background:#102d3d;color:#fff;
+padding:26px 32px;border-radius:18px}.line,article div{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.brand{color:#95e4d8;font-weight:650;letter-spacing:1px}.decision{background:#ffffff15;border:1px solid #ffffff38;
+padding:4px 16px;border-radius:24px;font-weight:650}h1{font-size:clamp(24px,4vw,36px);font-weight:650;margin:14px 0 0}
+header p{margin:3px 0;color:#d6e5ed}nav{display:flex;gap:26px;border-bottom:1px solid #cdd8dc;margin:17px 0 24px}
+nav label{cursor:pointer;padding:10px 2px;font-size:16px;font-weight:600;color:#627485;border-bottom:3px solid transparent}
+summary{cursor:pointer;font-size:14px;font-weight:620;color:#007469;padding:8px 0}
+input[name=stage]{position:absolute;opacity:0;width:1px;height:1px}
+#review:focus-visible~nav [for=review],#search:focus-visible~nav [for=search]{outline:2px solid #007469;outline-offset:2px}
+#review:checked~nav [for=review],#search:checked~nav [for=search]{color:#007469;border-color:currentColor}
+#review:checked~#screening,#search:checked~#confirmation{display:none}section .line span{font-weight:650;color:#244660}
+h2,h3{font-size:20px;font-weight:660;margin:0}h3{font-size:16px;margin:20px 0 5px}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin-top:16px}
+article,.panel{background:white;border:1px solid #dce4e8;border-radius:12px;padding:18px 20px}
+article span{font-weight:600}article strong{display:block;font-size:clamp(23px,3vw,32px);letter-spacing:-1px;
+line-height:1.25;margin:8px 0 12px}small{font-size:14px;letter-spacing:0;margin-left:5px;font-weight:500}
+article div,.note,.detail,aside p{font-size:13px;color:#546979}article b{font-weight:620}.gain,.trial{color:#007367}
+.neutral,.base{color:#415d80}.detail{font-size:14px;margin:16px 0}.panel{padding:18px 22px}.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px;white-space:nowrap}th,td{font-weight:500;text-align:right;padding:11px 8px;
+border-bottom:1px solid #e5ebee}th:first-child,td:nth-child(2),th:nth-child(2){text-align:left}
+tbody th{font-weight:650}thead th{font-size:13px;color:#475e71;background:#f4f7f8}svg{display:block;width:100%;min-width:760px}
+text{font-size:13px;fill:#40576a}aside{padding:0 4px}aside p{margin:5px 0;max-width:100ch}.note{margin:8px 0 0}
+@media(max-width:940px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}main{padding:18px}}
+@media(max-width:600px){main{padding:12px}article,.panel{padding:12px}header{padding:18px}.metrics{gap:8px}
+article div{font-size:12px;gap:2px}small{font-size:12px}h2{font-size:18px}header p,.brand{font-size:13px}}
+@media print{main{padding:0}nav{display:none}section{display:block!important;break-before:page}header+input~section:nth-of-type(1){break-before:auto}
+.scroll{overflow:visible}table,thead th{font-size:9px}td,th{padding:7px 3px}svg{min-width:0}header{background:white;color:#132e41}header p,.brand{color:#132e41}}
+h2{margin-top:25px}td:first-child,th:first-child{text-align:left}details{padding:8px 0}.bad{color:#9a4126}.metrics{margin-bottom:16px}summary{font-weight:600}a{color:#00695d}code{white-space:pre-wrap}tr:hover{background:#eef8f7}</style></head><body><main><header><div class="line"><span class="brand">OpenRSI　/　FSDPTurbo</span><span class="decision">保留上轮最优</span></div><h1>Qwen3-8B · 20 轮自主搜索</h1><p>2 × Ascend 950DT　·　每步 4,096 token　·　通过数值检查 16/20　·　初筛门槛 +2.00%</p></header><p>Infra8 · 采用至少 2%的晋级规则，初筛噪声估计 0.134%。已有记录的初筛控制器用时折合 2.050 卡时，不含排队、独立复测及未写入的中断。</p><p>模型返回 47 次，拒绝 27 次。网关已报告 590,922 token，缺失用量 0 次。</p><h2>独立种子复测 · 新候选相对上轮最优</h2><div class="metrics"><article><span>MFU</span><strong>25.36<small>%</small></strong><div>基线 24.90 <b class="gain">+0.46 个百分点</b></div></article><article><span>稳态步时</span><strong>882.71<small>ms</small></strong><div>基线 898.88 <b class="gain">-1.80%</b></div></article><article><span>双卡吞吐</span><strong>4,640<small>token/s</small></strong><div>基线 4,557 <b class="gain">+1.83%</b></div></article><article><span>P95 步时</span><strong>883.82<small>ms</small></strong><div>基线 900.93 <b class="gain">-1.90%</b></div></article></div><p>正序 +1.78%，反序 +1.94%。两组各 48 个稳态步。相对另测的单次原生基线，候选吞吐变化 +26.03%。首步未分片参考、全状态比对和检查点恢复通过。</p><details><summary>查看复测配置和原生对照</summary><p>前向 [3, 2, 2]，反向 [2, 2, 3]，保留末 2 层，bulk，词表切 1 份，原生 RMSNorm，SUM=True</p><div class="metrics"><article><span>MFU</span><strong>25.36<small>%</small></strong><div>基线 20.12 <b class="gain">+5.24 个百分点</b></div></article><article><span>稳态步时</span><strong>882.71<small>ms</small></strong><div>基线 1,112.46 <b class="gain">-20.65%</b></div></article><article><span>双卡吞吐</span><strong>4,640<small>token/s</small></strong><div>基线 3,682 <b class="gain">+26.03%</b></div></article><article><span>P95 步时</span><strong>883.82<small>ms</small></strong><div>基线 1,125.35 <b class="gain">-21.46%</b></div></article></div><a href="holdout/confirmation.json">复测记录</a></details><h2>初筛最高分 · r05 相对上轮最优</h2><div class="metrics"><article><span>MFU</span><strong>25.40<small>%</small></strong><div>基线 24.89 <b class="gain">+0.51 个百分点</b></div></article><article><span>稳态步时</span><strong>881.29<small>ms</small></strong><div>基线 899.29 <b class="gain">-2.00%</b></div></article><article><span>双卡吞吐</span><strong>4,648<small>token/s</small></strong><div>基线 4,555 <b class="gain">+2.04%</b></div></article><article><span>P95 步时</span><strong>882.73<small>ms</small></strong><div>基线 904.38 <b class="gain">-2.39%</b></div></article></div><div class="panel scroll"><div class="line"><b>初筛吞吐增幅 · 相对上轮最优</b><span><span class="gain">● SUM 后缩放</span>　<span class="base">■ 默认规约</span>　<span class="bad">× 未通过验证</span></span></div><svg viewBox="0 0 1040 230" role="img" aria-label="各轮吞吐变化与晋级门槛，数据详见下表"><text x="95" y="42.52550728695851" text-anchor="end">门槛 +2.00%</text><path d="M107 38.52550728695851H1030" stroke="#849aab" stroke-dasharray="5 4"/><text x="95" y="160.5051014573917" text-anchor="end">0%</text><path d="M107 156.5051014573917H1030" stroke="#849aab" stroke-dasharray="5 4"/><g><title>r01　未通过</title><text x="130" y="220" text-anchor="middle">01</text><path d="M125 189l10 10m0 -10l-10 10" stroke="#a44921" stroke-width="3"/></g><g><title>r02　+1.01%</title><text x="176" y="220" text-anchor="middle">02</text><path d="M176 156.5051014573917V96.7581947736822" stroke="#00796b" stroke-opacity=".4" stroke-width="3"/><circle cx="176" cy="96.7581947736822" r="6" fill="#00796b"/></g><g><title>r03　+0.78%</title><text x="222" y="220" text-anchor="middle">03</text><path d="M222 156.5051014573917V110.69796496338003" stroke="#00796b" stroke-opacity=".4" stroke-width="3"/><circle cx="222" cy="110.69796496338003" r="6" fill="#00796b"/></g><g><title>r04　+1.88%</title><text x="268" y="220" text-anchor="middle">04</text><path d="M268 156.5051014573917V45.37828929878884" stroke="#00796b" stroke-opacity=".4" stroke-width="3"/><circle cx="268" cy="45.37828929878884" r="6" fill="#00796b"/></g><g><title>r05　+2.04%</title><text x="314" y="220" text-anchor="middle">05</text><path d="M314 156.5051014573917V36.0" stroke="#00796b" stroke-opacity=".4" stroke-width="3"/><circle cx="314" cy="36.0" r="6" fill="#00796b"/></g><g><title>r06　+1.89%</title><text x="360" y="220" text-anchor="middle">06</text><path d="M360 156.5051014573917V44.84670155398975" stroke="#00796b" stroke-opacity=".4" stroke-width="3"/><circle cx="360" cy="44.84670155398975" r="6" fill="#00796b"/></g><g><title>r07　+1.95%</title><text x="406" y="220" text-anchor="middle">07</text><path d="M406 156.5051014573917V41.601521120301605" stroke="#00796b" stroke-opacity=".4" stroke-width="3"/><circle cx="406" cy="41.601521120301605" r="6" fill="#00796b"/></g><g><title>r08　未通过</title><text x="452" y="220" text-anchor="middle">08</text><path d="M447 189l10 10m0 -10l-10 10" stroke="#a44921" stroke-width="3"/></g><g><title>r09　未通过</title><text x="498" y="220" text-anchor="middle">09</text><path d="M493 189l10 10m0 -10l-10 10" stroke="#a44921" stroke-width="3"/></g><g><title>r10　+1.91%</title><text x="544" y="220" text-anchor="middle">10</text><path d="M544 156.5051014573917V43.85601003514948" stroke="#00796b" stroke-opacity=".4" stroke-width="3"/><circle cx="544" cy="43.85601003514948" r="6" fill="#00796b"/></g><g><title>r11　+1.83%</title><text x="590" y="220" text-anchor="middle">11</text><path d="M590 156.5051014573917V48.80744989373188" stroke="#00796b" stroke-opacity=".4" stroke-width="3"/><circle cx="590" cy="48.80744989373188" r="6" fill="#00796b"/></g><g><title>r12　+1.81%</title><text x="636" y="220" text-anchor="middle">12</text><path d="M636 156.5051014573917V49.441681340538075" stroke="#00796b" stroke-opacity=".4" stroke-width="3"/><circle cx="636" cy="49.441681340538075" r="6" fill="#00796b"/></g><g><title>r13　+1.73%</title><text x="682" y="220" text-anchor="middle">13</text><path d="M682 156.5051014573917V54.317631901696174" stroke="#00796b" stroke-opacity=".4" stroke-width="3"/><circle cx="682" cy="54.317631901696174" r="6" fill="#00796b"/></g><g><title>r14　未通过</title><text x="728" y="220" text-anchor="middle">14</text><path d="M723 189l10 10m0 -10l-10 10" stroke="#a44921" stroke-width="3"/></g><g><title>r15　+2.00%</title><text x="774" y="220" text-anchor="middle">15</text><path d="M774 156.5051014573917V38.336588605316514" stroke="#00796b" stroke-opacity=".4" stroke-width="3"/><circle cx="774" cy="38.336588605316514" r="6" fill="#00796b"/></g><g><title>r16　+1.91%</title><text x="820" y="220" text-anchor="middle">16</text><path d="M820 156.5051014573917V43.87763163174212" stroke="#00796b" stroke-opacity=".4" stroke-width="3"/><circle cx="820" cy="43.87763163174212" r="6" fill="#00796b"/></g><g><title>r17　+1.85%</title><text x="866" y="220" text-anchor="middle">17</text><path d="M866 156.5051014573917V47.34920587312262" stroke="#00796b" stroke-opacity=".4" stroke-width="3"/><circle cx="866" cy="47.34920587312262" r="6" fill="#00796b"/></g><g><title>r18　+1.97%</title><text x="912" y="220" text-anchor="middle">18</text><path d="M912 156.5051014573917V40.086486924453084" stroke="#00796b" stroke-opacity=".4" stroke-width="3"/><circle cx="912" cy="40.086486924453084" r="6" fill="#00796b"/></g><g><title>r19　+1.90%</title><text x="958" y="220" text-anchor="middle">19</text><path d="M958 156.5051014573917V44.4846360560051" stroke="#00796b" stroke-opacity=".4" stroke-width="3"/><circle cx="958" cy="44.4846360560051" r="6" fill="#00796b"/></g><g><title>r20　+1.73%</title><text x="1004" y="220" text-anchor="middle">20</text><path d="M1004 156.5051014573917V54.37108328617098" stroke="#00796b" stroke-opacity=".4" stroke-width="3"/><circle cx="1004" cy="54.37108328617098" r="6" fill="#00796b"/></g></svg></div><h2>逐轮实测</h2><p class="detail">未通过数值检查的结果不参与排名。点击轮次查看假设与原始记录。</p><div class="panel scroll"><table><thead><tr><th>轮次</th><th>父代</th><th>MFU</th><th>步时 ms</th><th>P95 ms</th><th>GiB/卡</th><th>token/s</th><th>梯度规约</th><th>对上轮最优</th></tr></thead><tbody><tr><th>原生</th><td>—</td><td>20.04%</td><td>1117.28</td><td>1150.89</td>
+        <td>67.83</td><td>3,666</td>
+        <td>默认</td><td>-19.51%</td></tr><tr><th>上轮最优</th><td>native</td><td>24.89%</td><td>899.29</td><td>904.38</td>
+        <td>67.83</td><td>4,555</td>
+        <td>默认</td><td>+0.00%</td></tr><tr><th colspan="9">跨轮提案复用</th></tr><tr><th><a href="#r01">r01</a></th><td>prior/r10</td><td class="bad" colspan="7">数值不一致，已排除</td></tr><tr><th colspan="9">切换机制</th></tr><tr><th><a href="#r02">r02</a></th><td>anchor</td><td>25.15%</td><td>890.28</td><td>893.76</td>
+        <td>67.83</td><td>4,601</td>
+        <td>SUM 后缩放</td><td>+1.01%</td></tr><tr><th colspan="9">探索不确定性</th></tr><tr><th><a href="#r03">r03</a></th><td>r02</td><td>25.09%</td><td>892.36</td><td>894.07</td>
+        <td>67.83</td><td>4,590</td>
+        <td>SUM 后缩放</td><td>+0.78%</td></tr><tr><th colspan="9">停滞后换方向</th></tr><tr><th><a href="#r04">r04</a></th><td>anchor</td><td>25.36%</td><td>882.67</td><td>885.70</td>
+        <td>68.55</td><td>4,640</td>
+        <td>SUM 后缩放</td><td>+1.88%</td></tr><tr><th colspan="9">停滞后换方向</th></tr><tr><th><a href="#r05">r05</a></th><td>r02</td><td>25.40%</td><td>881.29</td><td>882.73</td>
+        <td>68.55</td><td>4,648</td>
+        <td>SUM 后缩放</td><td>+2.04%</td></tr><tr><th colspan="9">停滞后换方向</th></tr><tr><th><a href="#r06">r06</a></th><td>native</td><td>25.36%</td><td>882.59</td><td>885.17</td>
+        <td>68.55</td><td>4,641</td>
+        <td>SUM 后缩放</td><td>+1.89%</td></tr><tr><th colspan="9">停滞后换方向</th></tr><tr><th><a href="#r07">r07</a></th><td>r03</td><td>25.38%</td><td>882.11</td><td>883.03</td>
+        <td>69.27</td><td>4,643</td>
+        <td>SUM 后缩放</td><td>+1.95%</td></tr><tr><th colspan="9">停滞后换方向</th></tr><tr><th><a href="#r08">r08</a></th><td>r02</td><td class="bad" colspan="7">数值不一致，已排除</td></tr><tr><th colspan="9">停滞后换方向</th></tr><tr><th><a href="#r09">r09</a></th><td>r07</td><td class="bad" colspan="7">数值不一致，已排除</td></tr><tr><th colspan="9">停滞后换方向</th></tr><tr><th><a href="#r10">r10</a></th><td>r05</td><td>25.37%</td><td>882.44</td><td>883.79</td>
+        <td>68.19</td><td>4,642</td>
+        <td>SUM 后缩放</td><td>+1.91%</td></tr><tr><th colspan="9">停滞后换方向</th></tr><tr><th><a href="#r11">r11</a></th><td>r10</td><td>25.35%</td><td>883.17</td><td>886.22</td>
+        <td>68.55</td><td>4,638</td>
+        <td>SUM 后缩放</td><td>+1.83%</td></tr><tr><th colspan="9">停滞后换方向</th></tr><tr><th><a href="#r12">r12</a></th><td>anchor</td><td>25.35%</td><td>883.26</td><td>884.70</td>
+        <td>68.55</td><td>4,637</td>
+        <td>SUM 后缩放</td><td>+1.81%</td></tr><tr><th colspan="9">停滞后换方向</th></tr><tr><th><a href="#r13">r13</a></th><td>r12</td><td>25.32%</td><td>883.98</td><td>885.74</td>
+        <td>68.55</td><td>4,634</td>
+        <td>SUM 后缩放</td><td>+1.73%</td></tr><tr><th colspan="9">停滞后换方向</th></tr><tr><th><a href="#r14">r14</a></th><td>anchor</td><td class="bad" colspan="7">数值不一致，已排除</td></tr><tr><th colspan="9">停滞后换方向</th></tr><tr><th><a href="#r15">r15</a></th><td>r06</td><td>25.39%</td><td>881.63</td><td>888.15</td>
+        <td>68.55</td><td>4,646</td>
+        <td>SUM 后缩放</td><td>+2.00%</td></tr><tr><th colspan="9">停滞后换方向</th></tr><tr><th><a href="#r16">r16</a></th><td>r03</td><td>25.37%</td><td>882.45</td><td>883.41</td>
+        <td>68.55</td><td>4,642</td>
+        <td>SUM 后缩放</td><td>+1.91%</td></tr><tr><th colspan="9">停滞后换方向</th></tr><tr><th><a href="#r17">r17</a></th><td>r04</td><td>25.35%</td><td>882.96</td><td>893.14</td>
+        <td>69.27</td><td>4,639</td>
+        <td>SUM 后缩放</td><td>+1.85%</td></tr><tr><th colspan="9">停滞后换方向</th></tr><tr><th><a href="#r18">r18</a></th><td>r07</td><td>25.38%</td><td>881.89</td><td>882.89</td>
+        <td>69.27</td><td>4,645</td>
+        <td>SUM 后缩放</td><td>+1.97%</td></tr><tr><th colspan="9">停滞后换方向</th></tr><tr><th><a href="#r19">r19</a></th><td>r17</td><td>25.37%</td><td>882.53</td><td>890.22</td>
+        <td>68.55</td><td>4,641</td>
+        <td>SUM 后缩放</td><td>+1.90%</td></tr><tr><th colspan="9">停滞后换方向</th></tr><tr><th><a href="#r20">r20</a></th><td>r07</td><td>25.32%</td><td>883.99</td><td>884.78</td>
+        <td>68.19</td><td>4,634</td>
+        <td>SUM 后缩放</td><td>+1.73%</td></tr></tbody></table></div><h2>提案依据与配置</h2><div class="panel"><details id="r01"><summary>r01　使用融合SwiGLU降低门控激活的临时张量与内核开销。</summary><p>逐层预取 (3 if i&lt;12 else 2+(i%12)//10, 3 if i&gt;=24 else 2+(i%12)//10)，保留末 0 层，packed，词表切 1 份，原生 RMSNorm，SUM=True</p><pre><code>g,u = gate_up(x)
+h = swiglu(g,u)
+y = down(h)
+return y</code></pre><p>{&#x27;kind&#x27;: &#x27;numeric_failure&#x27;, &#x27;rank&#x27;: 0, &#x27;step&#x27;: 1, &#x27;field&#x27;: &#x27;loss&#x27;, &#x27;abs_error&#x27;: 0.00099182, &#x27;before_first_update&#x27;: True, &#x27;nearest_passing&#x27;: &#x27;anchor&#x27;, &#x27;changed&#x27;: [&#x27;sum&#x27;, &#x27;mlp&#x27;, &#x27;schedule&#x27;]}</p><a href="r01.json">模型输入与输出</a>　<a href="r01/rank0.json">Rank 0</a>　<a href="r01/rank1.json">Rank 1</a></details><details id="r02"><summary>r02　在SUM规约收益上改用bulk批量回写，降低优化器阶段开销。</summary><p>前向 [2, 2, 2]，反向 [2, 2, 2]，保留末 0 层，bulk，词表切 1 份，原生 RMSNorm，SUM=True</p><a href="r02.json">模型输入与输出</a>　<a href="r02/rank0.json">Rank 0</a>　<a href="r02/rank1.json">Rank 1</a></details><details id="r03"><summary>r03　本地分片优化器结合SUM规约与较深首层预取，检验局部shard能否减少通信和打包开销。</summary><p>前向 [3, 2, 2]，反向 [2, 2, 3]，保留末 0 层，local，词表切 1 份，原生 RMSNorm，SUM=True</p><a href="r03.json">模型输入与输出</a>　<a href="r03/rank0.json">Rank 0</a>　<a href="r03/rank1.json">Rank 1</a></details><details id="r04"><summary>r04　保留最后2层权重并尝试bulk批量回写，检验保留聚合与批量优化器组合能否降低稳态步时。</summary><p>前向 [3, 2, 2]，反向 [2, 2, 3]，保留末 2 层，bulk，词表切 1 份，原生 RMSNorm，SUM=True</p><a href="r04.json">模型输入与输出</a>　<a href="r04/rank0.json">Rank 0</a>　<a href="r04/rank1.json">Rank 1</a></details><details id="r05"><summary>r05　改用显式silu与mul并交换独立gate/up投影顺序，保持逐位数学不变，尝试暴露前馈投影间重叠。</summary><p>前向 [3, 2, 2]，反向 [2, 2, 3]，保留末 2 层，bulk，词表切 1 份，原生 RMSNorm，SUM=True</p><pre><code>u = up(x)
+g = gate(x)
+s = silu(g)
+h = mul(s,u)
+y = down(h)
+return y</code></pre><a href="r05.json">模型输入与输出</a>　<a href="r05/rank0.json">Rank 0</a>　<a href="r05/rank1.json">Rank 1</a></details><details id="r06"><summary>r06　前馈先连续发出gate与up两个投影再执行silu，检验不同算子顺序的投影重叠能否改善前反向停顿。</summary><p>前向 [3, 2, 2]，反向 [2, 2, 3]，保留末 2 层，bulk，词表切 1 份，原生 RMSNorm，SUM=True</p><pre><code>g = gate(x)
+u = up(x)
+s = silu(g)
+h = mul(s,u)
+y = down(h)
+return y</code></pre><a href="r06.json">模型输入与输出</a>　<a href="r06/rank0.json">Rank 0</a>　<a href="r06/rank1.json">Rank 1</a></details><details id="r07"><summary>r07　将保留层数从2扩到4，进一步缩短反向重计算并保持批量回写收益</summary><p>前向 [3, 2, 2]，反向 [2, 2, 3]，保留末 4 层，bulk，词表切 1 份，原生 RMSNorm，SUM=True</p><pre><code>u = up(x)
+g = gate(x)
+s = silu(g)
+h = mul(s,u)
+y = down(h)
+return y</code></pre><a href="r07.json">模型输入与输出</a>　<a href="r07/rank0.json">Rank 0</a>　<a href="r07/rank1.json">Rank 1</a></details><details id="r08"><summary>r08　隔离gate_up融合投影但保留分立silu与mul，检验能否减少前向投影开销且维持数值</summary><p>前向 [3, 2, 2]，反向 [2, 2, 3]，保留末 2 层，bulk，词表切 1 份，原生 RMSNorm，SUM=True</p><pre><code>g,u = gate_up(x)
+s = silu(g)
+h = mul(s,u)
+y = down(h)
+return y</code></pre><p>{&#x27;kind&#x27;: &#x27;numeric_failure&#x27;, &#x27;rank&#x27;: 0, &#x27;step&#x27;: 1, &#x27;field&#x27;: &#x27;grad_norm&#x27;, &#x27;abs_error&#x27;: 0.0014781, &#x27;before_first_update&#x27;: False, &#x27;nearest_passing&#x27;: &#x27;r04&#x27;, &#x27;changed&#x27;: [&#x27;mlp&#x27;]}</p><a href="r08.json">模型输入与输出</a>　<a href="r08/rank0.json">Rank 0</a>　<a href="r08/rank1.json">Rank 1</a></details><details id="r09"><summary>r09　在有效的bulk+retain2+SUM配置上，改用独立投影后的SwiGLU融合，减少silu与mul的逐元素发射开销，尝试未测的前馈融合机制。</summary><p>前向 [3, 2, 2]，反向 [2, 2, 3]，保留末 2 层，bulk，词表切 1 份，原生 RMSNorm，SUM=True</p><pre><code>u = up(x)
+g = gate(x)
+h = swiglu(g,u)
+y = down(h)
+return y</code></pre><p>{&#x27;kind&#x27;: &#x27;numeric_failure&#x27;, &#x27;rank&#x27;: 0, &#x27;step&#x27;: 1, &#x27;field&#x27;: &#x27;loss&#x27;, &#x27;abs_error&#x27;: 0.00099182, &#x27;before_first_update&#x27;: True, &#x27;nearest_passing&#x27;: &#x27;r04&#x27;, &#x27;changed&#x27;: [&#x27;mlp&#x27;]}</p><a href="r09.json">模型输入与输出</a>　<a href="r09/rank0.json">Rank 0</a>　<a href="r09/rank1.json">Rank 1</a></details><details id="r10"><summary>r10　测试仅保留1层聚合权重，配合bulk与SUM，检验较少保留层能否降低内存压力并保留大部分反向收益。</summary><p>前向 [3, 2, 2]，反向 [2, 2, 3]，保留末 1 层，bulk，词表切 1 份，原生 RMSNorm，SUM=True</p><pre><code>u = up(x)
+g = gate(x)
+s = silu(g)
+h = mul(s,u)
+y = down(h)
+return y</code></pre><a href="r10.json">模型输入与输出</a>　<a href="r10/rank0.json">Rank 0</a>　<a href="r10/rank1.json">Rank 1</a></details><details id="r11"><summary>r11　在已验证的 bulk+retain2+u 先投影路径上启用大词表分块 2，降低 optimizer 回写开销并保持数值逐位一致。</summary><p>前向 [3, 2, 2]，反向 [2, 2, 3]，保留末 2 层，bulk，词表切 2 份，原生 RMSNorm，SUM=True</p><pre><code>u = up(x)
+g = gate(x)
+s = silu(g)
+h = mul(s,u)
+y = down(h)
+return y</code></pre><a href="r11.json">模型输入与输出</a>　<a href="r11/rank0.json">Rank 0</a>　<a href="r11/rank1.json">Rank 1</a></details><details id="r12"><summary>r12　在保留层的bulk更新上尝试8路词表矩阵分块，检验更细分块能否改善大批量回写与计算重叠。</summary><p>前向 [3, 2, 2]，反向 [2, 2, 3]，保留末 2 层，bulk，词表切 8 份，原生 RMSNorm，SUM=True</p><pre><code>u = up(x)
+g = gate(x)
+s = silu(g)
+h = mul(s,u)
+y = down(h)
+return y</code></pre><a href="r12.json">模型输入与输出</a>　<a href="r12/rank0.json">Rank 0</a>　<a href="r12/rank1.json">Rank 1</a></details><details id="r13"><summary>r13　把已验证的末两层权重保留迁移到packed规约路径，减少尾部跨卡聚合开销并规避bulk回写干扰</summary><p>前向 [3, 2, 2]，反向 [2, 2, 3]，保留末 2 层，packed，词表切 1 份，原生 RMSNorm，SUM=True</p><pre><code>u = up(x)
+g = gate(x)
+s = silu(g)
+h = mul(s,u)
+y = down(h)
+return y</code></pre><a href="r13.json">模型输入与输出</a>　<a href="r13/rank0.json">Rank 0</a>　<a href="r13/rank1.json">Rank 1</a></details><details id="r14"><summary>r14　批量foreach算术结合权重保留与SUM独立缩放，尝试在更优批量算术下修正先前无SUM批量路径的数值漂移并压低优化器耗时。</summary><p>前向 [3, 2, 2]，反向 [2, 2, 3]，保留末 2 层，foreach，词表切 1 份，原生 RMSNorm，SUM=True</p><pre><code>u = up(x)
+g = gate(x)
+s = silu(g)
+h = mul(s,u)
+y = down(h)
+return y</code></pre><p>{&#x27;kind&#x27;: &#x27;numeric_failure&#x27;, &#x27;rank&#x27;: 0, &#x27;step&#x27;: 3, &#x27;field&#x27;: &#x27;loss&#x27;, &#x27;abs_error&#x27;: 9.0599e-05, &#x27;before_first_update&#x27;: False, &#x27;nearest_passing&#x27;: &#x27;r05&#x27;, &#x27;changed&#x27;: [&#x27;opt&#x27;]}</p><a href="r14.json">模型输入与输出</a>　<a href="r14/rank0.json">Rank 0</a>　<a href="r14/rank1.json">Rank 1</a></details><details id="r15"><summary>r15　在bulk打包回写基础上对词表大矩阵按首维分4块，测量分块写回对优化器稳态耗时与P95的影响，同时保持SU M规约和retain=2。</summary><p>前向 [3, 2, 2]，反向 [2, 2, 3]，保留末 2 层，bulk，词表切 4 份，原生 RMSNorm，SUM=True</p><pre><code>u = up(x)
+g = gate(x)
+s = silu(g)
+h = mul(s,u)
+y = down(h)
+return y</code></pre><a href="r15.json">模型输入与输出</a>　<a href="r15/rank0.json">Rank 0</a>　<a href="r15/rank1.json">Rank 1</a></details><details id="r16"><summary>r16　本地分片优化器叠加末两层聚合保留与已通过的前向重排MLP，检验保留回写与本地更新组合能否降低稳态步时。</summary><p>前向 [3, 2, 2]，反向 [2, 2, 3]，保留末 2 层，local，词表切 1 份，原生 RMSNorm，SUM=True</p><pre><code>u = up(x)
+g = gate(x)
+s = silu(g)
+h = mul(s,u)
+y = down(h)
+return y</code></pre><a href="r16.json">模型输入与输出</a>　<a href="r16/rank0.json">Rank 0</a>　<a href="r16/rank1.json">Rank 1</a></details><details id="r17"><summary>r17　批量打包并2分块配合末四层保留，检验高保留下批量回写与分块的组合收益</summary><p>逐层预取 (2 if i&lt;12 else 3, 3 if i&lt;12 else 2)，保留末 4 层，bulk，词表切 2 份，原生 RMSNorm，SUM=True</p><pre><code>u = up(x)
+g = gate(x)
+s = silu(g)
+h = mul(s,u)
+y = down(h)
+return y</code></pre><a href="r17.json">模型输入与输出</a>　<a href="r17/rank0.json">Rank 0</a>　<a href="r17/rank1.json">Rank 1</a></details><details id="r18"><summary>r18　合并最大权重保留与词表分块，检验反向权重驻留和批量回写能否继续压缩反向与优化器开销。</summary><p>前向 [3, 2, 2]，反向 [2, 2, 3]，保留末 4 层，bulk，词表切 4 份，原生 RMSNorm，SUM=True</p><pre><code>u = up(x)
+g = gate(x)
+s = silu(g)
+h = mul(s,u)
+y = down(h)
+return y</code></pre><a href="r18.json">模型输入与输出</a>　<a href="r18/rank0.json">Rank 0</a>　<a href="r18/rank1.json">Rank 1</a></details><details id="r19"><summary>r19　尝试此前未组合测试的 DTensor 原生优化器与保留聚合权重、SUM FP32 规约及前馈重排，检验脱离 bulk 打包后的机制收益。</summary><p>前向 [3, 2, 2]，反向 [2, 2, 3]，保留末 2 层，dtensor，词表切 1 份，原生 RMSNorm，SUM=True</p><pre><code>u = up(x)
+g = gate(x)
+s = silu(g)
+h = mul(s,u)
+y = down(h)
+return y</code></pre><a href="r19.json">模型输入与输出</a>　<a href="r19/rank0.json">Rank 0</a>　<a href="r19/rank1.json">Rank 1</a></details><details id="r20"><summary>r20　保留1层降低常驻权重，同时在12-26层加深反向预取并分2块，检验中段反向隐藏效果</summary><p>逐层预取 (3 if i&lt;12 else 2, 2 if i&lt;12 else (3 if i&lt;27 else 2))，保留末 1 层，bulk，词表切 2 份，原生 RMSNorm，SUM=True</p><pre><code>u = up(x)
+g = gate(x)
+s = silu(g)
+h = mul(s,u)
+y = down(h)
+return y</code></pre><a href="r20.json">模型输入与输出</a>　<a href="r20/rank0.json">Rank 0</a>　<a href="r20/rank1.json">Rank 1</a></details></div><aside><h3>实测口径</h3><p>每一轮从同一组随机初始化权重重新开始。36 个训练步，含 6 步审计，另有 3 个 10 步窗口，每个窗口前 2 步预热。初筛以两次上轮最优配置的合并稳态吞吐为参照。初筛通过不等于晋级。采用合成数据，不能用于衡量收敛或长时间稳定性。</p><p>MFU 按每张卡 432 TFLOPS 的 BF16 Cube 峰值、每 token 47,221,407,744 FLOPs 估计。代码表达式由模型在受限语法内生成。参数范围、可用算子与评测逻辑由框架设定。</p></aside></main></body></html>

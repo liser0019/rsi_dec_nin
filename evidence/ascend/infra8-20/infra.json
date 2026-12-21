@@ -1,0 +1,9 @@
+{
+  "version": "infra8-v1",
+  "rounds": 20,
+  "adaptive": false,
+  "prior_sha256": "641633e89ba2620e69826e452f7ff01104ca8563d4fcf96a988ede6e10547f5b",
+  "model": "dashscope/deepseek-v4.1-flash",
+  "output_limit": 6144,
+  "first_probe_sha256": "f972afc5491de857bcc3cf7fe3950fd4a23231e5cd798a138aaa0655d18614af"
+}

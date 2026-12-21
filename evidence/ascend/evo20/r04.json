@@ -1,0 +1,131 @@
+{
+  "model": "dashscope/deepseek-v4.1-flash",
+  "stage": "通信调度",
+  "parent": "anchor",
+  "selection": {
+    "seed": 47,
+    "utilities": [
+      {
+        "id": "native",
+        "family": "baseline",
+        "novelty": 1.0,
+        "utility": 0.25,
+        "score": 0.0,
+        "delta": 0.0,
+        "probability": 0.08504440596372828
+      },
+      {
+        "id": "anchor",
+        "family": "forward+backward",
+        "novelty": 0.5,
+        "utility": 1.521241147428027,
+        "score": 0.996241147428027,
+        "delta": 1.0,
+        "probability": 0.30320668164271214
+      },
+      {
+        "id": "r01",
+        "family": "forward+backward",
+        "novelty": 0.5,
+        "utility": 1.1239196047333675,
+        "score": 0.9981522710073061,
+        "delta": 0.0019183343151534522,
+        "probability": 0.20379063094288866
+      },
+      {
+        "id": "r02",
+        "family": "forward+backward",
+        "novelty": 0.5,
+        "utility": 1.126509213941495,
+        "score": 1.0,
+        "delta": 0.003773034853737107,
+        "probability": 0.20431905294524688
+      },
+      {
+        "id": "r03",
+        "family": "forward+backward",
+        "novelty": 0.5,
+        "utility": 1.1231763973276139,
+        "score": 0.9981763973276138,
+        "delta": 0.0,
+        "probability": 0.2036392285054241
+      }
+    ]
+  },
+  "attempts": [
+    {
+      "messages": [
+        {
+          "role": "system",
+          "content": "你是 OpenRSI 的昇腾双卡训练优化提案者。基于实测历史和父代，自主编写一个尚未测试的分片调度与优化器程序。目标固定每步4096 token，提高MFU、吞吐并降低稳态步时及P95；分数为相对anchor的吞吐比。不得修改数学定义，完整参数和AdamW两个矩必须逐位一致。失败和测量波动不能当作收益。各阶段耗时为单独审计同步值。\n只输出 JSON 对象，含 program 和 hypothesis（简短中文可验证假设）。program 仅有以下7个字段：\nf 和 b 各为三个0..3整数的数组，按前向层号0-11、12-23、24-35给每段指定前向和反向预取深度，0关闭。\nretain 整数0/1/2/4，指定最后几层在前向后保留已聚合权重。sum 布尔，指定以SUM与独立缩放完成FP32规约。\nopt 为dtensor原生、local本地分片、packed一维向量打包、bulk打包并批量回写、foreach批量算术之一。chunks 为1/2/4/8，仅packed或bulk可将大词表矩阵按首维分块，其他必须1。rms 布尔，控制残差路径的昇腾融合归一化。\n遵守本轮阶段约束，字段完整，不可复用已有完整程序。不返回代码围栏。"
+        },
+        {
+          "role": "user",
+          "content": "{\"work\": {\"model\": \"Qwen3\", \"layers\": 36, \"hidden_size\": 4096, \"intermediate_size\": 12288, \"vocab_size\": 151936, \"heads\": 32, \"kv_heads\": 8, \"seq\": 2048, \"batch\": 1, \"world_size\": 2, \"steps\": 10, \"warmup\": 2, \"seed\": 7123, \"dtype\": \"bf16\", \"head_dim\": 128, \"tied\": false, \"attention\": \"sdpa\"}, \"device\": \"2x Ascend950DT_9582\", \"history\": [{\"id\": \"native\", \"program\": {\"f\": [0, 0, 0], \"b\": [0, 0, 0], \"retain\": 0, \"opt\": \"dtensor\", \"chunks\": 1, \"sum\": false, \"rms\": false}, \"score\": 0.8087773781382177, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 1108.957, \"p95_ms\": 1130.934, \"tokens_s\": 3693.561, \"mfu_pct\": 20.187, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 210.85, \"backward_ms\": 778.51, \"clip_ms\": 25.13, \"optimizer_ms\": 113.28}}}, {\"id\": \"anchor\", \"program\": {\"f\": [2, 2, 2], \"b\": [2, 2, 2], \"retain\": 0, \"opt\": \"packed\", \"chunks\": 1, \"sum\": false, \"rms\": false}, \"score\": 1.0, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.899, \"p95_ms\": 898.799, \"tokens_s\": 4566.845, \"mfu_pct\": 24.96, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.7, \"backward_ms\": 568.02, \"clip_ms\": 30.81, \"optimizer_ms\": 105.39}}}, {\"id\": \"r01\", \"program\": {\"f\": [3, 3, 3], \"b\": [3, 3, 3], \"retain\": 0, \"sum\": false, \"opt\": \"packed\", \"chunks\": 1, \"rms\": false}, \"score\": 1.000366828917351, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.57, \"p95_ms\": 897.986, \"tokens_s\": 4568.52, \"mfu_pct\": 24.969, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.07, \"backward_ms\": 568.2, \"clip_ms\": 25.03, \"optimizer_ms\": 105.71}}}, {\"id\": \"r02\", \"program\": {\"f\": [3, 2, 2], \"b\": [2, 2, 3], \"retain\": 0, \"opt\": \"packed\", \"chunks\": 1, \"sum\": false, \"rms\": false}, \"score\": 1.0007214896171075, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.253, \"p95_ms\": 897.562, \"tokens_s\": 4570.14, \"mfu_pct\": 24.978, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.34, \"backward_ms\": 568.18, \"clip_ms\": 24.15, \"optimizer_ms\": 105.63}}}, {\"id\": \"r03\", \"program\": {\"f\": [3, 3, 2], \"b\": [2, 3, 3], \"retain\": 0, \"sum\": false, \"opt\": \"packed\", \"chunks\": 1, \"rms\": false}, \"score\": 1.0003714598224658, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.566, \"p95_ms\": 897.141, \"tokens_s\": 4568.542, \"mfu_pct\": 24.969, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 213.86, \"backward_ms\": 568.66, \"clip_ms\": 30.21, \"optimizer_ms\": 107.19}}}], \"parent\": \"anchor\", \"stage\": \"通信调度\", \"rule\": \"只变更 f、b、retain、sum 中的一个或多个。其他与 anchor 相同。\", \"previous_error\": null, \"earlier_screen\": [{\"recipe\": {\"forward\": 0, \"backward\": 0, \"keep\": false, \"optimizer\": \"dtensor\", \"split_head\": false, \"partial\": false}, \"mfu\": 20.19, \"ms\": 1109.0, \"peak_gib\": 67.83}, {\"recipe\": {\"forward\": 1, \"backward\": 0, \"keep\": true, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": false}, \"mfu\": 4.51, \"ms\": 4962.67, \"peak_gib\": 80.77}, {\"recipe\": {\"forward\": 0, \"backward\": 0, \"keep\": false, \"optimizer\": \"dtensor\", \"split_head\": true, \"partial\": false}, \"mfu\": 20.17, \"ms\": 1109.91, \"peak_gib\": 67.83}, {\"recipe\": {\"forward\": 0, \"backward\": 0, \"keep\": false, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": false}, \"mfu\": 20.21, \"ms\": 1107.71, \"peak_gib\": 67.83}, {\"recipe\": {\"forward\": 1, \"backward\": 0, \"keep\": true, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": true}, \"mfu\": 4.85, \"ms\": 4612.1, \"peak_gib\": 74.3}, {\"recipe\": {\"forward\": 1, \"backward\": 1, \"keep\": false, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": false}, \"mfu\": 24.84, \"ms\": 901.11, \"peak_gib\": 67.83}, {\"recipe\": {\"forward\": 2, \"backward\": 2, \"keep\": false, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": false}, \"mfu\": 24.93, \"ms\": 897.99, \"peak_gib\": 67.83}]}"
+        }
+      ],
+      "reply": "",
+      "usage": {
+        "prompt_tokens": 1925,
+        "completion_tokens": 2048,
+        "total_tokens": 3973
+      },
+      "rejected": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "messages": [
+        {
+          "role": "system",
+          "content": "你是 OpenRSI 的昇腾双卡训练优化提案者。基于实测历史和父代，自主编写一个尚未测试的分片调度与优化器程序。目标固定每步4096 token，提高MFU、吞吐并降低稳态步时及P95；分数为相对anchor的吞吐比。不得修改数学定义，完整参数和AdamW两个矩必须逐位一致。失败和测量波动不能当作收益。各阶段耗时为单独审计同步值。\n只输出 JSON 对象，含 program 和 hypothesis（简短中文可验证假设）。program 仅有以下7个字段：\nf 和 b 各为三个0..3整数的数组，按前向层号0-11、12-23、24-35给每段指定前向和反向预取深度，0关闭。\nretain 整数0/1/2/4，指定最后几层在前向后保留已聚合权重。sum 布尔，指定以SUM与独立缩放完成FP32规约。\nopt 为dtensor原生、local本地分片、packed一维向量打包、bulk打包并批量回写、foreach批量算术之一。chunks 为1/2/4/8，仅packed或bulk可将大词表矩阵按首维分块，其他必须1。rms 布尔，控制残差路径的昇腾融合归一化。\n遵守本轮阶段约束，字段完整，不可复用已有完整程序。不返回代码围栏。"
+        },
+        {
+          "role": "user",
+          "content": "{\"work\": {\"model\": \"Qwen3\", \"layers\": 36, \"hidden_size\": 4096, \"intermediate_size\": 12288, \"vocab_size\": 151936, \"heads\": 32, \"kv_heads\": 8, \"seq\": 2048, \"batch\": 1, \"world_size\": 2, \"steps\": 10, \"warmup\": 2, \"seed\": 7123, \"dtype\": \"bf16\", \"head_dim\": 128, \"tied\": false, \"attention\": \"sdpa\"}, \"device\": \"2x Ascend950DT_9582\", \"history\": [{\"id\": \"native\", \"program\": {\"f\": [0, 0, 0], \"b\": [0, 0, 0], \"retain\": 0, \"opt\": \"dtensor\", \"chunks\": 1, \"sum\": false, \"rms\": false}, \"score\": 0.8087773781382177, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 1108.957, \"p95_ms\": 1130.934, \"tokens_s\": 3693.561, \"mfu_pct\": 20.187, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 210.85, \"backward_ms\": 778.51, \"clip_ms\": 25.13, \"optimizer_ms\": 113.28}}}, {\"id\": \"anchor\", \"program\": {\"f\": [2, 2, 2], \"b\": [2, 2, 2], \"retain\": 0, \"opt\": \"packed\", \"chunks\": 1, \"sum\": false, \"rms\": false}, \"score\": 1.0, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.899, \"p95_ms\": 898.799, \"tokens_s\": 4566.845, \"mfu_pct\": 24.96, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.7, \"backward_ms\": 568.02, \"clip_ms\": 30.81, \"optimizer_ms\": 105.39}}}, {\"id\": \"r01\", \"program\": {\"f\": [3, 3, 3], \"b\": [3, 3, 3], \"retain\": 0, \"sum\": false, \"opt\": \"packed\", \"chunks\": 1, \"rms\": false}, \"score\": 1.000366828917351, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.57, \"p95_ms\": 897.986, \"tokens_s\": 4568.52, \"mfu_pct\": 24.969, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.07, \"backward_ms\": 568.2, \"clip_ms\": 25.03, \"optimizer_ms\": 105.71}}}, {\"id\": \"r02\", \"program\": {\"f\": [3, 2, 2], \"b\": [2, 2, 3], \"retain\": 0, \"opt\": \"packed\", \"chunks\": 1, \"sum\": false, \"rms\": false}, \"score\": 1.0007214896171075, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.253, \"p95_ms\": 897.562, \"tokens_s\": 4570.14, \"mfu_pct\": 24.978, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.34, \"backward_ms\": 568.18, \"clip_ms\": 24.15, \"optimizer_ms\": 105.63}}}, {\"id\": \"r03\", \"program\": {\"f\": [3, 3, 2], \"b\": [2, 3, 3], \"retain\": 0, \"sum\": false, \"opt\": \"packed\", \"chunks\": 1, \"rms\": false}, \"score\": 1.0003714598224658, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.566, \"p95_ms\": 897.141, \"tokens_s\": 4568.542, \"mfu_pct\": 24.969, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 213.86, \"backward_ms\": 568.66, \"clip_ms\": 30.21, \"optimizer_ms\": 107.19}}}], \"parent\": \"anchor\", \"stage\": \"通信调度\", \"rule\": \"只变更 f、b、retain、sum 中的一个或多个。其他与 anchor 相同。\", \"previous_error\": \"Expecting value: line 1 column 1 (char 0)\", \"earlier_screen\": [{\"recipe\": {\"forward\": 0, \"backward\": 0, \"keep\": false, \"optimizer\": \"dtensor\", \"split_head\": false, \"partial\": false}, \"mfu\": 20.19, \"ms\": 1109.0, \"peak_gib\": 67.83}, {\"recipe\": {\"forward\": 1, \"backward\": 0, \"keep\": true, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": false}, \"mfu\": 4.51, \"ms\": 4962.67, \"peak_gib\": 80.77}, {\"recipe\": {\"forward\": 0, \"backward\": 0, \"keep\": false, \"optimizer\": \"dtensor\", \"split_head\": true, \"partial\": false}, \"mfu\": 20.17, \"ms\": 1109.91, \"peak_gib\": 67.83}, {\"recipe\": {\"forward\": 0, \"backward\": 0, \"keep\": false, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": false}, \"mfu\": 20.21, \"ms\": 1107.71, \"peak_gib\": 67.83}, {\"recipe\": {\"forward\": 1, \"backward\": 0, \"keep\": true, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": true}, \"mfu\": 4.85, \"ms\": 4612.1, \"peak_gib\": 74.3}, {\"recipe\": {\"forward\": 1, \"backward\": 1, \"keep\": false, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": false}, \"mfu\": 24.84, \"ms\": 901.11, \"peak_gib\": 67.83}, {\"recipe\": {\"forward\": 2, \"backward\": 2, \"keep\": false, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": false}, \"mfu\": 24.93, \"ms\": 897.99, \"peak_gib\": 67.83}]}"
+        }
+      ],
+      "reply": "",
+      "usage": {
+        "prompt_tokens": 1939,
+        "completion_tokens": 2048,
+        "total_tokens": 3987
+      },
+      "rejected": "Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "messages": [
+        {
+          "role": "system",
+          "content": "你是 OpenRSI 的昇腾双卡训练优化提案者。基于实测历史和父代，自主编写一个尚未测试的分片调度与优化器程序。目标固定每步4096 token，提高MFU、吞吐并降低稳态步时及P95；分数为相对anchor的吞吐比。不得修改数学定义，完整参数和AdamW两个矩必须逐位一致。失败和测量波动不能当作收益。各阶段耗时为单独审计同步值。\n只输出 JSON 对象，含 program 和 hypothesis（简短中文可验证假设）。program 仅有以下7个字段：\nf 和 b 各为三个0..3整数的数组，按前向层号0-11、12-23、24-35给每段指定前向和反向预取深度，0关闭。\nretain 整数0/1/2/4，指定最后几层在前向后保留已聚合权重。sum 布尔，指定以SUM与独立缩放完成FP32规约。\nopt 为dtensor原生、local本地分片、packed一维向量打包、bulk打包并批量回写、foreach批量算术之一。chunks 为1/2/4/8，仅packed或bulk可将大词表矩阵按首维分块，其他必须1。rms 布尔，控制残差路径的昇腾融合归一化。\n遵守本轮阶段约束，字段完整，不可复用已有完整程序。不返回代码围栏。"
+        },
+        {
+          "role": "user",
+          "content": "{\"work\": {\"model\": \"Qwen3\", \"layers\": 36, \"hidden_size\": 4096, \"intermediate_size\": 12288, \"vocab_size\": 151936, \"heads\": 32, \"kv_heads\": 8, \"seq\": 2048, \"batch\": 1, \"world_size\": 2, \"steps\": 10, \"warmup\": 2, \"seed\": 7123, \"dtype\": \"bf16\", \"head_dim\": 128, \"tied\": false, \"attention\": \"sdpa\"}, \"device\": \"2x Ascend950DT_9582\", \"history\": [{\"id\": \"native\", \"program\": {\"f\": [0, 0, 0], \"b\": [0, 0, 0], \"retain\": 0, \"opt\": \"dtensor\", \"chunks\": 1, \"sum\": false, \"rms\": false}, \"score\": 0.8087773781382177, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 1108.957, \"p95_ms\": 1130.934, \"tokens_s\": 3693.561, \"mfu_pct\": 20.187, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 210.85, \"backward_ms\": 778.51, \"clip_ms\": 25.13, \"optimizer_ms\": 113.28}}}, {\"id\": \"anchor\", \"program\": {\"f\": [2, 2, 2], \"b\": [2, 2, 2], \"retain\": 0, \"opt\": \"packed\", \"chunks\": 1, \"sum\": false, \"rms\": false}, \"score\": 1.0, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.899, \"p95_ms\": 898.799, \"tokens_s\": 4566.845, \"mfu_pct\": 24.96, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.7, \"backward_ms\": 568.02, \"clip_ms\": 30.81, \"optimizer_ms\": 105.39}}}, {\"id\": \"r01\", \"program\": {\"f\": [3, 3, 3], \"b\": [3, 3, 3], \"retain\": 0, \"sum\": false, \"opt\": \"packed\", \"chunks\": 1, \"rms\": false}, \"score\": 1.000366828917351, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.57, \"p95_ms\": 897.986, \"tokens_s\": 4568.52, \"mfu_pct\": 24.969, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.07, \"backward_ms\": 568.2, \"clip_ms\": 25.03, \"optimizer_ms\": 105.71}}}, {\"id\": \"r02\", \"program\": {\"f\": [3, 2, 2], \"b\": [2, 2, 3], \"retain\": 0, \"opt\": \"packed\", \"chunks\": 1, \"sum\": false, \"rms\": false}, \"score\": 1.0007214896171075, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.253, \"p95_ms\": 897.562, \"tokens_s\": 4570.14, \"mfu_pct\": 24.978, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 211.34, \"backward_ms\": 568.18, \"clip_ms\": 24.15, \"optimizer_ms\": 105.63}}}, {\"id\": \"r03\", \"program\": {\"f\": [3, 3, 2], \"b\": [2, 3, 3], \"retain\": 0, \"sum\": false, \"opt\": \"packed\", \"chunks\": 1, \"rms\": false}, \"score\": 1.0003714598224658, \"status\": \"below_noise\", \"metrics\": {\"step_ms\": 896.566, \"p95_ms\": 897.141, \"tokens_s\": 4568.542, \"mfu_pct\": 24.969, \"peak_gib\": 67.83, \"stage_ms\": {\"forward_ms\": 213.86, \"backward_ms\": 568.66, \"clip_ms\": 30.21, \"optimizer_ms\": 107.19}}}], \"parent\": \"anchor\", \"stage\": \"通信调度\", \"rule\": \"只变更 f、b、retain、sum 中的一个或多个。其他与 anchor 相同。\", \"previous_error\": \"Expecting value: line 1 column 1 (char 0)\", \"earlier_screen\": [{\"recipe\": {\"forward\": 0, \"backward\": 0, \"keep\": false, \"optimizer\": \"dtensor\", \"split_head\": false, \"partial\": false}, \"mfu\": 20.19, \"ms\": 1109.0, \"peak_gib\": 67.83}, {\"recipe\": {\"forward\": 1, \"backward\": 0, \"keep\": true, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": false}, \"mfu\": 4.51, \"ms\": 4962.67, \"peak_gib\": 80.77}, {\"recipe\": {\"forward\": 0, \"backward\": 0, \"keep\": false, \"optimizer\": \"dtensor\", \"split_head\": true, \"partial\": false}, \"mfu\": 20.17, \"ms\": 1109.91, \"peak_gib\": 67.83}, {\"recipe\": {\"forward\": 0, \"backward\": 0, \"keep\": false, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": false}, \"mfu\": 20.21, \"ms\": 1107.71, \"peak_gib\": 67.83}, {\"recipe\": {\"forward\": 1, \"backward\": 0, \"keep\": true, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": true}, \"mfu\": 4.85, \"ms\": 4612.1, \"peak_gib\": 74.3}, {\"recipe\": {\"forward\": 1, \"backward\": 1, \"keep\": false, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": false}, \"mfu\": 24.84, \"ms\": 901.11, \"peak_gib\": 67.83}, {\"recipe\": {\"forward\": 2, \"backward\": 2, \"keep\": false, \"optimizer\": \"packed\", \"split_head\": false, \"partial\": false}, \"mfu\": 24.93, \"ms\": 897.99, \"peak_gib\": 67.83}]}"
+        }
+      ],
+      "reply": "{\n  \"program\": {\n    \"f\": [2, 2, 2],\n    \"b\": [2, 2, 2],\n    \"retain\": 0,\n    \"sum\": true,\n    \"opt\": \"packed\",\n    \"chunks\": 1,\n    \"rms\": false\n  },\n  \"hypothesis\": \"保持前反向预取深度2与packed优化器不变，仅改用SUM加独立缩放完成FP32归约，应减少梯度归约同步等待，从而降低clip与稳态步时及P95，且参数和AdamW两矩逐位一致。\"\n}",
+      "usage": {
+        "prompt_tokens": 1939,
+        "completion_tokens": 1331,
+        "total_tokens": 3270
+      }
+    }
+  ],
+  "program": {
+    "f": [
+      2,
+      2,
+      2
+    ],
+    "b": [
+      2,
+      2,
+      2
+    ],
+    "retain": 0,
+    "sum": true,
+    "opt": "packed",
+    "chunks": 1,
+    "rms": false
+  },
+  "hypothesis": "保持前反向预取深度2与packed优化器不变，仅改用SUM加独立缩放完成FP32归约，应减少梯度归约同步等待，从而降低clip与稳态步时及P95，且参数和AdamW两矩逐位一致。"
+}

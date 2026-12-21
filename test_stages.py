@@ -1075,7 +1075,7 @@ class ReviewAndStrategyTests(unittest.TestCase):
     def test_a_reused_skill_is_submitted_as_a_candidate_without_a_model_call(self):
         here = {"model": "1.7B", "batch": 1, "seq": 512, "speedup": 1.1}
         stage = self.strategy_stage([{"verified_uses": [here]}])
-        stage.path = Path(tempfile.mkdtemp(dir="/tmp/opencode"))
+        stage.path = Path(self.enterContext(tempfile.TemporaryDirectory()))
         skill = stage.choose_strategy("extension", [])[1]
         os.environ["T01_IMPL"] = "3"
         self.addCleanup(os.environ.pop, "T01_IMPL")
@@ -1143,7 +1143,7 @@ class TransferToolTests(unittest.TestCase):
     def test_records_go_to_the_requested_file_and_bounds_do_not_cross_workloads(self):
         import transfer_check
 
-        folder = Path(tempfile.mkdtemp(dir="/tmp/opencode"))
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         out = folder / "mine.json"
         transfer_check.record({"skill": "a", "workload": {"model": "1.7B", "batch": 1, "seq": 1024}}, out)
         transfer_check.record({"skill": "b", "workload": {"model": "1.7B", "batch": 1, "seq": 1024}}, out)
@@ -1180,7 +1180,7 @@ class ToleranceAdoptionTests(unittest.TestCase):
     def test_a_stage_adopts_the_calibration_of_another_stage_of_the_same_task(self):
         import stages as module
 
-        folder = Path(tempfile.mkdtemp(dir="/tmp/opencode"))
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         profile = {"bounds": {"late_loss_rel_max_6": 0.05}, "members": ["fused"], "measured": {}}
         (folder / "campaign.json").write_text(
             json.dumps(
@@ -1213,7 +1213,7 @@ class ReviewFlowTests(unittest.TestCase):
         stage.model_size = "1.7B"
         stage.state = {"batch": 1, "seq": 512}
         stage.anchor_base_plan = {"activation_checkpoint": "none"}
-        stage.path = Path(tempfile.mkdtemp(dir="/tmp/opencode"))
+        stage.path = Path(self.enterContext(tempfile.TemporaryDirectory()))
         stage.info = {"experience_snapshot": {"skills": []}}
         stage.asked = []
         stage.operator_results = list(operator or [])
@@ -1357,7 +1357,7 @@ class ReviewFlowTests(unittest.TestCase):
             }
             stage.state = {"nodes": [], "noise": 0.02}
             stage.anchor = {"id": "a"}
-            stage.path = Path(tempfile.mkdtemp(dir="/tmp/opencode"))
+            stage.path = Path(self.enterContext(tempfile.TemporaryDirectory()))
             stage.model_size = "1.7B"
             stage.publish = lambda *args, **kwargs: None
             stage.spent, stage.limit = (lambda *args: 0), (lambda *args: 100)

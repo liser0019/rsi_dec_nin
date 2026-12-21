@@ -1,0 +1,116 @@
+--- a/ascend/scale.sh
++++ b/ascend/scale.sh
+@@ -3,10 +3,5 @@
+ set -eo pipefail
+ cd "$(dirname "$0")/.."
+ umask 077
+-minutes=${RSI_LEASE_MINUTES:-30}
+-if ! [[ $minutes =~ ^([1-9]|[12][0-9]|30)$ ]]; then
+-    echo "RSI_LEASE_MINUTES must be between 1 and 30 on a5411" >&2
+-    exit 2
+-fi
+-exec npu-run submit 2 --minutes "$minutes" -- bash -c \
++exec npu-run submit 2 --minutes 30 -- bash -c \
+     'source ascend/a5411.sh && exec python3 -u -m ascend.perf "$@" --model "${RSI_MODEL:-4b}" <&3 3<&-' runner "$@" 3<&0
+--- a/ascend/worker.py
++++ b/ascend/worker.py
+@@ -72,7 +72,9 @@
+     import torch.distributed as dist
+     from transformers import Qwen3ForCausalLM
+     from fsdp_turbo.fsdp_turbo import FSDPTurbo
+-    from fsdp_turbo.fsdp_turbo_config import FSDPTurboConfig, DistributedConfig, FSDPPlanConfig
++    from fsdp_turbo.fsdp_turbo_config import FSDPTurboConfig, DistributedConfig, FSDPPlanConfig, DataConfig
++    from fsdp_turbo.training.checkpoint import Checkpointer, dataset_fingerprint
++    from fsdp_turbo.training.clip_grads import clip_grad_norm
+     from fsdp_turbo.utils.random import set_seed
+ 
+     if (args.four or args.eight) and not args.large:
+@@ -121,26 +123,6 @@
+     shard_size = sum(local(p).numel() for p in model.parameters())
+     if shard_size * 2 != nparams or any(p.dtype != torch.float32 for p in model.parameters()):
+         raise RuntimeError('Expected FP32 master parameters fully sharded across 2 ranks')
+-    def run(one, **kw):
+-        trajectory(one, device, rank, w, model, config, nparams, shard_size, recipe, **kw)
+-
+-    if args.program_queue:
+-        if not args.eight or args.oracle and not args.save:
+-            raise ValueError("invalid evolution task")
+-        from evo8_plan import series
+-        series(args, model, rank, run)
+-    else:
+-        run(args)
+-
+-
+-def trajectory(args, device, rank, w, model, config, nparams, shard_size, recipe,
+-               *, program=None, optimizer_step=optimizer_step, state_hash=state_hash):
+-    import torch
+-    import torch.distributed as dist
+-    from fsdp_turbo.fsdp_turbo_config import DataConfig
+-    from fsdp_turbo.training.checkpoint import Checkpointer, dataset_fingerprint
+-    from fsdp_turbo.training.clip_grads import clip_grad_norm
+-
+     opt = torch.optim.AdamW(model.parameters(), lr=3e-4, betas=(.9, .95), eps=1e-8,
+                             weight_decay=.1, foreach=False, fused=False)
+     points = list(coordinates(model))
+@@ -261,7 +243,6 @@
+           shard_size=shard_size, cube_cores=props.cube_core_num, memory_bytes=props.total_memory,
+           device=torch.accelerator.get_device_name(rank), torch=torch.__version__,
+           final_state_sha256=state_hash(model, opt) if times else digest,
+-          **(dict(program=program) if program else {}),
+           **(dict(profile=profile) if args.eight else {}),
+           audit=audit, oracle=oracle, resume_step=start, audit_state_sha256=digest, times=times))
+     dist.barrier()
+@@ -274,7 +255,6 @@
+     parser.add_argument('--forward', type=int, default=0)
+     parser.add_argument('--backward', type=int, default=0)
+     parser.add_argument('--windows', type=int, default=3)
+-    parser.add_argument('--program-queue', type=Path)
+     parser.add_argument('--initial', type=Path)
+     parser.add_argument('--large', action='store_true')
+     size = parser.add_mutually_exclusive_group()
+--- a/submit4.py
++++ b/submit4.py
+@@ -8,13 +8,11 @@
+ 
+ 
+ def start(name, rounds, key, *, screen_only=False, confirm_from=None, model='4b', initial_dir=None,
+-          extend_from=None, minutes=30):
++          extend_from=None):
+     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,80}', name):
+         raise ValueError('use a fresh experiment name, without a path')
+     if rounds not in range(4) or (rounds and not key.strip()):
+         raise ValueError('invalid round count or missing gateway key')
+-    if type(minutes) is not int or not 1 <= minutes <= 30:
+-        raise ValueError('a5411 lease duration must be between 1 and 30 minutes')
+     if screen_only and (not rounds or confirm_from or extend_from):
+         raise ValueError('screening requires 1 to 3 rounds')
+     if extend_from is not None and (model != '8b' or confirm_from is not None):
+@@ -47,7 +45,7 @@
+         child = subprocess.Popen(cmd, cwd=root, start_new_session=True,
+                                  stdin=subprocess.PIPE, stdout=output, stderr=subprocess.STDOUT,
+                                  env=dict({k: v for k, v in os.environ.items() if k != 'OPENMLE_LLM_API_KEY'},
+-                                          RSI_MODEL=model, RSI_LEASE_MINUTES=str(minutes)))
++                                          RSI_MODEL=model))
+         with child.stdin:
+             if rounds:
+                 child.stdin.write(key.strip() + b'\n')
+@@ -59,18 +57,15 @@
+     parser.add_argument('name')
+     parser.add_argument('--model', choices=['4b','8b'], default='4b')
+     parser.add_argument('--initial-dir')
+-    parser.add_argument('--minutes', type=int, default=30, help='a5411 lease, 1 to 30 minutes (default 30)')
+     parser.add_argument('--rounds', type=int, choices=range(4), default=0)
+     stages = parser.add_mutually_exclusive_group()
+     stages.add_argument('--screen-only', action='store_true')
+     stages.add_argument('--confirm-from')
+     stages.add_argument('--extend-from')
+     args = parser.parse_args()
+-    if not 1 <= args.minutes <= 30:
+-        parser.error('use --minutes 1 to 30')
+     if (args.confirm_from or args.extend_from) and args.rounds:
+         parser.error('reusing the existing proposals, omit --rounds')
+     os.umask(0o077)
+     start(args.name, args.rounds, sys.stdin.buffer.readline(1024) if args.rounds else b'',
+           screen_only=args.screen_only, confirm_from=args.confirm_from,
+-          model=args.model, initial_dir=args.initial_dir, extend_from=args.extend_from, minutes=args.minutes)
++          model=args.model, initial_dir=args.initial_dir, extend_from=args.extend_from)
