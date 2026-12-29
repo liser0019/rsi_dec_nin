@@ -32,8 +32,8 @@ def main():
         print(json.dumps({k:bank[k] for k in ('diagnosis','calibration','usage')},indent=2))
         return
     # Diagnostic continuation of a completed screen; never enters a scored history.
-    ctrl=continuation(bank)
     offline=args.action=='verify-probe'
+    ctrl=continuation(bank,args.output if offline else None)
     if not offline and args.output.exists():
         raise FileExistsError(args.output)
     key=None if offline else sys.stdin.readline().strip()

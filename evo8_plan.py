@@ -180,7 +180,8 @@ def series(args, model, rank, run):
     from fsdp_turbo.utils.random import set_seed
     folder=args.program_queue
     # One worker process per rank, separate from the controller and its API key.
-    resident=args.windows==3 and not (args.save or args.resume) and args.seed==7123
+    paired_holdout = args.seed == 8123 and (args.out/'cold-ab.json').is_file()
+    resident=args.windows==3 and not (args.save or args.resume) and (args.seed==7123 or paired_holdout)
     saved=[x.detach().to_local().cpu() for x in model.parameters()] if resident else []
     for idx in range(64):
         path=folder/f'job{idx}.json'
@@ -197,6 +198,9 @@ def series(args, model, rank, run):
         if not job['name'].isalnum():
             raise ValueError('unexpected run name')
         one.out=args.out/job['name']
+        one.prefix=job.get('prefix')
+        if one.prefix is not None and (not resident or args.seed!=7123 or args.oracle):
+            raise ValueError('prefix test restricted to resident screening')
         if idx:
             gc.collect()
             with torch.no_grad():

@@ -66,8 +66,8 @@ class SearchTest(unittest.TestCase):
         cls.rows=cls.bank['rows']
         cls.noise=cls.bank['calibration']
 
-    def controller(self):
-        return policy.Controller(dict(self.bank,rows=[]),self.rows,self.noise)
+    def controller(self,selector=policy.SOFT):
+        return policy.Controller(dict(self.bank,rows=[],selector=selector),self.rows,self.noise)
 
     def test_diagnosis_no_holdout(self):
         self.assertEqual(self.bank,read(PROBE.parent/'doctor.json'))
@@ -86,7 +86,7 @@ class SearchTest(unittest.TestCase):
         self.assertEqual(context['history'][8]['failure']['step'],3)
 
     def test_real_api_provenance(self):
-        log=self.controller().run(PROBE,offline=True)
+        log=self.controller(policy.HARD).run(PROBE,offline=True)
         self.assertEqual(log['program']['mlp'],FUSED)
         self.assertEqual(log['choice'],1)
         self.assertEqual(len(log['predictions']),3)
@@ -95,15 +95,18 @@ class SearchTest(unittest.TestCase):
                 path=Path(tmp)/'tamper.json'
                 write(path,dict(log,**{key:value}))
                 with self.assertRaises(ValueError):
-                    self.controller().run(path,offline=True)
+                    self.controller(policy.HARD).run(path,offline=True)
 
-    def test_escape_excludes_schedule_only(self):
+    def test_legacy_escape_excludes_schedule_only(self):
         a=dict(ANCHOR,f=[0,1,3])
         b=dict(ANCHOR,f=[0,2,1])
         with self.assertRaisesRegex(ValueError,'new operator|unseen operator'):
-            self.controller().choose(proposals(a,b))
+            self.controller(policy.HARD).choose(proposals(a,b))
+        soft=self.controller()
+        self.assertTrue(all(e['eligible'] for e in soft.choose(proposals(a,b))['predictions']))
+        self.assertNotIn('必须尝试',soft.request(None)[0]['content'])
         c=dict(ANCHOR,retain=2)
-        chosen=self.controller().choose(proposals(a,c))
+        chosen=self.controller(policy.HARD).choose(proposals(a,c))
         self.assertEqual(chosen['program'],c)
         self.assertFalse(chosen['predictions'][0]['eligible'])
         self.assertEqual([mode(self.rows[:i],self.noise) for i in (2,3,4,5)],

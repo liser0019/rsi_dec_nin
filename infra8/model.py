@@ -85,10 +85,10 @@ def effects(rows):
     return effects
 
 
-def features(p):
+def features(p, anchor=ANCHOR):
     # Distinguish actual target lists, including edge clipping and generated expressions.
     sched = signature(p)[1]
-    keys = [f"{k}={p[k]}" for k in ('opt','chunks','retain','sum','rms') if p[k]!=ANCHOR[k]]
+    keys = [f"{k}={p[k]}" for k in ('opt','chunks','retain','sum','rms') if p[k]!=anchor[k]]
     if 'mlp' in p:
         keys.extend('patch:'+k for k in compile_body(p['mlp']) if k in ('gate_up','swiglu'))
         keys.append('mlp:'+','.join(compile_body(p['mlp'])))
@@ -103,10 +103,10 @@ def features(p):
 
 class Posterior:
     """Bayesian linear model. Rank-one Gaussian updates on differences vs anchor."""
-    def __init__(self, rows, candidates, sigma):
+    def __init__(self, rows, candidates, sigma, *, anchor=ANCHOR):
         train = [r for r in rows if r['score'] is not None]
-        ref = features(ANCHOR)
-        all_x = [features(r['program']) for r in train] + [features(p) for p in candidates]
+        ref = features(anchor, anchor)
+        all_x = [features(r['program'], anchor) for r in train] + [features(p, anchor) for p in candidates]
         cols = sorted(set.union(ref,*all_x))
         def vector(x):
             return [int(c in x)-int(c in ref) for c in cols]

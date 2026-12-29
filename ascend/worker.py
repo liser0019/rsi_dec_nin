@@ -222,6 +222,10 @@ def trajectory(args, device, rank, w, model, config, nparams, shard_size, recipe
         audit.append(row)
         if rank == 0:
             print(f"audit {step} loss={row['loss']:.7f} norm={row['grad_norm']:.7f}", flush=True)
+        if step == SPLIT and getattr(args, 'prefix', None) is not None:
+            from fast_gate import stop
+            if stop(args, rank, program, audit, dist):
+                return
         if step == SPLIT and args.save:
             dist.barrier()
             ckpt.save(model, opt, None, step, data_cfg=data_cfg, consumed_samples=step*w['batch'])
