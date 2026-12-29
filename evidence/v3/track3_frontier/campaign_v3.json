@@ -1,0 +1,1346 @@
+{
+  "version": "rsi-v3-code",
+  "config": {
+    "rounds": 10,
+    "meta_stages": 2,
+    "batch": 2,
+    "grad_accum": 1,
+    "seq": 2048,
+    "dataset": "corpus",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "thinking": false,
+    "seed_code": "/data/h30085347/rsi_v3_runs/track1_scratch/candidates/r09.py",
+    "memory_limit_gib": 91.75
+  },
+  "strategy_final": {
+    "version": 0,
+    "crossover_prob": 0.25,
+    "max_repairs": 2,
+    "temperature": 0.3,
+    "playbook": "1. 优先解决 Profiler 占比最高的前两大瓶颈（如未掩盖通信与算子发射碎片）；\n2. 每次改动保持代码清晰、可验证，避免一次性叠加过多未经验证的复杂自定义 kernel；\n3. 密切关注 reserved_gib 距离 91.75 GiB 的余量，合理平衡激活重计算与显存占用。",
+    "diagnosis": "initial_strategy"
+  },
+  "meta_evolution": [
+    {
+      "stage": 0,
+      "strategy": {
+        "version": 0,
+        "crossover_prob": 0.25,
+        "max_repairs": 2,
+        "temperature": 0.3,
+        "playbook": "1. 优先解决 Profiler 占比最高的前两大瓶颈（如未掩盖通信与算子发射碎片）；\n2. 每次改动保持代码清晰、可验证，避免一次性叠加过多未经验证的复杂自定义 kernel；\n3. 密切关注 reserved_gib 距离 91.75 GiB 的余量，合理平衡激活重计算与显存占用。",
+        "diagnosis": "initial_strategy"
+      },
+      "telemetry": {
+        "nodes_evaluated": 8,
+        "valid_rate": 0.5,
+        "improved_count": 2,
+        "oom_count": 0,
+        "compile_or_syntax_errors": 0,
+        "verify_failures": 0,
+        "repair_attempts": 3,
+        "repair_successes": 3,
+        "triton_kernel_attempts": 0,
+        "total_tokens": 129695,
+        "best_mfu_pct": 50.383,
+        "mfu_gain_pct": 5.576,
+        "mfu_gain_per_10k_tokens": 0.43
+      },
+      "next_strategy": {
+        "version": 1,
+        "crossover_prob": 0.35,
+        "max_repairs": 2,
+        "temperature": 0.25,
+        "playbook": "1. 针对未重叠通信占比18.08%（163.6ms）的瓶颈，优先在反向传播中插入异步通信钩子或调整梯度分桶顺序，尝试将通信与MatMulV3计算重叠；\n2. 合并qkv投影时，必须严格保持RoPE的BNSD布局（先转置为(B,N,S,D)再应用cos/sin），避免再次触发aclnnRotaryPositionEmbeddingV2维度错误；\n3. 继续优化clip_step（当前70-85ms），将ApplyAdamW（49.5ms）与ForeachCopy（38.6ms）的批量更新改为在连续buffer上计算后使用_foreach_copy_，避免对DTensor视图原地修改；\n4. 关注reserved_gib已接近89.4GiB（上限91.75GiB），在尝试融合算子或增大batch前需评估显存余量，优先采用激活重计算或分块策略；\n5. 对r02_fix1与r05等强分支进行交叉时，保留已验证的qkv合并与gate/up合并方案，但需在代码生成后立即进行形状与布局的静态校验，减少运行时错误。",
+        "diagnosis": "本阶段有效节点率仅50%，主要因qkv合并后RoPE维度顺序错误导致两次运行时失败，且未重叠通信占比上升7.22%至18.08%，成为新的主要瓶颈。"
+      },
+      "meta_llm": {
+        "usage": {
+          "prompt_tokens": 2288,
+          "completion_tokens": 353,
+          "total_tokens": 2641
+        },
+        "changed": true,
+        "diagnosis": "本阶段有效节点率仅50%，主要因qkv合并后RoPE维度顺序错误导致两次运行时失败，且未重叠通信占比上升7.22%至18.08%，成为新的主要瓶颈。"
+      }
+    },
+    {
+      "stage": 1,
+      "strategy": {
+        "version": 1,
+        "crossover_prob": 0.35,
+        "max_repairs": 2,
+        "temperature": 0.25,
+        "playbook": "1. 针对未重叠通信占比18.08%（163.6ms）的瓶颈，优先在反向传播中插入异步通信钩子或调整梯度分桶顺序，尝试将通信与MatMulV3计算重叠；\n2. 合并qkv投影时，必须严格保持RoPE的BNSD布局（先转置为(B,N,S,D)再应用cos/sin），避免再次触发aclnnRotaryPositionEmbeddingV2维度错误；\n3. 继续优化clip_step（当前70-85ms），将ApplyAdamW（49.5ms）与ForeachCopy（38.6ms）的批量更新改为在连续buffer上计算后使用_foreach_copy_，避免对DTensor视图原地修改；\n4. 关注reserved_gib已接近89.4GiB（上限91.75GiB），在尝试融合算子或增大batch前需评估显存余量，优先采用激活重计算或分块策略；\n5. 对r02_fix1与r05等强分支进行交叉时，保留已验证的qkv合并与gate/up合并方案，但需在代码生成后立即进行形状与布局的静态校验，减少运行时错误。",
+        "diagnosis": "本阶段有效节点率仅50%，主要因qkv合并后RoPE维度顺序错误导致两次运行时失败，且未重叠通信占比上升7.22%至18.08%，成为新的主要瓶颈。"
+      },
+      "telemetry": {
+        "nodes_evaluated": 3,
+        "valid_rate": 0.3333,
+        "improved_count": 1,
+        "oom_count": 0,
+        "compile_or_syntax_errors": 0,
+        "verify_failures": 0,
+        "repair_attempts": 0,
+        "repair_successes": 0,
+        "triton_kernel_attempts": 0,
+        "total_tokens": 53551,
+        "best_mfu_pct": 50.399,
+        "mfu_gain_pct": 5.592,
+        "mfu_gain_per_10k_tokens": 1.044
+      },
+      "pareto_accepted": false,
+      "pareto_decision": "rollback_no_pareto_advance"
+    }
+  ],
+  "dynamic_profiles": [
+    {
+      "step_trace_ms": {
+        "Computing": 885.398,
+        "Communication": 798.94,
+        "Communication(Not Overlapped)": 108.946,
+        "Free": 8.754
+      },
+      "wall_shares_pct": {
+        "computing_pct": 88.27,
+        "unoverlapped_comm_pct": 10.86,
+        "free_host_bubble_pct": 0.87
+      },
+      "top_ops_ms": [
+        {
+          "op": "MatMulV3",
+          "ms": 515.504
+        },
+        {
+          "op": "Mul",
+          "ms": 89.2
+        },
+        {
+          "op": "ApplyAdamW",
+          "ms": 44.016
+        },
+        {
+          "op": "Add",
+          "ms": 37.629
+        },
+        {
+          "op": "ForeachCopy",
+          "ms": 34.641
+        },
+        {
+          "op": "Cast",
+          "ms": 31.781
+        },
+        {
+          "op": "Transpose",
+          "ms": 24.411
+        },
+        {
+          "op": "FlashAttentionScoreGrad",
+          "ms": 20.699
+        },
+        {
+          "op": "SplitV",
+          "ms": 20.06
+        },
+        {
+          "op": "ChunkCat",
+          "ms": 18.646
+        }
+      ],
+      "captured_at_round": "seed",
+      "captured_score": 1.0,
+      "captured_mfu_pct": 44.807,
+      "trigger_reason": "baseline_seed_profile"
+    },
+    {
+      "step_trace_ms": {
+        "Computing": 737.854,
+        "Communication": 742.949,
+        "Communication(Not Overlapped)": 163.573,
+        "Free": 3.085
+      },
+      "wall_shares_pct": {
+        "computing_pct": 81.57,
+        "unoverlapped_comm_pct": 18.08,
+        "free_host_bubble_pct": 0.34
+      },
+      "top_ops_ms": [
+        {
+          "op": "MatMulV3",
+          "ms": 601.781
+        },
+        {
+          "op": "ApplyAdamW",
+          "ms": 49.54
+        },
+        {
+          "op": "ForeachCopy",
+          "ms": 38.641
+        },
+        {
+          "op": "Add",
+          "ms": 33.703
+        },
+        {
+          "op": "Transpose",
+          "ms": 28.187
+        },
+        {
+          "op": "FlashAttentionScoreGrad",
+          "ms": 25.873
+        },
+        {
+          "op": "ChunkCat",
+          "ms": 23.767
+        },
+        {
+          "op": "SplitV",
+          "ms": 22.306
+        },
+        {
+          "op": "Muls",
+          "ms": 16.837
+        },
+        {
+          "op": "Mul",
+          "ms": 14.217
+        }
+      ],
+      "captured_at_round": "r01_fix1",
+      "captured_mfu_pct": 49.32,
+      "bottleneck_shift_pct": {
+        "computing_pct": -6.7,
+        "unoverlapped_comm_pct": 7.22,
+        "free_host_bubble_pct": -0.53
+      },
+      "dominant_bottleneck": "computing_pct",
+      "trigger_reason": "crossed_mfu_47pct"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "seed",
+      "parent_ids": [],
+      "op_type": "seed",
+      "code_file": "candidates/seed.py",
+      "code_sha256": "fac9a10824d1bdb79c881f64a1bc35c6cc7a47dde3da22e621e2db464a10d3a6",
+      "ast_meta": {
+        "bytes": 13428,
+        "lines": 424,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_npu_fused_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "baseline",
+      "rationale": "初始未优化基线源码（无融合算子、无通信预取）",
+      "diff_vs_parent": "",
+      "score": 1.0,
+      "step_ms": 999.234,
+      "p95_ms": 1002.335,
+      "tokens_s": 8198.28,
+      "mfu_pct": 44.807,
+      "peak_gib": 66.826,
+      "reserved_gib": 85.1,
+      "stage_ms": {
+        "forward_ms": 227.399,
+        "backward_ms": 716.953,
+        "clip_step_ms": 121.737
+      },
+      "verdicts": {},
+      "error": {},
+      "tokens_used": 0,
+      "elapsed_s": 69.04,
+      "thinking_enabled": true,
+      "meta_version": 0,
+      "dyn_profiled": true
+    },
+    {
+      "id": "r01",
+      "parent_ids": [
+        "seed"
+      ],
+      "op_type": "mutate",
+      "code_file": "candidates/r01.py",
+      "code_sha256": "382c478a848a16005d24f57f3224abf4fa192fb45dab441cbc909e7b0ad3b137",
+      "ast_meta": {
+        "bytes": 14429,
+        "lines": 449,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_npu_fused_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "runtime_error",
+      "rationale": "基线中 MatMulV3 占 515ms 且 Mul/Add/Cast/SplitV/ChunkCat 等碎片算子合计 >200ms，主要来自未融合的 RMSNorm/RoPE/SwiGLU 与 gate/up 分离 GEMM；同时 clip_step 121ms 中 ApplyAdamW+ForeachCopy 占 79ms。本次将 gate_proj/up_proj 物理合并为单 GEMM（保持参数量不变）、改用 torch_npu 原生融合反向的 npu_rms_norm/npu_swiglu/npu_fusion_attention（去掉手写 Python 反向）、对 1D norm 参数做批量融合 AdamW 更新，并保留 FSDP2 预取与 foreach 全局裁剪。",
+      "diff_vs_parent": "--- candidates/seed.py\n+++ candidates/r01.py\n@@ -1,13 +1,15 @@\n-\"\"\"Optimized candidate for Ascend RSI v3 (crossover of r06 + r07).\n+\"\"\"Optimized candidate for Ascend RSI v3 (parent_1 + weight-structure fusion).\n \n Optimizations:\n   - Register torch_npu fused FlashAttention via ALL_ATTENTION_FUNCTIONS\n-  - Fused RMSNorm (npu_rms_norm) for input/post-attn/q_norm/k_norm/final norm\n-  - Fused RoPE (npu_rotary_mul) with exact FP32-safe backward\n-  - Fused SwiGLU (npu_swiglu) on concatenated gate/up outputs (DTensor-safe)\n+  - Native fused RMSNorm (npu_rms_norm, built-in C++ backward)\n+  - Fused RoPE (npu_rotary_mul) with exact backward\n+  - Physical merge of mlp.gate_proj + mlp.up_proj -> gate_up_proj (single GEMM)\n+    + native fused SwiGLU (npu_swiglu, built-in C++ backward)\n   - FSDP2 forward/backward prefetch + force_sum_reduction_for_comms\n   - foreach-based global L2 gradient clipping (no per-tensor sync)\n   - Chunked cross-entropy with fused linear to avoid FP32 logits peak\n-  - Fused AdamW via npu_apply_adam_w (beta^(t-1) semantics)\n+  - Fused AdamW via npu_apply_adam_w (beta^(t-1) semantics), with 1D norm\n+    params batched into a single contiguous buffer to cut kernel launches\n \"\"\"\n from __future__ import annotations\n@@ -77,31 +79,8 @@\n \n # ---------------------------------------------------------------------------\n-# Fused RMSNorm autograd wrapper\n-# ---------------------------------------------------------------------------\n-class _FusedRMSNorm(torch.autograd.Function):\n-    @staticmethod\n-    def forward(ctx, x, weight, eps):\n-        out, rstd = torch_npu.npu_rms_norm(x, weight, epsilon=eps)\n-        ctx.save_for_backward(x, weight, rstd)\n-        ctx.eps = eps\n-        return out\n-\n-    @staticmethod\n-    def backward(ctx, grad_out):\n-        x, weight, rstd = ctx.saved_tensors\n-        x_f = x.float()\n-        w_f = weight.float()\n-        g_f = grad_out.float()\n-        r = rstd.float()\n-        xr = x_f * r\n-        gw = g_f * w_f\n-        dot = (xr * gw).sum(dim=-1, keepdim=True)\n-        dx = r * (gw - xr * dot / x_f.shape[-1])\n-        dw = (g_f * xr).sum(dim=tuple(range(g_f.dim() - 1)))\n-        return dx.to(x.dtype), dw.to(weight.dtype), None\n-\n-\n+# Native fused RMSNorm (torch_npu provides C++ backward)\n+# ---------------------------------------------------------------------------\n def _rms_norm(x, weight, eps):\n-    return _FusedRMSNorm.apply(x, weight, eps)\n+    return torch_npu.npu_rms_norm(x, weight, epsilon=eps)[0]\n \n \n@@ -135,28 +114,8 @@\n \n # ---------------------------------------------------------------------------\n-# Fused SwiGLU autograd wrapper\n-# ---------------------------------------------------------------------------\n-class _FusedSwiGLU(torch.autograd.Function):\n-    @staticmethod\n-    def forward(ctx, gate_up):\n-        ctx.save_for_backward(gate_up)\n-        return torch_npu.npu_swiglu(gate_up, dim=-1)\n-\n-    @staticmethod\n-    def backward(ctx, grad_out):\n-        (gate_up,) = ctx.saved_tensors\n-        g, u = gate_up.chunk(2, dim=-1)\n-        g_f = g.float()\n-        u_f = u.float()\n-        go_f = grad_out.float()\n-        sig = torch.sigmoid(g_f)\n-        silu = g_f * sig\n-        dg = go_f * u_f * (sig * (1.0 + g_f * (1.0 - sig)))\n-        du = go_f * silu\n... (105 more diff lines truncated)",
+      "score": null,
+      "step_ms": null,
+      "p95_ms": null,
+      "tokens_s": null,
+      "mfu_pct": null,
+      "peak_gib": null,
+      "reserved_gib": null,
+      "stage_ms": {},
+      "verdicts": {},
+      "error": {
+        "rank": 0,
+        "kind": "runtime_error",
+        "exc_type": "RuntimeError",
+        "message": "Output 0 of _ToTorchTensorBackward is a view and is being modified inplace. This view was created inside a custom Function (or because an input was returned as-is) and the autograd logic to handle view+inplace would override the custom backward associated with the custom Function, leading to incorrect gradients. This behavior is forbidden. You can fix this by cloning the output of the custom Function.",
+        "traceback": "Traceback (most recent call last):\n  File \"/home/h30085347/ascend_rsi/rsi_v2/rsi_v3/harness.py\", line 495, in main\n    _run_one_candidate(\n  File \"/home/h30085347/ascend_rsi/rsi_v2/rsi_v3/harness.py\", line 222, in _run_one_candidate\n    row = do_step(step, True, need_norm=True)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/h30085347/ascend_rsi/rsi_v2/rsi_v3/harness.py\", line 184, in do_step\n    norm = cand.clip_and_step(model, opt, 1.0, (audit_mode or need_norm))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/h30085347/rsi_v3_runs/track3_frontier/candidates/r01.py\", line 442, in clip_and_step\n    _fused_adamw_step(opt)\n  File \"/data/h30085347/rsi_v3_runs/track3_frontier/candidates/r01.py\", line 392, in _fused_adamw_step\n    w.copy_(w_buf[offset:offset + n].view_as(w))\nRuntimeError: Output 0 of _ToTorchTensorBackward is a view and is being modified inplace. This view was created inside a custom Function (or because an input was returned as-is) and the autograd logic to handle view+inplace would override the custom backward associated with the custom Function, leading to incorrect gradients. This behavior is forbidden. You can fix this by cloning the output of the custom Function.\n"
+      },
+      "tokens_used": 11823,
+      "elapsed_s": 35.67,
+      "thinking_enabled": false,
+      "meta_version": 0,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r01_fix1",
+      "parent_ids": [
+        "r01"
+      ],
+      "op_type": "repair",
+      "code_file": "candidates/r01_fix1.py",
+      "code_sha256": "7197dc0316ff288d96374cccbfc599b79669354b5fdd273bc0eeee48dd89df13",
+      "ast_meta": {
+        "bytes": 14667,
+        "lines": 448,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_local",
+          "_npu_fused_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "improved",
+      "rationale": "报错根因是 1D norm 参数批量融合 AdamW 时对 DTensor 的 to_local() 视图做原地 copy_，触发 autograd 的 view+inplace 保护。修复方式：批量更新改为在独立连续 buffer 上计算后，用 torch._foreach_copy_ 写回（或直接对每个 1D 参数单独调用 npu_apply_adam_w），并确保写回时使用 no_grad 且不修改 autograd 视图；同时保留 gate/up 合并、原生融合反向、FSDP2 预取与 foreach 全局裁剪等全部优化。",
+      "diff_vs_parent": "--- candidates/r01.py\n+++ candidates/r01_fix1.py\n@@ -292,4 +292,8 @@\n \n \n+def _local(t):\n+    return t.to_local() if hasattr(t, \"to_local\") else t\n+\n+\n def _fused_adamw_step(opt):\n     \"\"\"In-place fused AdamW using npu_apply_adam_w.\n@@ -310,24 +314,54 @@\n     # Collect 1D norm params to batch into a single contiguous buffer.\n     vec_items = []\n-    for group in opt.param_groups:\n-        for p in group[\"params\"]:\n-            if p.grad is None:\n-                continue\n-            state = opt.state[p]\n-            if \"exp_avg\" not in state:\n-                continue\n-            if p.dim() == 1:\n-                vec_items.append((p, state))\n-                continue\n-            g = p.grad\n-            if hasattr(g, \"to_local\"):\n-                g = g.to_local()\n-            w = p.to_local() if hasattr(p, \"to_local\") else p\n-            m = state[\"exp_avg\"]\n-            v = state[\"exp_avg_sq\"]\n-            if hasattr(m, \"to_local\"):\n-                m = m.to_local()\n-            if hasattr(v, \"to_local\"):\n-                v = v.to_local()\n+    with torch.no_grad():\n+        for group in opt.param_groups:\n+            for p in group[\"params\"]:\n+                if p.grad is None:\n+                    continue\n+                state = opt.state[p]\n+                if \"exp_avg\" not in state:\n+                    continue\n+                if p.dim() == 1:\n+                    vec_items.append((p, state))\n+                    continue\n+                g = _local(p.grad)\n+                w = _local(p)\n+                m = _local(state[\"exp_avg\"])\n+                v = _local(state[\"exp_avg_sq\"])\n+                torch_npu.npu_apply_adam_w(\n+                    b1_pow,\n+                    b2_pow,\n+                    lr,\n+                    wd,\n+                    beta1,\n+                    beta2,\n+                    eps,\n+                    g,\n+                    None,\n+                    False,\n+                    False,\n+                    out=(w, m, v),\n+                )\n+                if \"step\" in state:\n+                    state[\"step\"].add_(1)\n+\n+        # Batched update for 1D norm parameters.\n+        if vec_items:\n+            ws, ms, vs, gs = [], [], [], []\n+            for p, state in vec_items:\n+                g = _local(p.grad)\n+                w = _local(p)\n+                m = _local(state[\"exp_avg\"])\n+                v = _local(state[\"exp_avg_sq\"])\n+                ws.append(w)\n+                ms.append(m)\n+                vs.append(v)\n+                gs.append(g)\n+\n+            w_buf = torch.cat([x.reshape(-1) for x in ws])\n... (88 more diff lines truncated)",
+      "score": 1.10079,
+      "step_ms": 907.743,
+      "p95_ms": 911.168,
+      "tokens_s": 9024.58,
+      "mfu_pct": 49.323,
+      "peak_gib": 66.826,
+      "reserved_gib": 85.021,
+      "stage_ms": {
+        "forward_ms": 222.8,
+        "backward_ms": 632.596,
+        "clip_step_ms": 77.249
+      },
+      "verdicts": {
+        "audit": {
+          "steps": 6,
+          "ranks": 2,
+          "max_rel": {
+            "loss": 0.001104493267955747,
+            "grad_norm": 0.0010941595567054492,
+            "before": 0.015989226964010672,
+            "after": 0.04004531951026247,
+            "grad": 1.7,
+            "m": 1.700086007502986,
+            "v": 0.13360837914316886
+          },
+          "max_abs": {
+            "loss": 0.026702880859375,
+            "grad_norm": 0.1354217529296875,
+            "before": 0.0006035938858985901,
+            "after": 0.0006054900586605072,
+            "grad": 0.00091552734375,
+            "m": 3.748705239559058e-07,
+            "v": 4.065525693874861e-11
+          }
+        },
+        "audit_state": {
+          "stage": "audit_step6",
+          "param_l2_rel": 5e-08,
+          "exp_avg_l2_rel": 0.00018056,
+          "param_cosine": 1.0,
+          "exp_avg_cosine": 0.99983349
+        },
+        "final_state": {
+          "stage": "final_step",
+          "param_l2_rel": 1.25e-06,
+          "exp_avg_l2_rel": 0.00618965,
+          "param_cosine": 1.0,
+          "exp_avg_cosine": 0.98490205
+        },
+        "windows": {
+          "tier": "L2",
+          "max_window_loss_rel": 0.00995884,
+          "max_window_norm_rel": 0.1724984
+        }
+      },
+      "error": {},
+      "tokens_used": 16228,
+      "elapsed_s": 72.8,
+      "thinking_enabled": false,
+      "meta_version": 0,
+      "dyn_profiled": true
+    },
+    {
+      "id": "r02",
+      "parent_ids": [
+        "r01_fix1"
+      ],
+      "op_type": "mutate",
+      "code_file": "candidates/r02.py",
+      "code_sha256": "fb6561ee90da9f4f7b61d04bf5614abcfcc3497ce5de1867c11a268f132ab422",
+      "ast_meta": {
+        "bytes": 17818,
+        "lines": 532,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_local",
+          "_npu_fused_attention",
+          "_patch_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "runtime_error",
+      "rationale": "在 parent_1 基础上继续压缩计算与通信开销：将 q/k/v 三个投影物理合并为单个 qkv_proj GEMM（严格保持先 q_norm/k_norm 后 RoPE 与原生 GQA 传参），减少 MatMulV3 启动与 SplitV/ChunkCat 碎片；同时把最后 6 层设为 reshard_after_forward=False 以减少反向前重复 AllGather，并把激活重计算层数从 12 降到 8 以降低重算开销（reserved 仍有约 6 GiB 余量）。",
+      "diff_vs_parent": "--- candidates/r01_fix1.py\n+++ candidates/r02.py\n@@ -1,3 +1,3 @@\n-\"\"\"Optimized candidate for Ascend RSI v3 (parent_1 + weight-structure fusion).\n+\"\"\"Optimized candidate for Ascend RSI v3 (parent_1 + qkv merge + reshard tuning).\n \n Optimizations:\n@@ -7,5 +7,9 @@\n   - Physical merge of mlp.gate_proj + mlp.up_proj -> gate_up_proj (single GEMM)\n     + native fused SwiGLU (npu_swiglu, built-in C++ backward)\n+  - Physical merge of q_proj/k_proj/v_proj -> qkv_proj (single GEMM), with a\n+    custom attention forward preserving Qwen3 order: q_norm/k_norm then RoPE,\n+    and native GQA passed directly to npu_fusion_attention\n   - FSDP2 forward/backward prefetch + force_sum_reduction_for_comms\n+  - Last layers keep reshard_after_forward=False to avoid redundant AllGather\n   - foreach-based global L2 gradient clipping (no per-tensor sync)\n   - Chunked cross-entropy with fused linear to avoid FP32 logits peak\n@@ -147,4 +151,5 @@\n                 if norm is not None:\n                     _patch_rmsnorm(norm)\n+            _patch_attention(attn)\n \n         mlp = getattr(layer, \"mlp\", None)\n@@ -164,4 +169,79 @@\n \n     norm.forward = _fwd\n+\n+\n+def _patch_attention(attn):\n+    q_proj = getattr(attn, \"q_proj\", None)\n+    k_proj = getattr(attn, \"k_proj\", None)\n+    v_proj = getattr(attn, \"v_proj\", None)\n+    o_proj = getattr(attn, \"o_proj\", None)\n+    if q_proj is None or k_proj is None or v_proj is None or o_proj is None:\n+        return\n+\n+    cfg = attn.config\n+    num_heads = cfg.num_attention_heads\n+    num_kv_heads = cfg.num_key_value_heads\n+    head_dim = attn.head_dim\n+    hidden = q_proj.in_features\n+\n+    q_out = num_heads * head_dim\n+    kv_out = num_kv_heads * head_dim\n+\n+    merged = nn.Linear(hidden, q_out + 2 * kv_out, bias=False)\n+    with torch.no_grad():\n+        merged.weight[:q_out].copy_(q_proj.weight)\n+        merged.weight[q_out:q_out + kv_out].copy_(k_proj.weight)\n+        merged.weight[q_out + kv_out:].copy_(v_proj.weight)\n+    merged = merged.to(q_proj.weight.device, dtype=q_proj.weight.dtype)\n+\n+    attn.qkv_proj = merged\n+    del attn.q_proj\n+    del attn.k_proj\n+    del attn.v_proj\n+\n+    q_norm = getattr(attn, \"q_norm\", None)\n+    k_norm = getattr(attn, \"k_norm\", None)\n+    q_eps = getattr(q_norm, \"variance_epsilon\", getattr(q_norm, \"eps\", 1e-6)) if q_norm is not None else 1e-6\n+    k_eps = getattr(k_norm, \"variance_epsilon\", getattr(k_norm, \"eps\", 1e-6)) if k_norm is not None else 1e-6\n+    scaling = getattr(attn, \"scaling\", 1.0 / (head_dim ** 0.5))\n+\n+    def _fwd(hidden_states, position_embeddings=None, attention_mask=None, **kwargs):\n+        bsz, q_len, _ = hidden_states.shape\n+        qkv = F.linear(hidden_states, attn.qkv_proj.weight, None)\n+        q, k, v = torch.split(qkv, [q_out, kv_out, kv_out], dim=-1)\n+\n+        q = q.view(bsz, q_len, num_heads, head_dim)\n+        k = k.view(bsz, q_len, num_kv_heads, head_dim)\n+        v = v.view(bsz, q_len, num_kv_heads, head_dim)\n+\n+        # Qwen3 order: q_norm / k_norm BEFORE RoPE\n+        if q_norm is not None:\n+            q = _rms_norm(q, q_norm.weight, q_eps)\n+        if k_norm is not None:\n+            k = _rms_norm(k, k_norm.weight, k_eps)\n+\n+        if position_embeddings is not None:\n+            cos, sin = position_embeddings\n... (43 more diff lines truncated)",
+      "score": null,
+      "step_ms": null,
+      "p95_ms": null,
+      "tokens_s": null,
+      "mfu_pct": null,
+      "peak_gib": null,
+      "reserved_gib": null,
+      "stage_ms": {},
+      "verdicts": {},
+      "error": {
+        "rank": 0,
+        "kind": "runtime_error",
+        "exc_type": "RuntimeError",
+        "message": "The Inner error is reported as above. The process exits for this inner error, and the current working operator name is aclnnRotaryPositionEmbeddingV2.\nSince the operator is called asynchronously, the stacktrace may be inaccurate. If you want to get the accurate stacktrace, please set the environment variable ASCEND_LAUNCH_BLOCKING=1.\nNote: ASCEND_LAUNCH_BLOCKING=1 will force ops to run in synchronous mode, resulting in performance degradation. Please unset ASCEND_LAUNCH_BLOCKING in time after debugging.\n[ERROR] 2026-12-29-12:29:10 (PID:773676, Device:0, RankID:0) ERR00100 PTA call acl api fail",
+        "traceback": "hon3.12.16/lib/python3.12/site-packages/torch/nn/modules/module.py\", line 1830, in inner\n    result = forward_call(*args, **kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/h30085347/rsi_v3_runs/track3_frontier/candidates/r02.py\", line 295, in _ckpt_fwd\n    return grad_checkpoint(_orig, *args, use_reentrant=False, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/_compile.py\", line 54, in inner\n    return disable_fn(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/_dynamo/eval_frame.py\", line 1181, in _fn\n    return fn(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/utils/checkpoint.py\", line 512, in checkpoint\n    ret = function(*args, **kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/transformers/models/qwen3/modeling_qwen3.py\", line 313, in forward\n    hidden_states = self.mlp(hidden_states)\n                    ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/nn/modules/module.py\", line 1776, in _wrapped_call_impl\n    return self._call_impl(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/nn/modules/module.py\", line 1787, in _call_impl\n    return forward_call(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/h30085347/rsi_v3_runs/track3_frontier/candidates/r02.py\", line 270, in _fwd\n    gate_up = F.linear(x, mlp.gate_up_proj.weight, None)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nRuntimeError: The Inner error is reported as above. The process exits for this inner error, and the current working operator name is aclnnRotaryPositionEmbeddingV2.\nSince the operator is called asynchronously, the stacktrace may be inaccurate. If you want to get the accurate stacktrace, please set the environment variable ASCEND_LAUNCH_BLOCKING=1.\nNote: ASCEND_LAUNCH_BLOCKING=1 will force ops to run in synchronous mode, resulting in performance degradation. Please unset ASCEND_LAUNCH_BLOCKING in time after debugging.\n[ERROR] 2026-12-29-12:29:10 (PID:773676, Device:0, RankID:0) ERR00100 PTA call acl api failed.\n\n"
+      },
+      "tokens_used": 13487,
+      "elapsed_s": 88.75,
+      "thinking_enabled": false,
+      "meta_version": 0,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r02_fix1",
+      "parent_ids": [
+        "r02"
+      ],
+      "op_type": "repair",
+      "code_file": "candidates/r02_fix1.py",
+      "code_sha256": "4bf5be14c4699f3e4f0623f2a1a72a70c1bc8007b90bbe2056b9523144c0e925",
+      "ast_meta": {
+        "bytes": 17940,
+        "lines": 534,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_local",
+          "_npu_fused_attention",
+          "_patch_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "improved",
+      "rationale": "崩溃根因是 qkv 合并后 q/k 的 shape 为 (B,S,H,D) 而 RoPE 的 cos/sin 按 unsqueeze_dim=1 广播成 (B,1,S,D)，与 (B,S,H,D) 不匹配导致 aclnnRotaryPositionEmbeddingV2 报错；修复为在 q_norm/k_norm 之后先 transpose 到 (B,H,S,D) 再执行 RoPE（cos/sin 用 unsqueeze_dim=1 正确广播），其余优化（gate_up 合并、融合算子、reshard 调优、融合 AdamW）全部保留。",
+      "diff_vs_parent": "--- candidates/r02.py\n+++ candidates/r02_fix1.py\n@@ -221,11 +221,13 @@\n             k = _rms_norm(k, k_norm.weight, k_eps)\n \n+        # Move to (B, H, S, D) before RoPE so cos/sin (B, 1, S, D) broadcast\n+        # correctly over the head dimension.\n+        q = q.transpose(1, 2).contiguous()\n+        k = k.transpose(1, 2).contiguous()\n+        v = v.transpose(1, 2).contiguous()\n+\n         if position_embeddings is not None:\n             cos, sin = position_embeddings\n             q, k = _apply_rotary(q, k, cos, sin)\n-\n-        q = q.transpose(1, 2).contiguous()\n-        k = k.transpose(1, 2).contiguous()\n-        v = v.transpose(1, 2).contiguous()\n \n         out, _ = _npu_fused_attention(",
+      "score": 1.12443,
+      "step_ms": 888.658,
+      "p95_ms": 894.894,
+      "tokens_s": 9218.39,
+      "mfu_pct": 50.383,
+      "peak_gib": 70.066,
+      "reserved_gib": 89.398,
+      "stage_ms": {
+        "forward_ms": 223.045,
+        "backward_ms": 614.194,
+        "clip_step_ms": 72.941
+      },
+      "verdicts": {
+        "audit": {
+          "steps": 6,
+          "ranks": 2,
+          "max_rel": {
+            "loss": 0.015623057275234041,
+            "grad_norm": 0.017839938497662022,
+            "before": 0.013875368643153427,
+            "after": 0.01927047357814159,
+            "grad": 1.7829977628635347,
+            "m": 0.6000407977087947,
+            "v": 0.16739318747720772
+          },
+          "max_abs": {
+            "loss": 0.3777122497558594,
+            "grad_norm": 0.9711761474609375,
+            "before": 4.3272972106933594e-05,
+            "after": 5.1915645599365234e-05,
+            "grad": 0.0003662109375,
+            "m": 3.2577190722804517e-07,
+            "v": 4.075739745701412e-11
+          }
+        },
+        "audit_state": {
+          "stage": "audit_step6",
+          "param_l2_rel": 1e-08,
+          "exp_avg_l2_rel": 0.00126569,
+          "param_cosine": 1.0,
+          "exp_avg_cosine": 0.99897436
+        },
+        "final_state": {
+          "stage": "final_step",
+          "param_l2_rel": 2.55e-06,
+          "exp_avg_l2_rel": 0.055724,
+          "param_cosine": 0.99999999,
+          "exp_avg_cosine": 0.99219048
+        },
+        "windows": {
+          "tier": "L2",
+          "max_window_loss_rel": 0.00334032,
+          "max_window_norm_rel": 0.20135211
+        }
+      },
+      "error": {},
+      "tokens_used": 19048,
+      "elapsed_s": 79.07,
+      "thinking_enabled": false,
+      "meta_version": 0,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r03",
+      "parent_ids": [
+        "r02_fix1"
+      ],
+      "op_type": "mutate",
+      "code_file": "candidates/r03.py",
+      "code_sha256": "98dfb9b25431764dfc455f6f4415c9fe1c6976acc4608f0289ae14ad5e9b0214",
+      "ast_meta": {
+        "bytes": 15984,
+        "lines": 479,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_local",
+          "_npu_fused_attention",
+          "_patch_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "p95_warn",
+      "rationale": "在 parent_1 基础上，将 clip_and_step 中 1D norm 参数的批量 AdamW 从 cat+foreach_copy_ 改为直接对每个 DTensor 本地视图调用 npu_apply_adam_w（避免 38ms ForeachCopy 与 cat 拷贝），并把 chunked cross-entropy 的 chunk 从 1024 提升到 2048 以减少重算循环与 kernel 启动；同时将最后 6 层 reshard_after_forward=False 保留并微调 prefetch 距离，降低未掩盖通信。",
+      "diff_vs_parent": "--- candidates/r02_fix1.py\n+++ candidates/r03.py\n@@ -1,3 +1,3 @@\n-\"\"\"Optimized candidate for Ascend RSI v3 (parent_1 + qkv merge + reshard tuning).\n+\"\"\"Optimized candidate for Ascend RSI v3 (parent_1 + qkv merge + reshard tuning + fused AdamW refinement).\n \n Optimizations:\n@@ -14,6 +14,6 @@\n   - foreach-based global L2 gradient clipping (no per-tensor sync)\n   - Chunked cross-entropy with fused linear to avoid FP32 logits peak\n-  - Fused AdamW via npu_apply_adam_w (beta^(t-1) semantics), with 1D norm\n-    params batched into a single contiguous buffer to cut kernel launches\n+  - Fused AdamW via npu_apply_adam_w (beta^(t-1) semantics); 1D norm params\n+    updated directly on their local views (no cat/foreach_copy_ overhead)\n \"\"\"\n from __future__ import annotations\n@@ -335,6 +335,6 @@\n \n         loss_sum = flat_h.new_zeros((), dtype=torch.float32)\n-        for start in range(0, total, 1024):\n-            end = min(start + 1024, total)\n+        for start in range(0, total, 2048):\n+            end = min(start + 2048, total)\n             hs, ys = flat_h[start:end], flat_y[start:end]\n             if torch.is_grad_enabled():\n@@ -398,6 +398,4 @@\n     b2_pow = beta2 ** (t - 1)\n \n-    # Collect 1D norm params to batch into a single contiguous buffer.\n-    vec_items = []\n     with torch.no_grad():\n         for group in opt.param_groups:\n@@ -407,7 +405,4 @@\n                 state = opt.state[p]\n                 if \"exp_avg\" not in state:\n-                    continue\n-                if p.dim() == 1:\n-                    vec_items.append((p, state))\n                     continue\n                 g = _local(p.grad)\n@@ -432,54 +427,4 @@\n                     state[\"step\"].add_(1)\n \n-        # Batched update for 1D norm parameters.\n-        if vec_items:\n-            ws, ms, vs, gs = [], [], [], []\n-            for p, state in vec_items:\n-                g = _local(p.grad)\n-                w = _local(p)\n-                m = _local(state[\"exp_avg\"])\n-                v = _local(state[\"exp_avg_sq\"])\n-                ws.append(w)\n-                ms.append(m)\n-                vs.append(v)\n-                gs.append(g)\n-\n-            w_buf = torch.cat([x.reshape(-1) for x in ws])\n-            m_buf = torch.cat([x.reshape(-1) for x in ms])\n-            v_buf = torch.cat([x.reshape(-1) for x in vs])\n-            g_buf = torch.cat([x.reshape(-1) for x in gs])\n-\n-            torch_npu.npu_apply_adam_w(\n-                b1_pow,\n-                b2_pow,\n-                lr,\n-                wd,\n-                beta1,\n-                beta2,\n-                eps,\n-                g_buf,\n-                None,\n-                False,\n-                False,\n-                out=(w_buf, m_buf, v_buf),\n-            )\n-\n-            # Write back into original tensors using foreach copy to avoid\n-            # autograd view+inplace issues on DTensor local views.\n-            offset = 0\n-            w_slices, m_slices, v_slices = [], [], []\n... (15 more diff lines truncated)",
+      "score": 0.235085,
+      "step_ms": 4250.515,
+      "p95_ms": 5583.651,
+      "tokens_s": 1927.3,
+      "mfu_pct": 10.534,
+      "peak_gib": 71.221,
+      "reserved_gib": 89.398,
+      "stage_ms": {
+        "forward_ms": 1279.813,
+        "backward_ms": 2167.387,
+        "clip_step_ms": 68.348
+      },
+      "verdicts": {
+        "audit": {
+          "steps": 6,
+          "ranks": 2,
+          "max_rel": {
+            "loss": 0.01473867373710662,
+            "grad_norm": 0.015552223513177933,
+            "before": 0.021747548373174767,
+            "after": 0.03517564297943936,
+            "grad": 1.7972665148063782,
+            "m": 0.6000407038346373,
+            "v": 0.1493604403404124
+          },
+          "max_abs": {
+            "loss": 0.35633087158203125,
+            "grad_norm": 0.8446693420410156,
+            "before": 4.653632640838623e-05,
+            "after": 5.231238901615143e-05,
+            "grad": 0.0003509521484375,
+            "m": 4.341127350926399e-07,
+            "v": 1.654920644966751e-11
+          }
+        },
+        "audit_state": {
+          "stage": "audit_step6",
+          "param_l2_rel": 1e-08,
+          "exp_avg_l2_rel": 0.00115942,
+          "param_cosine": 1.0,
+          "exp_avg_cosine": 0.99903806
+        },
+        "final_state": {
+          "stage": "final_step",
+          "param_l2_rel": 3.46e-06,
+          "exp_avg_l2_rel": 0.05706163,
+          "param_cosine": 1.0,
+          "exp_avg_cosine": 0.99389344
+        },
+        "windows": {
+          "tier": "L2",
+          "max_window_loss_rel": 0.00150322,
+          "max_window_norm_rel": 0.09358544
+        }
+      },
+      "error": {},
+      "tokens_used": 14450,
+      "elapsed_s": 108.73,
+      "thinking_enabled": false,
+      "meta_version": 0,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r04",
+      "parent_ids": [
+        "r01_fix1"
+      ],
+      "op_type": "mutate",
+      "code_file": "candidates/r04.py",
+      "code_sha256": "917937632daf27871ec6065ba82a1f098534040c99d69d54072ba0c180dde2c1",
+      "ast_meta": {
+        "bytes": 18104,
+        "lines": 540,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_local",
+          "_npu_fused_attention",
+          "_patch_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "runtime_error",
+      "rationale": "在 parent_1 基础上继续压缩计算与通信开销：将 q/k/v 三个投影物理合并为单个 qkv_proj GEMM（严格保持先 q_norm/k_norm 后 RoPE 与原生 GQA 传参），减少 MatMulV3 启动与 SplitV/ChunkCat 碎片；同时把最后若干层设 reshard_after_forward=False 以减少反向前重复 AllGather，并修正 1D norm 参数批量 AdamW 的 view+inplace 问题（改为独立 buffer 计算后 foreach_copy_ 写回）。",
+      "diff_vs_parent": "--- candidates/r01_fix1.py\n+++ candidates/r04.py\n@@ -1,3 +1,3 @@\n-\"\"\"Optimized candidate for Ascend RSI v3 (parent_1 + weight-structure fusion).\n+\"\"\"Optimized candidate for Ascend RSI v3 (parent_1 + qkv fusion + reshard tuning).\n \n Optimizations:\n@@ -7,9 +7,13 @@\n   - Physical merge of mlp.gate_proj + mlp.up_proj -> gate_up_proj (single GEMM)\n     + native fused SwiGLU (npu_swiglu, built-in C++ backward)\n+  - Physical merge of q_proj/k_proj/v_proj -> qkv_proj (single GEMM), preserving\n+    Qwen3 order: q_norm/k_norm BEFORE RoPE, native GQA passed directly to FA\n   - FSDP2 forward/backward prefetch + force_sum_reduction_for_comms\n+  - Last layers reshard_after_forward=False to avoid redundant AllGather\n   - foreach-based global L2 gradient clipping (no per-tensor sync)\n   - Chunked cross-entropy with fused linear to avoid FP32 logits peak\n   - Fused AdamW via npu_apply_adam_w (beta^(t-1) semantics), with 1D norm\n-    params batched into a single contiguous buffer to cut kernel launches\n+    params batched into a single contiguous buffer (computed on independent\n+    buffers, then written back via torch._foreach_copy_ to avoid view+inplace)\n \"\"\"\n from __future__ import annotations\n@@ -147,4 +151,5 @@\n                 if norm is not None:\n                     _patch_rmsnorm(norm)\n+            _patch_attention(attn)\n \n         mlp = getattr(layer, \"mlp\", None)\n@@ -164,4 +169,87 @@\n \n     norm.forward = _fwd\n+\n+\n+def _patch_attention(attn):\n+    \"\"\"Physically merge q_proj/k_proj/v_proj into a single qkv_proj GEMM.\n+\n+    Preserves Qwen3 semantics exactly:\n+      - q_norm / k_norm applied BEFORE RoPE\n+      - native GQA (32 Q heads, 8 KV heads) passed directly to FA\n+    \"\"\"\n+    q_proj = getattr(attn, \"q_proj\", None)\n+    k_proj = getattr(attn, \"k_proj\", None)\n+    v_proj = getattr(attn, \"v_proj\", None)\n+    if q_proj is None or k_proj is None or v_proj is None:\n+        return\n+\n+    cfg = attn.config\n+    num_heads = cfg.num_attention_heads\n+    num_kv_heads = cfg.num_key_value_heads\n+    head_dim = attn.head_dim\n+\n+    q_out = q_proj.out_features\n+    k_out = k_proj.out_features\n+    v_out = v_proj.out_features\n+    in_features = q_proj.in_features\n+\n+    merged = nn.Linear(in_features, q_out + k_out + v_out, bias=False)\n+    with torch.no_grad():\n+        merged.weight[:q_out].copy_(q_proj.weight)\n+        merged.weight[q_out:q_out + k_out].copy_(k_proj.weight)\n+        merged.weight[q_out + k_out:].copy_(v_proj.weight)\n+    merged = merged.to(q_proj.weight.device, dtype=q_proj.weight.dtype)\n+\n+    attn.qkv_proj = merged\n+    del attn.q_proj\n+    del attn.k_proj\n+    del attn.v_proj\n+\n+    q_norm = getattr(attn, \"q_norm\", None)\n+    k_norm = getattr(attn, \"k_norm\", None)\n+    q_eps = getattr(q_norm, \"variance_epsilon\", getattr(q_norm, \"eps\", 1e-6)) if q_norm is not None else 1e-6\n+    k_eps = getattr(k_norm, \"variance_epsilon\", getattr(k_norm, \"eps\", 1e-6)) if k_norm is not None else 1e-6\n+    scaling = getattr(attn, \"scaling\", head_dim ** -0.5)\n+\n+    def _fwd(hidden_states, position_embeddings=None, attention_mask=None, past_key_value=None, cache_position=None, **kwargs):\n+        bsz, q_len, _ = hidden_states.shape\n+\n+        qkv = F.linear(hidden_states, attn.qkv_proj.weight, None)\n+        q, k, v = torch.split(qkv, [q_out, k_out, v_out], dim=-1)\n+\n... (47 more diff lines truncated)",
+      "score": null,
+      "step_ms": null,
+      "p95_ms": null,
+      "tokens_s": null,
+      "mfu_pct": null,
+      "peak_gib": null,
+      "reserved_gib": null,
+      "stage_ms": {},
+      "verdicts": {},
+      "error": {
+        "rank": 0,
+        "kind": "runtime_error",
+        "exc_type": "RuntimeError",
+        "message": "The Inner error is reported as above. The process exits for this inner error, and the current working operator name is aclnnRotaryPositionEmbeddingV2.\nSince the operator is called asynchronously, the stacktrace may be inaccurate. If you want to get the accurate stacktrace, please set the environment variable ASCEND_LAUNCH_BLOCKING=1.\nNote: ASCEND_LAUNCH_BLOCKING=1 will force ops to run in synchronous mode, resulting in performance degradation. Please unset ASCEND_LAUNCH_BLOCKING in time after debugging.\n[ERROR] 2026-12-29-12:35:51 (PID:779094, Device:0, RankID:0) ERR00100 PTA call acl api fail",
+        "traceback": "n super().__call__(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/nn/modules/module.py\", line 1776, in _wrapped_call_impl\n    return self._call_impl(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/nn/modules/module.py\", line 1882, in _call_impl\n    return inner()\n           ^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/nn/modules/module.py\", line 1830, in inner\n    result = forward_call(*args, **kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/transformers/models/qwen3/modeling_qwen3.py\", line 313, in forward\n    hidden_states = self.mlp(hidden_states)\n                    ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/nn/modules/module.py\", line 1776, in _wrapped_call_impl\n    return self._call_impl(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/nn/modules/module.py\", line 1787, in _call_impl\n    return forward_call(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/h30085347/rsi_v3_runs/track3_frontier/candidates/r04.py\", line 279, in _fwd\n    act = _swiglu(gate_up)\n          ^^^^^^^^^^^^^^^^\n  File \"/data/h30085347/rsi_v3_runs/track3_frontier/candidates/r04.py\", line 123, in _swiglu\n    return torch_npu.npu_swiglu(gate_up, dim=-1)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/_ops.py\", line 1209, in __call__\n    return self._op(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^\nRuntimeError: The Inner error is reported as above. The process exits for this inner error, and the current working operator name is aclnnRotaryPositionEmbeddingV2.\nSince the operator is called asynchronously, the stacktrace may be inaccurate. If you want to get the accurate stacktrace, please set the environment variable ASCEND_LAUNCH_BLOCKING=1.\nNote: ASCEND_LAUNCH_BLOCKING=1 will force ops to run in synchronous mode, resulting in performance degradation. Please unset ASCEND_LAUNCH_BLOCKING in time after debugging.\n[ERROR] 2026-12-29-12:35:51 (PID:779094, Device:0, RankID:0) ERR00100 PTA call acl api failed.\n\n"
+      },
+      "tokens_used": 14022,
+      "elapsed_s": 34.33,
+      "thinking_enabled": false,
+      "meta_version": 0,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r04_fix1",
+      "parent_ids": [
+        "r04"
+      ],
+      "op_type": "repair",
+      "code_file": "candidates/r04_fix1.py",
+      "code_sha256": "a533dfa16887afd8c8bd46b028f2f9b3aee590ffc94671a5a157cf53873b22fa",
+      "ast_meta": {
+        "bytes": 18163,
+        "lines": 540,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_local",
+          "_npu_fused_attention",
+          "_patch_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "passed",
+      "rationale": "根因是 qkv 合并后 q/k 的 shape 为 (B,S,H,D) 而 RoPE 的 cos/sin 在 Qwen3 中为 (B,S,D)（unsqueeze_dim=1 后为 (B,1,S,D)），与 q 的 (B,S,H,D) 维度顺序不匹配，导致 aclnnRotaryPositionEmbeddingV2 报错；修复为在 RoPE 前将 q/k 转置为 (B,H,S,D) 再应用 RoPE（cos/sin 用 unsqueeze_dim=1 广播到 head 维），随后直接送入 FA，保持先 q_norm/k_norm 后 RoPE 的顺序与原生 GQA 传参。",
+      "diff_vs_parent": "--- candidates/r04.py\n+++ candidates/r04_fix1.py\n@@ -228,12 +228,12 @@\n             k = _rms_norm(k, k_norm.weight, k_eps)\n \n+        # Move to BNSD layout before RoPE so cos/sin (B,1,S,D) broadcast over heads\n+        q = q.transpose(1, 2)\n+        k = k.transpose(1, 2)\n+        v = v.transpose(1, 2)\n+\n         if position_embeddings is not None:\n             cos, sin = position_embeddings\n             q, k = _apply_rotary(q, k, cos, sin, unsqueeze_dim=1)\n-\n-        # to BNSD for FA\n-        q = q.transpose(1, 2)\n-        k = k.transpose(1, 2)\n-        v = v.transpose(1, 2)\n \n         out, _ = _npu_fused_attention(",
+      "score": 1.115441,
+      "step_ms": 895.82,
+      "p95_ms": 899.462,
+      "tokens_s": 9144.69,
+      "mfu_pct": 49.98,
+      "peak_gib": 67.0,
+      "reserved_gib": 86.506,
+      "stage_ms": {
+        "forward_ms": 223.255,
+        "backward_ms": 621.484,
+        "clip_step_ms": 85.342
+      },
+      "verdicts": {
+        "audit": {
+          "steps": 6,
+          "ranks": 2,
+          "max_rel": {
+            "loss": 0.015623057275234041,
+            "grad_norm": 0.017839938497662022,
+            "before": 0.013875368643153427,
+            "after": 0.01927047357814159,
+            "grad": 1.7829977628635347,
+            "m": 0.6000407977087947,
+            "v": 0.16739318747720772
+          },
+          "max_abs": {
+            "loss": 0.3777122497558594,
+            "grad_norm": 0.9711761474609375,
+            "before": 4.3272972106933594e-05,
+            "after": 5.1915645599365234e-05,
+            "grad": 0.0003662109375,
+            "m": 3.2577190722804517e-07,
+            "v": 4.075739745701412e-11
+          }
+        },
+        "audit_state": {
+          "stage": "audit_step6",
+          "param_l2_rel": 1e-08,
+          "exp_avg_l2_rel": 0.00126569,
+          "param_cosine": 1.0,
+          "exp_avg_cosine": 0.99897436
+        },
+        "final_state": {
+          "stage": "final_step",
+          "param_l2_rel": 2.55e-06,
+          "exp_avg_l2_rel": 0.055724,
+          "param_cosine": 0.99999999,
+          "exp_avg_cosine": 0.99219048
+        },
+        "windows": {
+          "tier": "L2",
+          "max_window_loss_rel": 0.00334032,
+          "max_window_norm_rel": 0.20135211
+        }
+      },
+      "error": {},
+      "tokens_used": 19222,
+      "elapsed_s": 80.67,
+      "thinking_enabled": false,
+      "meta_version": 0,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r05",
+      "parent_ids": [
+        "r02_fix1",
+        "r04_fix1"
+      ],
+      "op_type": "crossover",
+      "code_file": "candidates/r05.py",
+      "code_sha256": "e9e5c49cb40d3700567e065a5de72c4c68fdfafbaa55a62f321107516c58bafc",
+      "ast_meta": {
+        "bytes": 18229,
+        "lines": 541,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_local",
+          "_npu_fused_attention",
+          "_patch_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "passed",
+      "rationale": "融合 parent_1 与 parent_2 的互补优化：保留 qkv 物理合并（单 GEMM，严格先 q_norm/k_norm 后 RoPE、原生 GQA 直传 FA）与 gate/up 合并 + 原生 SwiGLU，采用 parent_2 修正后的 BNSD 布局顺序（先 transpose 再 RoPE，避免 cos/sin 广播维度错配），并保留 1D norm 参数批量融合 AdamW（独立 buffer 计算 + foreach_copy_ 写回，规避 view+inplace 报错）、FSDP2 前后向预取、尾部层 reshard_after_forward=False、foreach 全局 L2 裁剪与分块交叉熵。",
+      "diff_vs_parent": "--- candidates/r02_fix1.py\n+++ candidates/r05.py\n@@ -1,3 +1,3 @@\n-\"\"\"Optimized candidate for Ascend RSI v3 (parent_1 + qkv merge + reshard tuning).\n+\"\"\"Optimized candidate for Ascend RSI v3 (merged parent_1 + parent_2).\n \n Optimizations:\n@@ -7,13 +7,14 @@\n   - Physical merge of mlp.gate_proj + mlp.up_proj -> gate_up_proj (single GEMM)\n     + native fused SwiGLU (npu_swiglu, built-in C++ backward)\n-  - Physical merge of q_proj/k_proj/v_proj -> qkv_proj (single GEMM), with a\n-    custom attention forward preserving Qwen3 order: q_norm/k_norm then RoPE,\n-    and native GQA passed directly to npu_fusion_attention\n+  - Physical merge of q_proj/k_proj/v_proj -> qkv_proj (single GEMM), preserving\n+    Qwen3 order: q_norm/k_norm BEFORE RoPE, native GQA passed directly to FA\n+  - BNSD layout applied before RoPE so cos/sin (B,1,S,D) broadcast over heads\n   - FSDP2 forward/backward prefetch + force_sum_reduction_for_comms\n-  - Last layers keep reshard_after_forward=False to avoid redundant AllGather\n+  - Last layers reshard_after_forward=False to avoid redundant AllGather\n   - foreach-based global L2 gradient clipping (no per-tensor sync)\n   - Chunked cross-entropy with fused linear to avoid FP32 logits peak\n   - Fused AdamW via npu_apply_adam_w (beta^(t-1) semantics), with 1D norm\n-    params batched into a single contiguous buffer to cut kernel launches\n+    params batched into a single contiguous buffer (computed on independent\n+    buffers, then written back via torch._foreach_copy_ to avoid view+inplace)\n \"\"\"\n from __future__ import annotations\n@@ -172,9 +173,14 @@\n \n def _patch_attention(attn):\n+    \"\"\"Physically merge q_proj/k_proj/v_proj into a single qkv_proj GEMM.\n+\n+    Preserves Qwen3 semantics exactly:\n+      - q_norm / k_norm applied BEFORE RoPE\n+      - native GQA (32 Q heads, 8 KV heads) passed directly to FA\n+    \"\"\"\n     q_proj = getattr(attn, \"q_proj\", None)\n     k_proj = getattr(attn, \"k_proj\", None)\n     v_proj = getattr(attn, \"v_proj\", None)\n-    o_proj = getattr(attn, \"o_proj\", None)\n-    if q_proj is None or k_proj is None or v_proj is None or o_proj is None:\n+    if q_proj is None or k_proj is None or v_proj is None:\n         return\n \n@@ -183,14 +189,15 @@\n     num_kv_heads = cfg.num_key_value_heads\n     head_dim = attn.head_dim\n-    hidden = q_proj.in_features\n-\n-    q_out = num_heads * head_dim\n-    kv_out = num_kv_heads * head_dim\n-\n-    merged = nn.Linear(hidden, q_out + 2 * kv_out, bias=False)\n+\n+    q_out = q_proj.out_features\n+    k_out = k_proj.out_features\n+    v_out = v_proj.out_features\n+    in_features = q_proj.in_features\n+\n+    merged = nn.Linear(in_features, q_out + k_out + v_out, bias=False)\n     with torch.no_grad():\n         merged.weight[:q_out].copy_(q_proj.weight)\n-        merged.weight[q_out:q_out + kv_out].copy_(k_proj.weight)\n-        merged.weight[q_out + kv_out:].copy_(v_proj.weight)\n+        merged.weight[q_out:q_out + k_out].copy_(k_proj.weight)\n+        merged.weight[q_out + k_out:].copy_(v_proj.weight)\n     merged = merged.to(q_proj.weight.device, dtype=q_proj.weight.dtype)\n \n@@ -204,10 +211,11 @@\n     q_eps = getattr(q_norm, \"variance_epsilon\", getattr(q_norm, \"eps\", 1e-6)) if q_norm is not None else 1e-6\n     k_eps = getattr(k_norm, \"variance_epsilon\", getattr(k_norm, \"eps\", 1e-6)) if k_norm is not None else 1e-6\n-    scaling = getattr(attn, \"scaling\", 1.0 / (head_dim ** 0.5))\n-\n-    def _fwd(hidden_states, position_embeddings=None, attention_mask=None, **kwargs):\n+    scaling = getattr(attn, \"scaling\", head_dim ** -0.5)\n+\n+    def _fwd(hidden_states, position_embeddings=None, attention_mask=None, past_key_value=None, cache_position=None, **kwargs):\n         bsz, q_len, _ = hidden_states.shape\n+\n         qkv = F.linear(hidden_states, attn.qkv_proj.weight, None)\n... (50 more diff lines truncated)",
+      "score": 1.116564,
+      "step_ms": 894.919,
+      "p95_ms": 898.821,
+      "tokens_s": 9153.9,
+      "mfu_pct": 50.03,
+      "peak_gib": 67.004,
+      "reserved_gib": 86.389,
+      "stage_ms": {
+        "forward_ms": 223.318,
+        "backward_ms": 620.659,
+        "clip_step_ms": 70.702
+      },
+      "verdicts": {
+        "audit": {
+          "steps": 6,
+          "ranks": 2,
+          "max_rel": {
+            "loss": 0.015623057275234041,
+            "grad_norm": 0.017839938497662022,
+            "before": 0.013875368643153427,
+            "after": 0.01927047357814159,
+            "grad": 1.7829977628635347,
+            "m": 0.6000407977087947,
+            "v": 0.16739318747720772
+          },
+          "max_abs": {
+            "loss": 0.3777122497558594,
+            "grad_norm": 0.9711761474609375,
+            "before": 4.3272972106933594e-05,
+            "after": 5.1915645599365234e-05,
+            "grad": 0.0003662109375,
+            "m": 3.2577190722804517e-07,
+            "v": 4.075739745701412e-11
+          }
+        },
+        "audit_state": {
+          "stage": "audit_step6",
+          "param_l2_rel": 1e-08,
+          "exp_avg_l2_rel": 0.00126569,
+          "param_cosine": 1.0,
+          "exp_avg_cosine": 0.99897436
+        },
+        "final_state": {
+          "stage": "final_step",
+          "param_l2_rel": 2.55e-06,
+          "exp_avg_l2_rel": 0.055724,
+          "param_cosine": 0.99999999,
+          "exp_avg_cosine": 0.99219048
+        },
+        "windows": {
+          "tier": "L2",
+          "max_window_loss_rel": 0.00334032,
+          "max_window_norm_rel": 0.20135211
+        }
+      },
+      "error": {},
+      "tokens_used": 21415,
+      "elapsed_s": 58.16,
+      "thinking_enabled": false,
+      "meta_version": 0,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r06",
+      "parent_ids": [
+        "r02_fix1",
+        "r05"
+      ],
+      "op_type": "crossover",
+      "code_file": "candidates/r06.py",
+      "code_sha256": "971446074de9fc479f9d573b7cb1a9cca9409735db9332dd37cf628b4a8b55e8",
+      "ast_meta": {
+        "bytes": 18227,
+        "lines": 541,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_local",
+          "_npu_fused_attention",
+          "_patch_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "improved",
+      "rationale": "融合 r02_fix1 与 r05 的互补优化：保留 qkv 物理合并（单 GEMM，严格先 q_norm/k_norm 后 RoPE、原生 GQA 直传 FA）与 gate/up 合并 + 原生 SwiGLU，采用 r05 修正后的 BNSD 布局顺序（先转置到 (B,N,S,D) 再应用 cos/sin，避免 aclnnRotaryPositionEmbeddingV2 维度错误），并保留 r02_fix1 的 8 层激活重计算与最后 6 层 reshard_after_forward=False 的显存/通信平衡策略。",
+      "diff_vs_parent": "--- candidates/r02_fix1.py\n+++ candidates/r06.py\n@@ -1,3 +1,3 @@\n-\"\"\"Optimized candidate for Ascend RSI v3 (parent_1 + qkv merge + reshard tuning).\n+\"\"\"Optimized candidate for Ascend RSI v3 (merged parent_1 + parent_2).\n \n Optimizations:\n@@ -7,13 +7,14 @@\n   - Physical merge of mlp.gate_proj + mlp.up_proj -> gate_up_proj (single GEMM)\n     + native fused SwiGLU (npu_swiglu, built-in C++ backward)\n-  - Physical merge of q_proj/k_proj/v_proj -> qkv_proj (single GEMM), with a\n-    custom attention forward preserving Qwen3 order: q_norm/k_norm then RoPE,\n-    and native GQA passed directly to npu_fusion_attention\n+  - Physical merge of q_proj/k_proj/v_proj -> qkv_proj (single GEMM), preserving\n+    Qwen3 order: q_norm/k_norm BEFORE RoPE, native GQA passed directly to FA\n+  - BNSD layout applied before RoPE so cos/sin (B,1,S,D) broadcast over heads\n   - FSDP2 forward/backward prefetch + force_sum_reduction_for_comms\n-  - Last layers keep reshard_after_forward=False to avoid redundant AllGather\n+  - Last layers reshard_after_forward=False to avoid redundant AllGather\n   - foreach-based global L2 gradient clipping (no per-tensor sync)\n   - Chunked cross-entropy with fused linear to avoid FP32 logits peak\n   - Fused AdamW via npu_apply_adam_w (beta^(t-1) semantics), with 1D norm\n-    params batched into a single contiguous buffer to cut kernel launches\n+    params batched into a single contiguous buffer (computed on independent\n+    buffers, then written back via torch._foreach_copy_ to avoid view+inplace)\n \"\"\"\n from __future__ import annotations\n@@ -172,9 +173,14 @@\n \n def _patch_attention(attn):\n+    \"\"\"Physically merge q_proj/k_proj/v_proj into a single qkv_proj GEMM.\n+\n+    Preserves Qwen3 semantics exactly:\n+      - q_norm / k_norm applied BEFORE RoPE\n+      - native GQA (32 Q heads, 8 KV heads) passed directly to FA\n+    \"\"\"\n     q_proj = getattr(attn, \"q_proj\", None)\n     k_proj = getattr(attn, \"k_proj\", None)\n     v_proj = getattr(attn, \"v_proj\", None)\n-    o_proj = getattr(attn, \"o_proj\", None)\n-    if q_proj is None or k_proj is None or v_proj is None or o_proj is None:\n+    if q_proj is None or k_proj is None or v_proj is None:\n         return\n \n@@ -183,14 +189,15 @@\n     num_kv_heads = cfg.num_key_value_heads\n     head_dim = attn.head_dim\n-    hidden = q_proj.in_features\n-\n-    q_out = num_heads * head_dim\n-    kv_out = num_kv_heads * head_dim\n-\n-    merged = nn.Linear(hidden, q_out + 2 * kv_out, bias=False)\n+\n+    q_out = q_proj.out_features\n+    k_out = k_proj.out_features\n+    v_out = v_proj.out_features\n+    in_features = q_proj.in_features\n+\n+    merged = nn.Linear(in_features, q_out + k_out + v_out, bias=False)\n     with torch.no_grad():\n         merged.weight[:q_out].copy_(q_proj.weight)\n-        merged.weight[q_out:q_out + kv_out].copy_(k_proj.weight)\n-        merged.weight[q_out + kv_out:].copy_(v_proj.weight)\n+        merged.weight[q_out:q_out + k_out].copy_(k_proj.weight)\n+        merged.weight[q_out + k_out:].copy_(v_proj.weight)\n     merged = merged.to(q_proj.weight.device, dtype=q_proj.weight.dtype)\n \n@@ -204,10 +211,11 @@\n     q_eps = getattr(q_norm, \"variance_epsilon\", getattr(q_norm, \"eps\", 1e-6)) if q_norm is not None else 1e-6\n     k_eps = getattr(k_norm, \"variance_epsilon\", getattr(k_norm, \"eps\", 1e-6)) if k_norm is not None else 1e-6\n-    scaling = getattr(attn, \"scaling\", 1.0 / (head_dim ** 0.5))\n-\n-    def _fwd(hidden_states, position_embeddings=None, attention_mask=None, **kwargs):\n+    scaling = getattr(attn, \"scaling\", head_dim ** -0.5)\n+\n+    def _fwd(hidden_states, position_embeddings=None, attention_mask=None, past_key_value=None, cache_position=None, **kwargs):\n         bsz, q_len, _ = hidden_states.shape\n+\n         qkv = F.linear(hidden_states, attn.qkv_proj.weight, None)\n... (39 more diff lines truncated)",
+      "score": 1.124794,
+      "step_ms": 888.371,
+      "p95_ms": 892.798,
+      "tokens_s": 9221.37,
+      "mfu_pct": 50.399,
+      "peak_gib": 69.851,
+      "reserved_gib": 89.242,
+      "stage_ms": {
+        "forward_ms": 223.629,
+        "backward_ms": 614.199,
+        "clip_step_ms": 90.823
+      },
+      "verdicts": {
+        "audit": {
+          "steps": 6,
+          "ranks": 2,
+          "max_rel": {
+            "loss": 0.015623057275234041,
+            "grad_norm": 0.017839938497662022,
+            "before": 0.013875368643153427,
+            "after": 0.01927047357814159,
+            "grad": 1.7829977628635347,
+            "m": 0.6000407977087947,
+            "v": 0.16739318747720772
+          },
+          "max_abs": {
+            "loss": 0.3777122497558594,
+            "grad_norm": 0.9711761474609375,
+            "before": 4.3272972106933594e-05,
+            "after": 5.1915645599365234e-05,
+            "grad": 0.0003662109375,
+            "m": 3.2577190722804517e-07,
+            "v": 4.075739745701412e-11
+          }
+        },
+        "audit_state": {
+          "stage": "audit_step6",
+          "param_l2_rel": 1e-08,
+          "exp_avg_l2_rel": 0.00126569,
+          "param_cosine": 1.0,
+          "exp_avg_cosine": 0.99897436
+        },
+        "final_state": {
+          "stage": "final_step",
+          "param_l2_rel": 2.55e-06,
+          "exp_avg_l2_rel": 0.055724,
+          "param_cosine": 0.99999999,
+          "exp_avg_cosine": 0.99219048
+        },
+        "windows": {
+          "tier": "L2",
+          "max_window_loss_rel": 0.00334032,
+          "max_window_norm_rel": 0.20135211
+        }
+      },
+      "error": {},
+      "tokens_used": 22732,
+      "elapsed_s": 59.65,
+      "thinking_enabled": false,
+      "meta_version": 1,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r07",
+      "parent_ids": [
+        "r05"
+      ],
+      "op_type": "mutate",
+      "code_file": "candidates/r07.py",
+      "code_sha256": "47fc2fa275bff99985f969c98d1a0787e591aa839a1c987c64092dfe47a2aaed",
+      "ast_meta": {
+        "bytes": 16279,
+        "lines": 488,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_local",
+          "_npu_fused_attention",
+          "_patch_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "p95_warn",
+      "rationale": "在 r05 基础上做三处低风险高收益改动：(1) 将 1D norm 参数的批量 AdamW 改为直接对每个 DTensor 本地视图调用 npu_apply_adam_w，彻底消除 cat + ForeachCopy 的 38ms 拷贝与额外显存；(2) 将激活重计算层数从 12 降到 8 以释放计算（当前 reserved 86.4GiB 有余量），并把 reshard_after_forward=False 的层数从 4 增到 6 减少反向前重复 AllGather；(3) 将 lm_head 分块 CE 的 chunk 从 1024 提升到 2048 减少重算循环次数，同时保持峰值显存安全。",
+      "diff_vs_parent": "--- candidates/r05.py\n+++ candidates/r07.py\n@@ -1,3 +1,3 @@\n-\"\"\"Optimized candidate for Ascend RSI v3 (merged parent_1 + parent_2).\n+\"\"\"Optimized candidate for Ascend RSI v3 (based on r05).\n \n Optimizations:\n@@ -11,10 +11,9 @@\n   - BNSD layout applied before RoPE so cos/sin (B,1,S,D) broadcast over heads\n   - FSDP2 forward/backward prefetch + force_sum_reduction_for_comms\n-  - Last layers reshard_after_forward=False to avoid redundant AllGather\n+  - Last 6 layers reshard_after_forward=False to avoid redundant AllGather\n   - foreach-based global L2 gradient clipping (no per-tensor sync)\n-  - Chunked cross-entropy with fused linear to avoid FP32 logits peak\n-  - Fused AdamW via npu_apply_adam_w (beta^(t-1) semantics), with 1D norm\n-    params batched into a single contiguous buffer (computed on independent\n-    buffers, then written back via torch._foreach_copy_ to avoid view+inplace)\n+  - Chunked cross-entropy with fused linear (chunk=2048) to avoid FP32 logits peak\n+  - Fused AdamW via npu_apply_adam_w (beta^(t-1) semantics), applied directly\n+    to each DTensor local view (no cat / ForeachCopy overhead)\n \"\"\"\n from __future__ import annotations\n@@ -295,6 +294,6 @@\n     layers = model.model.model.layers\n \n-    # Activation checkpointing for memory guard (12/36 layers)\n-    for i in range(12):\n+    # Activation checkpointing for memory guard (8/36 layers)\n+    for i in range(8):\n         layer = layers[i]\n         orig_fwd = layer.forward\n@@ -317,5 +316,5 @@\n             layer.set_modules_to_backward_prefetch(bwd_targets)\n         # Keep last few layers resident to avoid redundant AllGather before backward\n-        if i >= n_layers - 4:\n+        if i >= n_layers - 6:\n             layer.set_reshard_after_forward(False, recurse=False)\n         else:\n@@ -342,6 +341,6 @@\n \n         loss_sum = flat_h.new_zeros((), dtype=torch.float32)\n-        for start in range(0, total, 1024):\n-            end = min(start + 1024, total)\n+        for start in range(0, total, 2048):\n+            end = min(start + 2048, total)\n             hs, ys = flat_h[start:end], flat_y[start:end]\n             if torch.is_grad_enabled():\n@@ -395,4 +394,7 @@\n     passed values, so we pass beta^(t-1) to obtain beta^t bias correction\n     matching PyTorch AdamW.\n+\n+    Applied directly to each DTensor local view to avoid cat + ForeachCopy\n+    overhead (~38ms) and extra buffer memory.\n     \"\"\"\n     beta1, beta2 = opt.param_groups[0][\"betas\"]\n@@ -405,6 +407,4 @@\n     b2_pow = beta2 ** (t - 1)\n \n-    # Collect 1D norm params to batch into a single contiguous buffer.\n-    vec_items = []\n     with torch.no_grad():\n         for group in opt.param_groups:\n@@ -414,7 +414,4 @@\n                 state = opt.state[p]\n                 if \"exp_avg\" not in state:\n-                    continue\n-                if p.dim() == 1:\n-                    vec_items.append((p, state))\n                     continue\n                 g = _local(p.grad)\n@@ -439,54 +436,4 @@\n                     state[\"step\"].add_(1)\n \n-        # Batched update for 1D norm parameters.\n-        if vec_items:\n-            ws, ms, vs, gs = [], [], [], []\n-            for p, state in vec_items:\n-                g = _local(p.grad)\n-                w = _local(p)\n-                m = _local(state[\"exp_avg\"])\n... (45 more diff lines truncated)",
+      "score": 0.376405,
+      "step_ms": 2654.676,
+      "p95_ms": 4116.616,
+      "tokens_s": 3085.88,
+      "mfu_pct": 16.866,
+      "peak_gib": 71.002,
+      "reserved_gib": 89.945,
+      "stage_ms": {
+        "forward_ms": 368.601,
+        "backward_ms": 1604.867,
+        "clip_step_ms": 68.667
+      },
+      "verdicts": {
+        "audit": {
+          "steps": 6,
+          "ranks": 2,
+          "max_rel": {
+            "loss": 0.01473867373710662,
+            "grad_norm": 0.015552223513177933,
+            "before": 0.021747548373174767,
+            "after": 0.03517564297943936,
+            "grad": 1.7972665148063782,
+            "m": 0.6000407038346373,
+            "v": 0.1493604403404124
+          },
+          "max_abs": {
+            "loss": 0.35633087158203125,
+            "grad_norm": 0.8446693420410156,
+            "before": 4.653632640838623e-05,
+            "after": 5.231238901615143e-05,
+            "grad": 0.0003509521484375,
+            "m": 4.341127350926399e-07,
+            "v": 1.654920644966751e-11
+          }
+        },
+        "audit_state": {
+          "stage": "audit_step6",
+          "param_l2_rel": 1e-08,
+          "exp_avg_l2_rel": 0.00115942,
+          "param_cosine": 1.0,
+          "exp_avg_cosine": 0.99903806
+        },
+        "final_state": {
+          "stage": "final_step",
+          "param_l2_rel": 3.46e-06,
+          "exp_avg_l2_rel": 0.05706163,
+          "param_cosine": 1.0,
+          "exp_avg_cosine": 0.99389344
+        },
+        "windows": {
+          "tier": "L2",
+          "max_window_loss_rel": 0.00150322,
+          "max_window_norm_rel": 0.09358544
+        }
+      },
+      "error": {},
+      "tokens_used": 15398,
+      "elapsed_s": 82.05,
+      "thinking_enabled": false,
+      "meta_version": 1,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r08",
+      "parent_ids": [
+        "r04_fix1"
+      ],
+      "op_type": "mutate",
+      "code_file": "candidates/r08.py",
+      "code_sha256": "4b424c815e04a3179e16a8b439164442a86554c117528fdf99564e56775e4e2f",
+      "ast_meta": {
+        "bytes": 16159,
+        "lines": 486,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_local",
+          "_npu_fused_attention",
+          "_patch_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "runtime_error",
+      "rationale": "在 r04_fix1 基础上做三处低风险高收益改动：(1) 将 1D norm 参数的批量 AdamW 改为直接对每个 DTensor 本地视图调用 npu_apply_adam_w，彻底消除 cat + ForeachCopy 的 ~38ms 拷贝与额外显存；(2) 将激活重计算层数从 12 降到 4（显存余量充足，减少重算开销）；(3) 将最后 6 层设为 reshard_after_forward=False 以进一步减少反向前重复 AllGather。",
+      "diff_vs_parent": "--- candidates/r04_fix1.py\n+++ candidates/r08.py\n@@ -13,7 +13,6 @@\n   - foreach-based global L2 gradient clipping (no per-tensor sync)\n   - Chunked cross-entropy with fused linear to avoid FP32 logits peak\n-  - Fused AdamW via npu_apply_adam_w (beta^(t-1) semantics), with 1D norm\n-    params batched into a single contiguous buffer (computed on independent\n-    buffers, then written back via torch._foreach_copy_ to avoid view+inplace)\n+  - Fused AdamW via npu_apply_adam_w (beta^(t-1) semantics), applied directly\n+    to each DTensor local view (no cat/ForeachCopy overhead)\n \"\"\"\n from __future__ import annotations\n@@ -294,6 +293,6 @@\n     layers = model.model.model.layers\n \n-    # Activation checkpointing for memory guard (12/36 layers)\n-    for i in range(12):\n+    # Activation checkpointing for memory guard (4/36 layers)\n+    for i in range(4):\n         layer = layers[i]\n         orig_fwd = layer.forward\n@@ -316,5 +315,5 @@\n             layer.set_modules_to_backward_prefetch(bwd_targets)\n         # Keep last few layers resident to avoid redundant AllGather before backward\n-        if i >= n_layers - 4:\n+        if i >= n_layers - 6:\n             layer.set_reshard_after_forward(False, recurse=False)\n         else:\n@@ -394,4 +393,6 @@\n     passed values, so we pass beta^(t-1) to obtain beta^t bias correction\n     matching PyTorch AdamW.\n+\n+    Applied directly to each DTensor local view (no cat/ForeachCopy).\n     \"\"\"\n     beta1, beta2 = opt.param_groups[0][\"betas\"]\n@@ -404,6 +405,4 @@\n     b2_pow = beta2 ** (t - 1)\n \n-    # Collect 1D norm params to batch into a single contiguous buffer.\n-    vec_items = []\n     with torch.no_grad():\n         for group in opt.param_groups:\n@@ -413,7 +412,4 @@\n                 state = opt.state[p]\n                 if \"exp_avg\" not in state:\n-                    continue\n-                if p.dim() == 1:\n-                    vec_items.append((p, state))\n                     continue\n                 g = _local(p.grad)\n@@ -438,54 +434,4 @@\n                     state[\"step\"].add_(1)\n \n-        # Batched update for 1D norm parameters.\n-        if vec_items:\n-            ws, ms, vs, gs = [], [], [], []\n-            for p, state in vec_items:\n-                g = _local(p.grad)\n-                w = _local(p)\n-                m = _local(state[\"exp_avg\"])\n-                v = _local(state[\"exp_avg_sq\"])\n-                ws.append(w)\n-                ms.append(m)\n-                vs.append(v)\n-                gs.append(g)\n-\n-            w_buf = torch.cat([x.reshape(-1) for x in ws])\n-            m_buf = torch.cat([x.reshape(-1) for x in ms])\n-            v_buf = torch.cat([x.reshape(-1) for x in vs])\n-            g_buf = torch.cat([x.reshape(-1) for x in gs])\n-\n-            torch_npu.npu_apply_adam_w(\n-                b1_pow,\n-                b2_pow,\n-                lr,\n-                wd,\n-                beta1,\n-                beta2,\n-                eps,\n-                g_buf,\n... (25 more diff lines truncated)",
+      "score": null,
+      "step_ms": null,
+      "p95_ms": null,
+      "tokens_s": null,
+      "mfu_pct": null,
+      "peak_gib": null,
+      "reserved_gib": null,
+      "stage_ms": {},
+      "verdicts": {},
+      "error": {
+        "kind": "runtime_error",
+        "message": "resident worker exited unexpectedly (rc=1)",
+        "traceback": "ocessing/api.py:984] failed (exitcode: -15) local_rank: 0 (pid: 779316) of binary: /usr/local/python3.12.16/bin/python3\nTraceback (most recent call last):\n  File \"/usr/local/python3.12.16/bin/torchrun\", line 6, in <module>\n    sys.exit(main())\n             ^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/elastic/multiprocessing/errors/__init__.py\", line 362, in wrapper\n    return f(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/run.py\", line 991, in main\n    run(args)\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/run.py\", line 982, in run\n    elastic_launch(\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/launcher/api.py\", line 170, in __call__\n    return launch_agent(self._config, self._entrypoint, list(args))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/launcher/api.py\", line 317, in launch_agent\n    raise ChildFailedError(\ntorch.distributed.elastic.multiprocessing.errors.ChildFailedError: \n========================================================\nrsi_v3.harness FAILED\n--------------------------------------------------------\nFailures:\n[1]:\n  time      : 2026-12-29_12:46:05\n  host      : h30085347\n  rank      : 1 (local_rank: 1)\n  exitcode  : -15 (pid: 779317)\n  error_file: <N/A>\n  traceback : Signal 15 (SIGTERM) received by PID 779317\n--------------------------------------------------------\nRoot Cause (first observed failure):\n[0]:\n  time      : 2026-12-29_12:46:04\n  host      : h30085347\n  rank      : 0 (local_rank: 0)\n  exitcode  : -15 (pid: 779316)\n  error_file: <N/A>\n  traceback : Signal 15 (SIGTERM) received by PID 779316\n========================================================\n[ERROR] 2026-12-29-12:46:10 (PID:779300, Device:-1, RankID:-1) ERR99999 UNKNOWN applicaiton exception\n"
+      },
+      "tokens_used": 15421,
+      "elapsed_s": 94.56,
+      "thinking_enabled": false,
+      "meta_version": 1,
+      "dyn_profiled": false
+    }
+  ],
+  "holdout_confirmation": {
+    "seed": 8123,
+    "confirmed": true,
+    "forward_gain_pct": 69.686,
+    "reverse_gain_pct": 67.596,
+    "combined_gain_pct": 68.641,
+    "base_step_ms": 1499.189,
+    "cand_step_ms": 888.982,
+    "base_tokens_s": 5464.49,
+    "cand_tokens_s": 9215.03,
+    "base_mfu_pct": 29.866,
+    "cand_mfu_pct": 50.364,
+    "base_p95_ms": 1758.439,
+    "cand_p95_ms": 892.307,
+    "cand_peak_gib": 69.851,
+    "cand_file": "r06.py",
+    "cand_verdicts": {
+      "audit": {
+        "steps": 6,
+        "ranks": 2,
+        "max_rel": {
+          "loss": 0.013503792989476071,
+          "grad_norm": 0.13900336709035857,
+          "before": 0.07606524394539196,
+          "after": 0.07606524394539196,
+          "grad": 1.8511627906976744,
+          "m": 1.6866848084844843,
+          "v": 0.7864055490402846
+        },
+        "max_abs": {
+          "loss": 0.3871421813964844,
+          "grad_norm": 3.1026643437237986,
+          "before": 0.00030665285885334015,
+          "after": 0.0004381909966468811,
+          "grad": 0.0013427734375,
+          "m": 1.3731869330513291e-06,
+          "v": 9.4352081703164e-11
+        }
+      },
+      "audit_state": {
+        "stage": "audit_step6",
+        "param_l2_rel": 1.2e-07,
+        "exp_avg_l2_rel": 0.00882963,
+        "param_cosine": 1.0,
+        "exp_avg_cosine": 0.99694806
+      },
+      "final_state": {
+        "stage": "final_step",
+        "param_l2_rel": 1.026e-05,
+        "exp_avg_l2_rel": 0.1258191,
+        "param_cosine": 0.99999997,
+        "exp_avg_cosine": 0.56084192
+      },
+      "windows": {
+        "tier": "L2",
+        "max_window_loss_rel": 0.06119285,
+        "max_window_norm_rel": 2.92057742
+      }
+    }
+  }
+}

@@ -85,6 +85,16 @@ def chat_completion(
 
     msg = data["choices"][0]["message"]
     content = msg.get("content") or ""
+    # Auto-fallback when reasoning_content exhausts max_tokens and leaves content empty
+    if (not isinstance(content, str) or not content.strip()) and not disable_thinking:
+        body_no_think = dict(body, thinking={"type": "disabled"})
+        try:
+            data = _send(body_no_think)
+            msg = data["choices"][0]["message"]
+            content = msg.get("content") or ""
+            disable_thinking = True
+        except Exception:
+            pass
     if not isinstance(content, str) or not content.strip() or key in content:
         raise ValueError("Invalid or unsafe LLM response content")
     raw_usage = data.get("usage") or {}

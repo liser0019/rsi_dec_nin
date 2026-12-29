@@ -1,0 +1,60 @@
+{
+  "seed": 8123,
+  "confirmed": true,
+  "forward_gain_pct": 69.686,
+  "reverse_gain_pct": 67.596,
+  "combined_gain_pct": 68.641,
+  "base_step_ms": 1499.189,
+  "cand_step_ms": 888.982,
+  "base_tokens_s": 5464.49,
+  "cand_tokens_s": 9215.03,
+  "base_mfu_pct": 29.866,
+  "cand_mfu_pct": 50.364,
+  "base_p95_ms": 1758.439,
+  "cand_p95_ms": 892.307,
+  "cand_peak_gib": 69.851,
+  "cand_file": "r06.py",
+  "cand_verdicts": {
+    "audit": {
+      "steps": 6,
+      "ranks": 2,
+      "max_rel": {
+        "loss": 0.013503792989476071,
+        "grad_norm": 0.13900336709035857,
+        "before": 0.07606524394539196,
+        "after": 0.07606524394539196,
+        "grad": 1.8511627906976744,
+        "m": 1.6866848084844843,
+        "v": 0.7864055490402846
+      },
+      "max_abs": {
+        "loss": 0.3871421813964844,
+        "grad_norm": 3.1026643437237986,
+        "before": 0.00030665285885334015,
+        "after": 0.0004381909966468811,
+        "grad": 0.0013427734375,
+        "m": 1.3731869330513291e-06,
+        "v": 9.4352081703164e-11
+      }
+    },
+    "audit_state": {
+      "stage": "audit_step6",
+      "param_l2_rel": 1.2e-07,
+      "exp_avg_l2_rel": 0.00882963,
+      "param_cosine": 1.0,
+      "exp_avg_cosine": 0.99694806
+    },
+    "final_state": {
+      "stage": "final_step",
+      "param_l2_rel": 1.026e-05,
+      "exp_avg_l2_rel": 0.1258191,
+      "param_cosine": 0.99999997,
+      "exp_avg_cosine": 0.56084192
+    },
+    "windows": {
+      "tier": "L2",
+      "max_window_loss_rel": 0.06119285,
+      "max_window_norm_rel": 2.92057742
+    }
+  }
+}

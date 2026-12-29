@@ -1,0 +1,59 @@
+{
+  "step_trace_ms": {
+    "Computing": 885.918,
+    "Communication": 790.191,
+    "Communication(Not Overlapped)": 106.923,
+    "Free": 10.642
+  },
+  "wall_shares_pct": {
+    "computing_pct": 88.28,
+    "unoverlapped_comm_pct": 10.66,
+    "free_host_bubble_pct": 1.06
+  },
+  "top_ops_ms": [
+    {
+      "op": "MatMulV3",
+      "ms": 515.498
+    },
+    {
+      "op": "Mul",
+      "ms": 89.087
+    },
+    {
+      "op": "ApplyAdamW",
+      "ms": 44.16
+    },
+    {
+      "op": "Add",
+      "ms": 37.325
+    },
+    {
+      "op": "ForeachCopy",
+      "ms": 35.243
+    },
+    {
+      "op": "Cast",
+      "ms": 31.604
+    },
+    {
+      "op": "Transpose",
+      "ms": 24.455
+    },
+    {
+      "op": "FlashAttentionScoreGrad",
+      "ms": 20.799
+    },
+    {
+      "op": "SplitV",
+      "ms": 20.182
+    },
+    {
+      "op": "ChunkCat",
+      "ms": 18.644
+    }
+  ],
+  "captured_at_round": "seed",
+  "captured_score": 1.0,
+  "captured_mfu_pct": 44.859,
+  "trigger_reason": "baseline_seed_profile"
+}

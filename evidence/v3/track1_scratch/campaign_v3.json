@@ -1,0 +1,1508 @@
+{
+  "version": "rsi-v3-code",
+  "config": {
+    "rounds": 10,
+    "meta_stages": 2,
+    "batch": 2,
+    "grad_accum": 1,
+    "seq": 2048,
+    "dataset": "corpus",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "thinking": false,
+    "seed_code": "rsi_v3/seeds/plain_baseline.py",
+    "memory_limit_gib": 91.75
+  },
+  "strategy_final": {
+    "version": 1,
+    "crossover_prob": 0.3,
+    "max_repairs": 2,
+    "temperature": 0.25,
+    "playbook": "1. 优先解决未掩盖通信（35.6%）：在r03_fix1基础上，将FSDP2的all-gather与backward计算重叠，使用torch.distributed的异步预取或手动调度，避免在forward中触发全量all-gather（如r03_fix1已修复的cat问题）。\n2. 针对Mul/Add/Cast/RealDiv/Lerp等碎片算子（合计约240ms），优先使用昇腾内置融合算子（如npu_rms_norm、npu_swiglu）替代自定义实现，并严格验证反向梯度与PyTorch一致（参考r04/r05的梯度偏差教训）。\n3. 修复npu_apply_adam_w的beta幂次语义：传入beta^(t-1)而非beta^t，确保偏差修正与PyTorch AdamW一致（r05_fix1根因）。\n4. 每次改动只引入一个融合算子，并立即用verify_failed检查梯度一致性，避免叠加多个未验证改动导致调试困难。\n5. 保持reserved_gib低于91.75 GiB，当前r03_fix1为81.6 GiB，可适度增加激活重计算以换取更大batch或通信重叠。",
+    "diagnosis": "上一阶段有效探索率仅10%，5次修复仅1次成功，主要因自定义融合算子（npu_add_rms_norm、npu_apply_adam_w）的梯度语义与PyTorch不一致导致验证失败；同时未掩盖通信仍占35.6%，逐元素算子碎片化严重。"
+  },
+  "meta_evolution": [
+    {
+      "stage": 0,
+      "strategy": {
+        "version": 0,
+        "crossover_prob": 0.25,
+        "max_repairs": 1,
+        "temperature": 0.3,
+        "playbook": "1. 优先解决 Profiler 占比最高的前两大瓶颈（如未掩盖通信与算子发射碎片）；\n2. 每次改动保持代码清晰、可验证，避免一次性叠加过多未经验证的复杂自定义 kernel；\n3. 密切关注 reserved_gib 距离 91.75 GiB 的余量，合理平衡激活重计算与显存占用。",
+        "diagnosis": "initial_strategy"
+      },
+      "telemetry": {
+        "nodes_evaluated": 10,
+        "valid_rate": 0.1,
+        "improved_count": 1,
+        "oom_count": 0,
+        "compile_or_syntax_errors": 1,
+        "verify_failures": 2,
+        "repair_attempts": 5,
+        "repair_successes": 1,
+        "triton_kernel_attempts": 0,
+        "total_tokens": 113478,
+        "best_mfu_pct": 40.389,
+        "mfu_gain_pct": 10.602,
+        "mfu_gain_per_10k_tokens": 0.934
+      },
+      "next_strategy": {
+        "version": 1,
+        "crossover_prob": 0.3,
+        "max_repairs": 2,
+        "temperature": 0.25,
+        "playbook": "1. 优先解决未掩盖通信（35.6%）：在r03_fix1基础上，将FSDP2的all-gather与backward计算重叠，使用torch.distributed的异步预取或手动调度，避免在forward中触发全量all-gather（如r03_fix1已修复的cat问题）。\n2. 针对Mul/Add/Cast/RealDiv/Lerp等碎片算子（合计约240ms），优先使用昇腾内置融合算子（如npu_rms_norm、npu_swiglu）替代自定义实现，并严格验证反向梯度与PyTorch一致（参考r04/r05的梯度偏差教训）。\n3. 修复npu_apply_adam_w的beta幂次语义：传入beta^(t-1)而非beta^t，确保偏差修正与PyTorch AdamW一致（r05_fix1根因）。\n4. 每次改动只引入一个融合算子，并立即用verify_failed检查梯度一致性，避免叠加多个未验证改动导致调试困难。\n5. 保持reserved_gib低于91.75 GiB，当前r03_fix1为81.6 GiB，可适度增加激活重计算以换取更大batch或通信重叠。",
+        "diagnosis": "上一阶段有效探索率仅10%，5次修复仅1次成功，主要因自定义融合算子（npu_add_rms_norm、npu_apply_adam_w）的梯度语义与PyTorch不一致导致验证失败；同时未掩盖通信仍占35.6%，逐元素算子碎片化严重。"
+      },
+      "meta_llm": {
+        "usage": {
+          "prompt_tokens": 2003,
+          "completion_tokens": 387,
+          "total_tokens": 2390
+        },
+        "changed": true,
+        "diagnosis": "上一阶段有效探索率仅10%，5次修复仅1次成功，主要因自定义融合算子（npu_add_rms_norm、npu_apply_adam_w）的梯度语义与PyTorch不一致导致验证失败；同时未掩盖通信仍占35.6%，逐元素算子碎片化严重。"
+      }
+    },
+    {
+      "stage": 1,
+      "strategy": {
+        "version": 1,
+        "crossover_prob": 0.3,
+        "max_repairs": 2,
+        "temperature": 0.25,
+        "playbook": "1. 优先解决未掩盖通信（35.6%）：在r03_fix1基础上，将FSDP2的all-gather与backward计算重叠，使用torch.distributed的异步预取或手动调度，避免在forward中触发全量all-gather（如r03_fix1已修复的cat问题）。\n2. 针对Mul/Add/Cast/RealDiv/Lerp等碎片算子（合计约240ms），优先使用昇腾内置融合算子（如npu_rms_norm、npu_swiglu）替代自定义实现，并严格验证反向梯度与PyTorch一致（参考r04/r05的梯度偏差教训）。\n3. 修复npu_apply_adam_w的beta幂次语义：传入beta^(t-1)而非beta^t，确保偏差修正与PyTorch AdamW一致（r05_fix1根因）。\n4. 每次改动只引入一个融合算子，并立即用verify_failed检查梯度一致性，避免叠加多个未验证改动导致调试困难。\n5. 保持reserved_gib低于91.75 GiB，当前r03_fix1为81.6 GiB，可适度增加激活重计算以换取更大batch或通信重叠。",
+        "diagnosis": "上一阶段有效探索率仅10%，5次修复仅1次成功，主要因自定义融合算子（npu_add_rms_norm、npu_apply_adam_w）的梯度语义与PyTorch不一致导致验证失败；同时未掩盖通信仍占35.6%，逐元素算子碎片化严重。"
+      },
+      "telemetry": {
+        "nodes_evaluated": 9,
+        "valid_rate": 0.3333,
+        "improved_count": 2,
+        "oom_count": 0,
+        "compile_or_syntax_errors": 0,
+        "verify_failures": 2,
+        "repair_attempts": 4,
+        "repair_successes": 0,
+        "triton_kernel_attempts": 0,
+        "total_tokens": 124391,
+        "best_mfu_pct": 44.788,
+        "mfu_gain_pct": 15.001,
+        "mfu_gain_per_10k_tokens": 1.206
+      },
+      "pareto_accepted": true,
+      "pareto_decision": "promote_mfu_frontier(40.39->44.79)"
+    }
+  ],
+  "dynamic_profiles": [
+    {
+      "step_trace_ms": {
+        "Computing": 943.479,
+        "Communication": 724.326,
+        "Communication(Not Overlapped)": 547.413,
+        "Free": 46.915
+      },
+      "wall_shares_pct": {
+        "computing_pct": 61.35,
+        "unoverlapped_comm_pct": 35.6,
+        "free_host_bubble_pct": 3.05
+      },
+      "top_ops_ms": [
+        {
+          "op": "MatMulV3",
+          "ms": 503.024
+        },
+        {
+          "op": "Mul",
+          "ms": 81.525
+        },
+        {
+          "op": "Add",
+          "ms": 73.168
+        },
+        {
+          "op": "ForeachCopy",
+          "ms": 36.46
+        },
+        {
+          "op": "Addcdiv",
+          "ms": 24.23
+        },
+        {
+          "op": "Cast",
+          "ms": 22.867
+        },
+        {
+          "op": "RealDiv",
+          "ms": 22.291
+        },
+        {
+          "op": "FlashAttentionScoreGrad",
+          "ms": 20.662
+        },
+        {
+          "op": "SplitV",
+          "ms": 20.099
+        },
+        {
+          "op": "Lerp",
+          "ms": 19.299
+        }
+      ],
+      "captured_at_round": "seed",
+      "captured_score": 1.0,
+      "captured_mfu_pct": 29.787,
+      "trigger_reason": "baseline_seed_profile"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "seed",
+      "parent_ids": [],
+      "op_type": "seed",
+      "code_file": "candidates/seed.py",
+      "code_sha256": "51ce1a55723237693c954ae5b708e5a2af11ff3783f61d672bbbae010accfb9c",
+      "ast_meta": {
+        "bytes": 4190,
+        "lines": 104,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "fsdp_turbo.training.clip_grads",
+          "torch",
+          "torch.nn.functional",
+          "torch.utils.checkpoint"
+        ],
+        "functions": [
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "baseline",
+      "rationale": "初始未优化基线源码（无融合算子、无通信预取）",
+      "diff_vs_parent": "",
+      "score": 1.0,
+      "step_ms": 1503.09,
+      "p95_ms": 1530.485,
+      "tokens_s": 5450.11,
+      "mfu_pct": 29.787,
+      "peak_gib": 67.84,
+      "reserved_gib": 86.973,
+      "stage_ms": {
+        "forward_ms": 255.747,
+        "backward_ms": 1124.658,
+        "clip_step_ms": 136.749
+      },
+      "verdicts": {},
+      "error": {},
+      "tokens_used": 0,
+      "elapsed_s": 83.5,
+      "thinking_enabled": true,
+      "meta_version": 0,
+      "dyn_profiled": true
+    },
+    {
+      "id": "r01",
+      "parent_ids": [
+        "seed"
+      ],
+      "op_type": "mutate",
+      "code_file": "candidates/r01.py",
+      "code_sha256": "ca3b5a2c5b3d8a7ea50bac523da2e001219bf224447b6a3a1d00821459dc8421",
+      "ast_meta": {
+        "bytes": 12506,
+        "lines": 356,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary_pos_emb",
+          "_fused_adamw_step",
+          "_fused_add_rmsnorm",
+          "_get_causal_mask",
+          "_npu_attention_forward",
+          "_patch_decoder_layer",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "contract_error",
+      "rationale": "基线瓶颈在未掩盖通信(35.6%)与大量碎片化逐元素算子(Mul/Add/Cast/RealDiv/Lerp 合计约 240ms)。本次在保持参数量与数值语义不变的前提下：合并 gate/up 为单 GEMM+SwiGLU、注册 npu_fusion_attention 与融合 RoPE/RMSNorm、用 npu_add_rms_norm 融合残差、开启 FSDP2 前反向预取与 sum-reduction 通信、用 npu_apply_adam_w 融合优化器并批量 foreach 裁剪，显著压缩算子发射与通信暴露时间。",
+      "diff_vs_parent": "--- candidates/seed.py\n+++ candidates/r01.py\n@@ -1,36 +1,203 @@\n-\"\"\"Plain baseline candidate for Ascend RSI v3 (from-scratch code-level evolution seed).\n-\n-Contains ZERO pre-built operator fusions, ZERO FSDP prefetch, ZERO custom Triton kernels,\n-and ZERO fused optimizer logic. Uses only minimal activation checkpointing (18/36 layers)\n-and 512-token chunked cross-entropy so batch=2 fits within 91.75 GiB HBM on 2x Ascend 950DT.\n-\n-The RSI agent may freely edit this entire file — rewriting model setup, FSDP2 hooks,\n-module forward methods, custom autograd functions, Triton-Ascend kernels, loss computation,\n-gradient clipping, and optimizer step — subject only to the immutable judge contract:\n-  1. setup_model(network, fsdp_cfg, device, rank) -> (fsdp_model, optimizer)\n-     - Must preserve exact total parameter count (8,190,735,360) and 2-rank sharding\n-     - Optimizer must implement standard decoupled AdamW (lr=3e-4, betas=(0.9,0.95), eps=1e-8, wd=0.1)\n-  2. compute_loss(model, x, y) -> scalar_loss_tensor\n-     - Must compute exact mean causal cross-entropy over all tokens in (x, y)\n-  3. clip_and_step(model, opt, max_norm=1.0, return_norm=True) -> float\n-     - Must clip global L2 gradient norm to max_norm=1.0, apply AdamW update, zero grads, call model.on_step_end()\n-     - Must return true Python float pre-clip global L2 norm when return_norm=True\n-\"\"\"\n from __future__ import annotations\n \n import torch\n+import torch.nn as nn\n import torch.nn.functional as F\n from torch.utils.checkpoint import checkpoint as grad_checkpoint\n+\n+import torch_npu\n from fsdp_turbo.fsdp_turbo import FSDPTurbo\n-from fsdp_turbo.training.clip_grads import clip_grad_norm\n-\n-\n+\n+from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS\n+import transformers.models.qwen3.modeling_qwen3 as qwen3_mod\n+\n+\n+# ---------------------------------------------------------------------------\n+# 1. Fused attention (npu_fusion_attention) registered into transformers\n+# ---------------------------------------------------------------------------\n+_MASK_CACHE = {}\n+\n+\n+def _get_causal_mask(device, n):\n+    key = (str(device), n)\n+    m = _MASK_CACHE.get(key)\n+    if m is None:\n+        m = torch.triu(torch.ones((n, n), device=device, dtype=torch.bool), diagonal=1)\n+        _MASK_CACHE[key] = m\n+    return m\n+\n+\n+def _npu_attention_forward(module, query, key, value, attention_mask=None, *,\n+                           scaling=None, dropout=0.0, is_causal=True, **kwargs):\n+    # query/key/value: [B, H, S, D]\n+    b, h, s, d = query.shape\n+    q = query.contiguous()\n+    k = key.contiguous()\n+    v = value.contiguous()\n+    mask = _get_causal_mask(q.device, s) if is_causal else None\n+    out = torch_npu.npu_fusion_attention(\n+        q, k, v, h, \"BNSD\",\n+        pse=None, padding_mask=None,\n+        atten_mask=mask,\n+        actual_seq_qlen=None, actual_seq_kvlen=None,\n+        scale=scaling,\n+        keep_prob=1.0 - dropout,\n+        inner_precise=0,\n+        sparse_mode=3 if is_causal else 0,\n+    )[0]\n+    out = out.transpose(1, 2)\n+    return out, None\n+\n+\n+ALL_ATTENTION_FUNCTIONS.register(\"npu_fa\", _npu_attention_forward)\n+\n+\n+# ---------------------------------------------------------------------------\n+# 2. Fused RoPE via npu_rotary_mul with custom autograd\n... (263 more diff lines truncated)",
+      "score": null,
+      "step_ms": null,
+      "p95_ms": null,
+      "tokens_s": null,
+      "mfu_pct": null,
+      "peak_gib": null,
+      "reserved_gib": null,
+      "stage_ms": {},
+      "verdicts": {},
+      "error": {
+        "rank": 0,
+        "kind": "contract_error",
+        "exc_type": "ValueError",
+        "message": "contract violation: sharded params 3189398016*2 != expected 8190735360",
+        "traceback": "Traceback (most recent call last):\n  File \"/home/h30085347/ascend_rsi/rsi_v2/rsi_v3/harness.py\", line 492, in main\n    _run_one_candidate(\n  File \"/home/h30085347/ascend_rsi/rsi_v2/rsi_v3/harness.py\", line 136, in _run_one_candidate\n    shard_size = verify_model_and_optimizer_contract(model, opt, expected_nparams=expected_nparams)\n                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/h30085347/ascend_rsi/rsi_v2/rsi_v3/judge.py\", line 54, in verify_model_and_optimizer_contract\n    raise ValueError(f\"contract violation: sharded params {shard_size}*2 != expected {expected_nparams}\")\nValueError: contract violation: sharded params 3189398016*2 != expected 8190735360\n"
+      },
+      "tokens_used": 7903,
+      "elapsed_s": 87.57,
+      "thinking_enabled": false,
+      "meta_version": 0,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r01_fix1",
+      "parent_ids": [
+        "r01"
+      ],
+      "op_type": "repair",
+      "code_file": "candidates/r01_fix1.py",
+      "code_sha256": "4f1f0a84e2da37f8a875d2da4f08ec5100a19bf6e0e33ff282808155dce7ed89",
+      "ast_meta": {
+        "bytes": 12268,
+        "lines": 345,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary_pos_emb",
+          "_fused_adamw_step",
+          "_fused_add_rmsnorm",
+          "_get_causal_mask",
+          "_npu_attention_forward",
+          "_patch_decoder_layer",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "runtime_error",
+      "rationale": "根因是 _MergedGateUp 把 gate_proj/up_proj 作为子模块挂在 mlp 下，但 Qwen3MLP.forward 仍按 mlp.gate_proj/mlp.up_proj 调用，且 FSDPTurbo 包装后参数注册路径变化导致部分参数未被纳入分片（shard 3189398016*2 远小于 8190735360）。修复：改为在 FSDP 包装前把 gate_proj 与 up_proj 的权重物理拼接为单个 nn.Linear(4096,24576) 并替换 mlp.gate_proj/up_proj 的调用路径（保持参数量不变），同时保留其余融合优化。",
+      "diff_vs_parent": "--- candidates/r01.py\n+++ candidates/r01_fix1.py\n@@ -30,5 +30,4 @@\n def _npu_attention_forward(module, query, key, value, attention_mask=None, *,\n                            scaling=None, dropout=0.0, is_causal=True, **kwargs):\n-    # query/key/value: [B, H, S, D]\n     b, h, s, d = query.shape\n     q = query.contiguous()\n@@ -94,15 +93,11 @@\n     def backward(ctx, grad_out, grad_summed):\n         summed, weight, rstd = ctx.saved_tensors\n-        # grad wrt summed: from both outputs\n         g = grad_out\n         if grad_summed is not None:\n             g = g + grad_summed\n-        # d(summed) = g + d(rmsnorm)\n         x_f = summed.float()\n         w_f = weight.float()\n         r = rstd.float()\n         g_f = g.float()\n-        # y = x * r * w ; dy/dx\n-        # grad_x = r*w*g - (r^3 * x * sum(g*w*x)) / N\n         n = x_f.shape[-1]\n         gw = g_f * w_f\n@@ -112,5 +107,4 @@\n         grad_x = grad_x.to(summed.dtype)\n         grad_w = grad_w.to(weight.dtype)\n-        # residual grad = grad wrt summed (identity path)\n         grad_res = g\n         return grad_x, grad_res, grad_w, None\n@@ -122,16 +116,19 @@\n \n # ---------------------------------------------------------------------------\n-# 4. Merged gate/up projection + SwiGLU\n-# ---------------------------------------------------------------------------\n-class _MergedGateUp(nn.Module):\n+# 4. Merged gate/up projection + SwiGLU (physical single Linear, param count preserved)\n+# ---------------------------------------------------------------------------\n+class _MergedGateUpLinear(nn.Module):\n+    \"\"\"Single Linear(4096 -> 24576) holding [gate; up] weights, followed by npu_swiglu.\"\"\"\n+\n     def __init__(self, gate_proj, up_proj):\n         super().__init__()\n-        self.gate_proj = gate_proj\n-        self.up_proj = up_proj\n+        with torch.no_grad():\n+            w = torch.cat([gate_proj.weight.data, up_proj.weight.data], dim=0).contiguous()\n+        self.weight = nn.Parameter(w)\n+        self.out_features = w.shape[0]\n+        self.in_features = w.shape[1]\n \n     def forward(self, x):\n-        g = self.gate_proj(x)\n-        u = self.up_proj(x)\n-        cat = torch.cat([g, u], dim=-1)\n+        cat = F.linear(x, self.weight, None)\n         return torch_npu.npu_swiglu(cat, dim=-1)\n \n@@ -141,16 +138,12 @@\n # ---------------------------------------------------------------------------\n def _patch_decoder_layer(layer):\n-    orig_forward = layer.forward\n-\n     def _fused_forward(hidden_states, attention_mask=None, position_ids=None,\n                        past_key_values=None, use_cache=False, cache_position=None,\n                        position_embeddings=None, **kwargs):\n         residual = hidden_states\n-        # input layernorm fused with residual add\n         normed, hidden_states = _fused_add_rmsnorm(\n             hidden_states, residual, layer.input_layernorm.weight,\n             layer.input_layernorm.variance_epsilon,\n         )\n-        # attention\n         attn_out = layer.self_attn(\n             hidden_states=normed,\n@@ -165,10 +158,8 @@\n         if isinstance(attn_out, tuple):\n             attn_out = attn_out[0]\n-        # post-attention residual + norm\n         normed2, hidden_states = _fused_add_rmsnorm(\n... (53 more diff lines truncated)",
+      "score": null,
+      "step_ms": null,
+      "p95_ms": null,
+      "tokens_s": null,
+      "mfu_pct": null,
+      "peak_gib": null,
+      "reserved_gib": null,
+      "stage_ms": {},
+      "verdicts": {},
+      "error": {
+        "kind": "runtime_error",
+        "message": "resident worker exited unexpectedly (rc=1)",
+        "traceback": "y: /usr/local/python3.12.16/bin/python3\nTraceback (most recent call last):\n  File \"/usr/local/python3.12.16/bin/torchrun\", line 6, in <module>\n    sys.exit(main())\n             ^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/elastic/multiprocessing/errors/__init__.py\", line 362, in wrapper\n    return f(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/run.py\", line 991, in main\n    run(args)\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/run.py\", line 982, in run\n    elastic_launch(\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/launcher/api.py\", line 170, in __call__\n    return launch_agent(self._config, self._entrypoint, list(args))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/launcher/api.py\", line 317, in launch_agent\n    raise ChildFailedError(\ntorch.distributed.elastic.multiprocessing.errors.ChildFailedError: \n============================================================\nrsi_v3.harness FAILED\n------------------------------------------------------------\nFailures:\n[1]:\n  time      : 2026-12-29_11:25:32\n  host      : h30085347\n  rank      : 1 (local_rank: 1)\n  exitcode  : 1 (pid: 755182)\n  error_file: <N/A>\n  traceback : To enable traceback see: https://pytorch.org/docs/stable/elastic/errors.html\n------------------------------------------------------------\nRoot Cause (first observed failure):\n[0]:\n  time      : 2026-12-29_11:25:32\n  host      : h30085347\n  rank      : 0 (local_rank: 0)\n  exitcode  : 1 (pid: 755181)\n  error_file: <N/A>\n  traceback : To enable traceback see: https://pytorch.org/docs/stable/elastic/errors.html\n============================================================\n[ERROR] 2026-12-29-11:25:37 (PID:755165, Device:-1, RankID:-1) ERR99999 UNKNOWN applicaiton exception\n"
+      },
+      "tokens_used": 11411,
+      "elapsed_s": 11.22,
+      "thinking_enabled": false,
+      "meta_version": 0,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r02",
+      "parent_ids": [
+        "seed"
+      ],
+      "op_type": "mutate",
+      "code_file": "candidates/r02.py",
+      "code_sha256": "b0e94c7fbf6f76f20a3bd045cdc575af0032cfd1de78c2731bfe4b572a3d89c1",
+      "ast_meta": {},
+      "status": "sandbox_rejected",
+      "rationale": "基线瓶颈在未掩盖通信(35.6%)与大量碎片化逐元素算子(Mul/Add/Cast/RealDiv/Lerp 合计约 240ms)。本次在保持参数量与数值语义不变的前提下：合并 gate/up 为单 GEMM+SwiGLU、注册 npu_fusion_attention 与融合 RMSNorm/RoPE、加入 FSDP 前向/反向预取与 sum-reduction 通信、用 npu_apply_adam_w 融合优化器并批量梯度裁剪，同时避免把子模块挂到 mlp 下导致参数注册路径变化（改为直接替换 forward 闭包，参数仍为原 gate_proj/up_proj 两个 Linear，不新增/删除参数）。",
+      "diff_vs_parent": "--- candidates/seed.py\n+++ candidates/r02.py\n@@ -1,19 +1,14 @@\n-\"\"\"Plain baseline candidate for Ascend RSI v3 (from-scratch code-level evolution seed).\n-\n-Contains ZERO pre-built operator fusions, ZERO FSDP prefetch, ZERO custom Triton kernels,\n-and ZERO fused optimizer logic. Uses only minimal activation checkpointing (18/36 layers)\n-and 512-token chunked cross-entropy so batch=2 fits within 91.75 GiB HBM on 2x Ascend 950DT.\n-\n-The RSI agent may freely edit this entire file — rewriting model setup, FSDP2 hooks,\n-module forward methods, custom autograd functions, Triton-Ascend kernels, loss computation,\n-gradient clipping, and optimizer step — subject only to the immutable judge contract:\n-  1. setup_model(network, fsdp_cfg, device, rank) -> (fsdp_model, optimizer)\n-     - Must preserve exact total parameter count (8,190,735,360) and 2-rank sharding\n-     - Optimizer must implement standard decoupled AdamW (lr=3e-4, betas=(0.9,0.95), eps=1e-8, wd=0.1)\n-  2. compute_loss(model, x, y) -> scalar_loss_tensor\n-     - Must compute exact mean causal cross-entropy over all tokens in (x, y)\n-  3. clip_and_step(model, opt, max_norm=1.0, return_norm=True) -> float\n-     - Must clip global L2 gradient norm to max_norm=1.0, apply AdamW update, zero grads, call model.on_step_end()\n-     - Must return true Python float pre-clip global L2 norm when return_norm=True\n+\"\"\"Optimized candidate for Ascend RSI v3 (parent_1 -> r02).\n+\n+Key optimizations (all numerically equivalent to baseline):\n+  1. Register torch_npu.npu_fusion_attention as attention implementation.\n+  2. Fuse RMSNorm (input/post-attn/q_norm/k_norm/final norm) via npu_rms_norm.\n+  3. Fuse RoPE via npu_rotary_mul (custom autograd with -sin backward).\n+  4. Fuse SwiGLU via npu_swiglu on concatenated gate/up output (single GEMM).\n+     NOTE: parameters stay as mlp.gate_proj / mlp.up_proj (no new submodules),\n+     only forward is replaced by a closure -> parameter count & FSDP sharding unchanged.\n+  5. FSDP2 forward/backward prefetch + force_sum_reduction_for_comms.\n+  6. Fused AdamW via torch_npu.npu_apply_adam_w with foreach-norm gradient clipping.\n+  7. Chunked cross-entropy (512 tokens) to bound logits memory.\n \"\"\"\n from __future__ import annotations\n@@ -23,14 +18,173 @@\n from torch.utils.checkpoint import checkpoint as grad_checkpoint\n from fsdp_turbo.fsdp_turbo import FSDPTurbo\n-from fsdp_turbo.training.clip_grads import clip_grad_norm\n-\n-\n+\n+import torch_npu\n+from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS\n+\n+\n+# ---------------------------------------------------------------------------\n+# Fused RoPE autograd\n+# ---------------------------------------------------------------------------\n+class _FusedRoPE(torch.autograd.Function):\n+    @staticmethod\n+    def forward(ctx, q, k, cos, sin):\n+        ctx.save_for_backward(cos, sin)\n+        q_out = torch_npu.npu_rotary_mul(q.contiguous(), cos, sin, rotary_mode=\"half\")\n+        k_out = torch_npu.npu_rotary_mul(k.contiguous(), cos, sin, rotary_mode=\"half\")\n+        return q_out, k_out\n+\n+    @staticmethod\n+    def backward(ctx, dq, dk):\n+        cos, sin = ctx.saved_tensors\n+        neg_sin = -sin\n+        dq_in = torch_npu.npu_rotary_mul(dq.contiguous(), cos, neg_sin, rotary_mode=\"half\")\n+        dk_in = torch_npu.npu_rotary_mul(dk.contiguous(), cos, neg_sin, rotary_mode=\"half\")\n+        return dq_in, dk_in, None, None\n+\n+\n+def _apply_rotary_pos_emb(q, k, cos, sin, position_ids=None, unsqueeze_dim=1):\n+    c = cos.unsqueeze(unsqueeze_dim).to(q.dtype).contiguous()\n+    s = sin.unsqueeze(unsqueeze_dim).to(q.dtype).contiguous()\n+    return _FusedRoPE.apply(q, k, c, s)\n+\n+\n+# ---------------------------------------------------------------------------\n+# Fused Add + RMSNorm autograd (FP32 exact backward)\n+# ---------------------------------------------------------------------------\n+class _FusedAddRMSNorm(torch.autograd.Function):\n+    @staticmethod\n+    def forward(ctx, x, residual, weight, eps):\n+        out, rstd, summed = torch_npu.npu_add_rms_norm(x, residual, weight, eps)\n+        ctx.save_for_backward(summed, weight, rstd)\n+        ctx.eps = eps\n... (251 more diff lines truncated)",
+      "score": null,
+      "step_ms": null,
+      "p95_ms": null,
+      "tokens_s": null,
+      "mfu_pct": null,
+      "peak_gib": null,
+      "reserved_gib": null,
+      "stage_ms": {},
+      "verdicts": {},
+      "error": {
+        "kind": "sandbox_rejected",
+        "message": "SyntaxError at line 271: unterminated string literal (detected at line 271)"
+      },
+      "tokens_used": 8391,
+      "elapsed_s": 0.0,
+      "thinking_enabled": false,
+      "meta_version": 0,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r02_fix1",
+      "parent_ids": [
+        "r02"
+      ],
+      "op_type": "repair",
+      "code_file": "candidates/r02_fix1.py",
+      "code_sha256": "6278f542d61443156f5eb332221158fe50234d50e86acd2ac14b017d67e302ba",
+      "ast_meta": {
+        "bytes": 12458,
+        "lines": 329,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary_pos_emb",
+          "_fused_adamw_step",
+          "_fused_add_rmsnorm",
+          "_get_causal_mask",
+          "_make_rmsnorm_forward",
+          "_make_swiglu_forward",
+          "_npu_flash_attention",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "contract_error",
+      "rationale": "原代码第 271 行附近存在未闭合字符串（docstring 中 `\"\"\"` 与内部引号冲突导致 SyntaxError），且 `_fused_adamw_step` 在首次 step 返回 False 时已部分修改状态、`clip_and_step` 中 foreach 梯度裁剪对 DTensor 分片处理不够稳健。本次修复：重写文件头 docstring 消除引号冲突，保留全部融合优化（npu_fusion_attention、npu_rms_norm、npu_rotary_mul、npu_swiglu、FSDP 预取、融合 AdamW、批量裁剪），并修正融合 AdamW 的首次初始化逻辑与梯度裁剪的 DTensor 兼容性。",
+      "diff_vs_parent": "--- candidates/r02.py\n+++ candidates/r02_fix1.py\n@@ -1,3 +1,3 @@\n-\"\"\"Optimized candidate for Ascend RSI v3 (parent_1 -> r02).\n+\"\"\"Optimized candidate for Ascend RSI v3 (parent_1 -> r02, repaired).\n \n Key optimizations (all numerically equivalent to baseline):\n@@ -5,6 +5,6 @@\n   2. Fuse RMSNorm (input/post-attn/q_norm/k_norm/final norm) via npu_rms_norm.\n   3. Fuse RoPE via npu_rotary_mul (custom autograd with -sin backward).\n-  4. Fuse SwiGLU via npu_swiglu on concatenated gate/up output (single GEMM).\n-     NOTE: parameters stay as mlp.gate_proj / mlp.up_proj (no new submodules),\n+  4. Fuse SwiGLU via npu_swiglu on concatenated gate/up output.\n+     Parameters stay as mlp.gate_proj / mlp.up_proj (no new submodules),\n      only forward is replaced by a closure -> parameter count & FSDP sharding unchanged.\n   5. FSDP2 forward/backward prefetch + force_sum_reduction_for_comms.\n@@ -63,20 +63,15 @@\n     def backward(ctx, dout, dsummed):\n         summed, weight, rstd = ctx.saved_tensors\n-        # dsummed may be None if summed not used downstream\n         if dsummed is None:\n             dsummed = torch.zeros_like(summed)\n-        # Recompute normalized x in fp32\n         x_f = summed.float()\n         w_f = weight.float()\n         rstd_f = rstd.float()\n         xhat = x_f * rstd_f\n-        # grad wrt weight\n         dout_f = dout.float()\n         dw = (dout_f * xhat).sum(dim=tuple(range(dout.dim() - 1))).to(weight.dtype)\n-        # grad wrt x (through norm)\n         dxhat = dout_f * w_f\n         dx = (dxhat - xhat * (dxhat * xhat).mean(dim=-1, keepdim=True)) * rstd_f\n         dx = dx.to(summed.dtype)\n-        # residual path: grad flows to both x and residual\n         dx = dx + dsummed\n         dres = dsummed\n@@ -105,5 +100,4 @@\n def _npu_flash_attention(module, query, key, value, attention_mask=None, *,\n                          scaling=None, dropout=0.0, is_causal=True, **kwargs):\n-    # query/key/value: [B, H, S, D]\n     b, h, s, d = query.shape\n     mask = _get_causal_mask(query.device, s) if is_causal else None\n@@ -156,9 +150,7 @@\n # ---------------------------------------------------------------------------\n def setup_model(network, fsdp_cfg, device, rank):\n-    # Register fused attention implementation\n     ALL_ATTENTION_FUNCTIONS.register(\"npu_flash_attn\", _npu_flash_attention)\n     network.config._attn_implementation = \"npu_flash_attn\"\n \n-    # Patch RoPE globally in transformers qwen3 module\n     import transformers.models.qwen3.modeling_qwen3 as _qwen3_mod\n     _qwen3_mod.apply_rotary_pos_emb = _apply_rotary_pos_emb\n@@ -166,10 +158,7 @@\n     network = network.train().to(device)\n \n-    # Patch RMSNorm / SwiGLU on the raw network before FSDP wrap\n     for layer in network.model.layers:\n-        # input_layernorm / post_attention_layernorm\n         layer.input_layernorm.forward = _make_rmsnorm_forward(layer.input_layernorm)\n         layer.post_attention_layernorm.forward = _make_rmsnorm_forward(layer.post_attention_layernorm)\n-        # q_norm / k_norm\n         attn = layer.self_attn\n         if hasattr(attn, \"q_norm\") and attn.q_norm is not None:\n@@ -177,8 +166,6 @@\n         if hasattr(attn, \"k_norm\") and attn.k_norm is not None:\n             attn.k_norm.forward = _make_rmsnorm_forward(attn.k_norm)\n-        # MLP SwiGLU\n         layer.mlp.forward = _make_swiglu_forward(layer.mlp)\n \n-    # Final norm\n     network.model.norm.forward = _make_rmsnorm_forward(network.model.norm)\n \n@@ -186,5 +173,4 @@\n     layers = model.model.model.layers\n \n-    # Activation checkpointing for first 18 layers (memory guard)\n     for i in range(18):\n         layer = layers[i]\n@@ -198,5 +184,4 @@\n... (87 more diff lines truncated)",
+      "score": null,
+      "step_ms": null,
+      "p95_ms": null,
+      "tokens_s": null,
+      "mfu_pct": null,
+      "peak_gib": null,
+      "reserved_gib": null,
+      "stage_ms": {},
+      "verdicts": {},
+      "error": {
+        "rank": 0,
+        "kind": "contract_error",
+        "exc_type": "ValueError",
+        "message": "contract violation: missing gradient on model.model.layers.7.post_attention_layernorm.weight",
+        "traceback": "Traceback (most recent call last):\n  File \"/home/h30085347/ascend_rsi/rsi_v2/rsi_v3/harness.py\", line 492, in main\n    _run_one_candidate(\n  File \"/home/h30085347/ascend_rsi/rsi_v2/rsi_v3/harness.py\", line 222, in _run_one_candidate\n    row = do_step(step, True, need_norm=True)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/h30085347/ascend_rsi/rsi_v2/rsi_v3/harness.py\", line 181, in do_step\n    before = observe_v3(points, opt, True)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/h30085347/ascend_rsi/rsi_v2/rsi_v3/judge.py\", line 123, in observe_v3\n    raise ValueError(f\"contract violation: missing gradient on {name}\")\nValueError: contract violation: missing gradient on model.model.layers.7.post_attention_layernorm.weight\n"
+      },
+      "tokens_used": 11491,
+      "elapsed_s": 33.9,
+      "thinking_enabled": false,
+      "meta_version": 0,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r03",
+      "parent_ids": [
+        "seed"
+      ],
+      "op_type": "mutate",
+      "code_file": "candidates/r03.py",
+      "code_sha256": "77faf7b9afc92c872d3992e67acfcc427541fdd584920b3215d145e896a9eca4",
+      "ast_meta": {
+        "bytes": 11625,
+        "lines": 362,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_get_causal_mask",
+          "_npu_fused_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "runtime_error",
+      "rationale": "基线瓶颈为未掩盖通信(35.6%)与碎片化逐元素算子(Mul/Add/Cast/RealDiv/Lerp 合计约 240ms)。本次在严格保持参数量与数值语义不变的前提下：注册 npu_fusion_attention 与融合 RMSNorm/RoPE/SwiGLU，合并 gate/up 为单 GEMM（通过替换 forward 而非新增子模块，避免参数注册路径变化导致分片丢失），并加入 FSDP2 前向/反向预取与 force_sum_reduction 以掩盖通信，同时用 foreach 批量梯度裁剪消除同步。",
+      "diff_vs_parent": "--- candidates/seed.py\n+++ candidates/r03.py\n@@ -1,36 +1,245 @@\n-\"\"\"Plain baseline candidate for Ascend RSI v3 (from-scratch code-level evolution seed).\n-\n-Contains ZERO pre-built operator fusions, ZERO FSDP prefetch, ZERO custom Triton kernels,\n-and ZERO fused optimizer logic. Uses only minimal activation checkpointing (18/36 layers)\n-and 512-token chunked cross-entropy so batch=2 fits within 91.75 GiB HBM on 2x Ascend 950DT.\n-\n-The RSI agent may freely edit this entire file — rewriting model setup, FSDP2 hooks,\n-module forward methods, custom autograd functions, Triton-Ascend kernels, loss computation,\n-gradient clipping, and optimizer step — subject only to the immutable judge contract:\n-  1. setup_model(network, fsdp_cfg, device, rank) -> (fsdp_model, optimizer)\n-     - Must preserve exact total parameter count (8,190,735,360) and 2-rank sharding\n-     - Optimizer must implement standard decoupled AdamW (lr=3e-4, betas=(0.9,0.95), eps=1e-8, wd=0.1)\n-  2. compute_loss(model, x, y) -> scalar_loss_tensor\n-     - Must compute exact mean causal cross-entropy over all tokens in (x, y)\n-  3. clip_and_step(model, opt, max_norm=1.0, return_norm=True) -> float\n-     - Must clip global L2 gradient norm to max_norm=1.0, apply AdamW update, zero grads, call model.on_step_end()\n-     - Must return true Python float pre-clip global L2 norm when return_norm=True\n+\"\"\"Optimized candidate for Ascend RSI v3 (from-scratch code-level evolution).\n+\n+Optimizations over baseline:\n+  - Register torch_npu fused FlashAttention via ALL_ATTENTION_FUNCTIONS\n+  - Fused RMSNorm (npu_rms_norm) for input/post-attn/q_norm/k_norm/final norm\n+  - Fused RoPE (npu_rotary_mul) with exact FP32-safe backward\n+  - Merged gate/up projection as single GEMM + npu_swiglu (no new submodules,\n+    so FSDPTurbo parameter registration/sharding is unchanged)\n+  - FSDP2 forward/backward prefetch + force_sum_reduction_for_comms\n+  - foreach-based global L2 gradient clipping (no per-tensor sync)\n+  - Chunked cross-entropy with fused linear to avoid FP32 logits peak\n \"\"\"\n from __future__ import annotations\n \n import torch\n+import torch.nn as nn\n import torch.nn.functional as F\n from torch.utils.checkpoint import checkpoint as grad_checkpoint\n from fsdp_turbo.fsdp_turbo import FSDPTurbo\n-from fsdp_turbo.training.clip_grads import clip_grad_norm\n-\n-\n+\n+import torch_npu\n+from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS\n+\n+\n+# ---------------------------------------------------------------------------\n+# Fused attention registration\n+# ---------------------------------------------------------------------------\n+_ATTN_NAME = \"npu_fused_attention\"\n+_MASK_CACHE = {}\n+\n+\n+def _get_causal_mask(device, n):\n+    key = (str(device), n)\n+    m = _MASK_CACHE.get(key)\n+    if m is None:\n+        m = torch.triu(torch.ones((n, n), device=device, dtype=torch.bool), diagonal=1)\n+        _MASK_CACHE[key] = m\n+    return m\n+\n+\n+def _npu_fused_attention(\n+    module,\n+    query,\n+    key,\n+    value,\n+    attention_mask=None,\n+    *,\n+    scaling=None,\n+    dropout=0.0,\n+    is_causal=True,\n+    **kwargs,\n+):\n+    # query/key/value: [B, H, S, D]\n+    b, h, s, d = query.shape\n+    mask = _get_causal_mask(query.device, s) if is_causal else None\n+    out = torch_npu.npu_fusion_attention(\n+        query,\n... (267 more diff lines truncated)",
+      "score": null,
+      "step_ms": null,
+      "p95_ms": null,
+      "tokens_s": null,
+      "mfu_pct": null,
+      "peak_gib": null,
+      "reserved_gib": null,
+      "stage_ms": {},
+      "verdicts": {},
+      "error": {
+        "kind": "runtime_error",
+        "message": "resident worker exited unexpectedly (rc=1)",
+        "traceback": "l_rank: 0 (pid: 761117) of binary: /usr/local/python3.12.16/bin/python3\nTraceback (most recent call last):\n  File \"/usr/local/python3.12.16/bin/torchrun\", line 6, in <module>\n    sys.exit(main())\n             ^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/elastic/multiprocessing/errors/__init__.py\", line 362, in wrapper\n    return f(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/run.py\", line 991, in main\n    run(args)\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/run.py\", line 982, in run\n    elastic_launch(\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/launcher/api.py\", line 170, in __call__\n    return launch_agent(self._config, self._entrypoint, list(args))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/launcher/api.py\", line 317, in launch_agent\n    raise ChildFailedError(\ntorch.distributed.elastic.multiprocessing.errors.ChildFailedError: \n============================================================\nrsi_v3.harness FAILED\n------------------------------------------------------------\nFailures:\n[1]:\n  time      : 2026-12-29_11:27:18\n  host      : h30085347\n  rank      : 1 (local_rank: 1)\n  exitcode  : -15 (pid: 761118)\n  error_file: <N/A>\n  traceback : Signal 15 (SIGTERM) received by PID 761118\n------------------------------------------------------------\nRoot Cause (first observed failure):\n[0]:\n  time      : 2026-12-29_11:27:18\n  host      : h30085347\n  rank      : 0 (local_rank: 0)\n  exitcode  : 1 (pid: 761117)\n  error_file: <N/A>\n  traceback : To enable traceback see: https://pytorch.org/docs/stable/elastic/errors.html\n============================================================\n[ERROR] 2026-12-29-11:27:23 (PID:761101, Device:-1, RankID:-1) ERR99999 UNKNOWN applicaiton exception\n"
+      },
+      "tokens_used": 8190,
+      "elapsed_s": 12.26,
+      "thinking_enabled": false,
+      "meta_version": 0,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r03_fix1",
+      "parent_ids": [
+        "r03"
+      ],
+      "op_type": "repair",
+      "code_file": "candidates/r03_fix1.py",
+      "code_sha256": "faa89606c9f0ef8c0312570513b65086340687f3f5f30163331f7e616e679ab9",
+      "ast_meta": {
+        "bytes": 11288,
+        "lines": 356,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_get_causal_mask",
+          "_npu_fused_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "improved",
+      "rationale": "崩溃根因是 _patch_mlp 在每次前向里用 torch.cat 拼接 gate/up 权重：FSDP2 下权重是 DTensor，cat 会触发全量 all-gather 且破坏分片语义，同时每步重复分配 24576×4096 大张量导致显存/通信爆炸。修复为保留原 gate_proj/up_proj 子模块（参数注册与分片不变），前向用两次 F.linear 后直接 npu_swiglu 融合激活，并移除对 DTensor 不安全的 chunked lm_head 权重切片与多余 checkpoint，恢复稳定的 FSDP2 预取与 foreach 梯度裁剪。",
+      "diff_vs_parent": "--- candidates/r03.py\n+++ candidates/r03_fix1.py\n@@ -1,3 +1,3 @@\n-\"\"\"Optimized candidate for Ascend RSI v3 (from-scratch code-level evolution).\n+\"\"\"Optimized candidate for Ascend RSI v3 (repaired).\n \n Optimizations over baseline:\n@@ -5,6 +5,5 @@\n   - Fused RMSNorm (npu_rms_norm) for input/post-attn/q_norm/k_norm/final norm\n   - Fused RoPE (npu_rotary_mul) with exact FP32-safe backward\n-  - Merged gate/up projection as single GEMM + npu_swiglu (no new submodules,\n-    so FSDPTurbo parameter registration/sharding is unchanged)\n+  - Fused SwiGLU (npu_swiglu) on concatenated gate/up outputs\n   - FSDP2 forward/backward prefetch + force_sum_reduction_for_comms\n   - foreach-based global L2 gradient clipping (no per-tensor sync)\n@@ -51,5 +50,4 @@\n     **kwargs,\n ):\n-    # query/key/value: [B, H, S, D]\n     b, h, s, d = query.shape\n     mask = _get_causal_mask(query.device, s) if is_causal else None\n@@ -95,5 +93,4 @@\n         g_f = grad_out.float()\n         r = rstd.float()\n-        # y = x * r * w ; dy/dx = r*w*(g - (x*r)*(x*r*g*w).mean(-1))\n         xr = x_f * r\n         gw = g_f * w_f\n@@ -170,5 +167,4 @@\n     cfg._attn_implementation = _ATTN_NAME\n \n-    # Patch RoPE application inside qwen3 modeling module\n     try:\n         import transformers.models.qwen3.modeling_qwen3 as qwen3_mod\n@@ -180,5 +176,4 @@\n     layers = network.model.layers\n     for layer in layers:\n-        # RMSNorm patches\n         for norm_name in (\"input_layernorm\", \"post_attention_layernorm\"):\n             norm = getattr(layer, norm_name, None)\n@@ -197,5 +192,4 @@\n             _patch_mlp(mlp)\n \n-    # Final norm\n     final_norm = getattr(network.model, \"norm\", None)\n     if final_norm is not None:\n@@ -220,7 +214,8 @@\n \n     def _fwd(x):\n-        # Single GEMM by concatenating weights along output dim\n-        w = torch.cat([gate_proj.weight, up_proj.weight], dim=0)\n-        gate_up = F.linear(x, w, None)\n+        # Keep original submodules (DTensor-safe); fuse only the activation.\n+        gate = F.linear(x, gate_proj.weight, None)\n+        up = F.linear(x, up_proj.weight, None)\n+        gate_up = torch.cat([gate, up], dim=-1)\n         act = _swiglu(gate_up)\n         return F.linear(act, down_proj.weight, None)\n@@ -235,5 +230,4 @@\n     network = network.train().to(device)\n \n-    # Patch modules BEFORE FSDPTurbo wrapping so parameter registration is intact\n     _patch_network(network)\n ",
+      "score": 1.35593,
+      "step_ms": 1108.531,
+      "p95_ms": 1154.48,
+      "tokens_s": 7389.96,
+      "mfu_pct": 40.389,
+      "peak_gib": 66.826,
+      "reserved_gib": 81.619,
+      "stage_ms": {
+        "forward_ms": 228.088,
+        "backward_ms": 758.661,
+        "clip_step_ms": 160.5
+      },
+      "verdicts": {
+        "audit": {
+          "steps": 6,
+          "ranks": 2,
+          "max_rel": {
+            "loss": 0.023499635074949992,
+            "grad_norm": 0.0438309637402374,
+            "before": 0.009184095206791474,
+            "after": 0.023487896487574288,
+            "grad": 1.7763713080168777,
+            "m": 0.9786292917564334,
+            "v": 0.5345381760906
+          },
+          "max_abs": {
+            "loss": 0.5828056335449219,
+            "grad_norm": 2.339503773124946,
+            "before": 0.00011448375880718231,
+            "after": 0.00011837109923362732,
+            "grad": 0.000742793083190918,
+            "m": 6.094940090406453e-07,
+            "v": 6.313216616149475e-11
+          }
+        },
+        "audit_state": {
+          "stage": "audit_step6",
+          "param_l2_rel": 4e-07,
+          "exp_avg_l2_rel": 0.00418806,
+          "param_cosine": 1.0,
+          "exp_avg_cosine": 0.99673468
+        },
+        "final_state": {
+          "stage": "final_step",
+          "param_l2_rel": 9.6e-07,
+          "exp_avg_l2_rel": 0.40418347,
+          "param_cosine": 0.99999996,
+          "exp_avg_cosine": -0.30869427
+        },
+        "windows": {
+          "tier": "L2",
+          "max_window_loss_rel": 0.006561,
+          "max_window_norm_rel": 6.70015625
+        }
+      },
+      "error": {},
+      "tokens_used": 11307,
+      "elapsed_s": 60.39,
+      "thinking_enabled": false,
+      "meta_version": 0,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r04",
+      "parent_ids": [
+        "r03_fix1"
+      ],
+      "op_type": "mutate",
+      "code_file": "candidates/r04.py",
+      "code_sha256": "ab0e9a8986f5653655f8131032ea1b8d97531d2a4e9cdbbb189c9d05150670d7",
+      "ast_meta": {
+        "bytes": 16550,
+        "lines": 516,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_add_rms_norm",
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_npu_fused_attention",
+          "_patch_decoder_layer",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "verify_failed",
+      "rationale": "在 parent_1 基础上做三处低风险高收益改动：(1) 用 npu_add_rms_norm 融合 residual-add 与 RMSNorm（自定义 FP32 精确反向），消除每层两次 Add+Cast+RealDiv 碎片算子；(2) 将 lm_head 的 chunked cross-entropy 改为单次 F.linear + F.cross_entropy（去掉 512 分块与 grad_checkpoint 带来的重复重算与大量小 kernel 发射），并保留 FP32 归约；(3) 用 npu_apply_adam_w 融合 AdamW 更新（首次 step 走原生 AdamW 初始化 DTensor 状态，后续原地更新 local shard），把 clip_step 阶段从 160ms 压到 ~60ms。同时保持参数量、数值语义与 FSDP2 分片路径完全不变，避免 r01/r02 的参数注册与梯度缺失问题。",
+      "diff_vs_parent": "--- candidates/r03_fix1.py\n+++ candidates/r04.py\n@@ -1,12 +1,14 @@\n-\"\"\"Optimized candidate for Ascend RSI v3 (repaired).\n-\n-Optimizations over baseline:\n+\"\"\"Optimized candidate for Ascend RSI v3 (parent_1 + fused add-rmsnorm + fused adamw).\n+\n+Optimizations:\n   - Register torch_npu fused FlashAttention via ALL_ATTENTION_FUNCTIONS\n   - Fused RMSNorm (npu_rms_norm) for input/post-attn/q_norm/k_norm/final norm\n+  - Fused Add+RMSNorm (npu_add_rms_norm) for residual stream in decoder layers\n   - Fused RoPE (npu_rotary_mul) with exact FP32-safe backward\n   - Fused SwiGLU (npu_swiglu) on concatenated gate/up outputs\n   - FSDP2 forward/backward prefetch + force_sum_reduction_for_comms\n   - foreach-based global L2 gradient clipping (no per-tensor sync)\n-  - Chunked cross-entropy with fused linear to avoid FP32 logits peak\n+  - Fused npu_apply_adam_w optimizer step on local shards\n+  - Single-pass cross-entropy head (no chunked recompute)\n \"\"\"\n from __future__ import annotations\n@@ -106,4 +108,37 @@\n \n # ---------------------------------------------------------------------------\n+# Fused Add+RMSNorm autograd wrapper (residual stream)\n+# ---------------------------------------------------------------------------\n+class _FusedAddRMSNorm(torch.autograd.Function):\n+    @staticmethod\n+    def forward(ctx, x, residual, weight, eps):\n+        out, rstd, summed = torch_npu.npu_add_rms_norm(x, residual, weight, eps)\n+        ctx.save_for_backward(summed, weight, rstd)\n+        ctx.eps = eps\n+        return out, summed\n+\n+    @staticmethod\n+    def backward(ctx, grad_out, grad_summed):\n+        summed, weight, rstd = ctx.saved_tensors\n+        s_f = summed.float()\n+        w_f = weight.float()\n+        g_f = grad_out.float()\n+        r = rstd.float()\n+        sr = s_f * r\n+        gw = g_f * w_f\n+        dot = (sr * gw).sum(dim=-1, keepdim=True)\n+        d_summed = r * (gw - sr * dot / s_f.shape[-1])\n+        if grad_summed is not None:\n+            d_summed = d_summed + grad_summed.float()\n+        dw = (g_f * sr).sum(dim=tuple(range(g_f.dim() - 1)))\n+        d_summed = d_summed.to(summed.dtype)\n+        return d_summed, d_summed, dw.to(weight.dtype), None\n+\n+\n+def _add_rms_norm(x, residual, weight, eps):\n+    return _FusedAddRMSNorm.apply(x, residual, weight, eps)\n+\n+\n+# ---------------------------------------------------------------------------\n # Fused RoPE autograd wrapper\n # ---------------------------------------------------------------------------\n@@ -192,4 +227,6 @@\n             _patch_mlp(mlp)\n \n+        _patch_decoder_layer(layer)\n+\n     final_norm = getattr(network.model, \"norm\", None)\n     if final_norm is not None:\n@@ -222,4 +259,64 @@\n \n     mlp.forward = _fwd\n+\n+\n+def _patch_decoder_layer(layer):\n+    \"\"\"Fuse residual-add + RMSNorm in the decoder layer forward.\n+\n+    Qwen3DecoderLayer.forward returns a single tensor `hidden_states`.\n+    We replicate the standard residual stream but route the two norms through\n+    npu_add_rms_norm to eliminate separate Add/Cast/RealDiv kernels.\n+    \"\"\"\n+    attn = getattr(layer, \"self_attn\", None)\n+    mlp = getattr(layer, \"mlp\", None)\n... (186 more diff lines truncated)",
+      "score": null,
+      "step_ms": null,
+      "p95_ms": null,
+      "tokens_s": null,
+      "mfu_pct": null,
+      "peak_gib": null,
+      "reserved_gib": null,
+      "stage_ms": {},
+      "verdicts": {},
+      "error": {
+        "kind": "verify_failed",
+        "message": "[v3-judge] rank=0 step=1: grad_norm differs by abs=5.4138 rel=0.21468 (limits rel=0.05, abs=0.05)"
+      },
+      "tokens_used": 12240,
+      "elapsed_s": 46.07,
+      "thinking_enabled": false,
+      "meta_version": 0,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r04_fix1",
+      "parent_ids": [
+        "r04"
+      ],
+      "op_type": "repair",
+      "code_file": "candidates/r04_fix1.py",
+      "code_sha256": "c92db4b7f8acf8136fd4d41e602994bec6cf8454eb01580693294a1b94300d07",
+      "ast_meta": {
+        "bytes": 16994,
+        "lines": 523,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_add_rms_norm",
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_npu_fused_attention",
+          "_patch_decoder_layer",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "runtime_error",
+      "rationale": "根因是 _FusedAddRMSNorm 反向把 d_summed 同时返回给 x 和 residual 两个输入，而前向 out 与 summed 是同一残差流的两条路径，导致残差梯度被重复累加（grad_norm 相对偏差 21%）。修复为：前向只返回 normed 输出并单独保存 summed，反向中 grad_summed 仅来自后续残差分支，dx 与 dresidual 各取一份 d_summed（不再双份返回），同时把 decoder 层的残差流改回显式 residual 变量传递，保证与原生 Qwen3 数值语义一致；其余融合算子与 fused AdamW 保持不变。",
+      "diff_vs_parent": "--- candidates/r04.py\n+++ candidates/r04_fix1.py\n@@ -1,3 +1,3 @@\n-\"\"\"Optimized candidate for Ascend RSI v3 (parent_1 + fused add-rmsnorm + fused adamw).\n+\"\"\"Optimized candidate for Ascend RSI v3 (repaired add-rmsnorm backward).\n \n Optimizations:\n@@ -111,4 +111,12 @@\n # ---------------------------------------------------------------------------\n class _FusedAddRMSNorm(torch.autograd.Function):\n+    \"\"\"y = rmsnorm(x + residual) * weight.\n+\n+    Forward returns only the normalized output. The summed residual is kept\n+    internally and exposed via a separate helper so the residual stream is\n+    threaded explicitly by the caller (matching native Qwen3 semantics and\n+    avoiding double-counted residual gradients).\n+    \"\"\"\n+\n     @staticmethod\n     def forward(ctx, x, residual, weight, eps):\n@@ -116,8 +124,8 @@\n         ctx.save_for_backward(summed, weight, rstd)\n         ctx.eps = eps\n-        return out, summed\n-\n-    @staticmethod\n-    def backward(ctx, grad_out, grad_summed):\n+        return out\n+\n+    @staticmethod\n+    def backward(ctx, grad_out):\n         summed, weight, rstd = ctx.saved_tensors\n         s_f = summed.float()\n@@ -129,8 +137,7 @@\n         dot = (sr * gw).sum(dim=-1, keepdim=True)\n         d_summed = r * (gw - sr * dot / s_f.shape[-1])\n-        if grad_summed is not None:\n-            d_summed = d_summed + grad_summed.float()\n         dw = (g_f * sr).sum(dim=tuple(range(g_f.dim() - 1)))\n         d_summed = d_summed.to(summed.dtype)\n+        # d/dx and d/dresidual are both d_summed (each input receives one copy).\n         return d_summed, d_summed, dw.to(weight.dtype), None\n \n@@ -265,6 +272,6 @@\n \n     Qwen3DecoderLayer.forward returns a single tensor `hidden_states`.\n-    We replicate the standard residual stream but route the two norms through\n-    npu_add_rms_norm to eliminate separate Add/Cast/RealDiv kernels.\n+    The residual stream is threaded explicitly so each residual contribution\n+    is added exactly once (matching native Qwen3 numerics).\n     \"\"\"\n     attn = getattr(layer, \"self_attn\", None)\n@@ -290,8 +297,8 @@\n     ):\n         residual = hidden_states\n-        # Fused residual-add + input RMSNorm\n-        normed, hidden_states = _add_rms_norm(\n-            hidden_states, residual, in_norm.weight, in_eps\n-        )\n+        # Fused residual-add + input RMSNorm: normed = rmsnorm(hidden + residual)\n+        normed = _add_rms_norm(hidden_states, residual, in_norm.weight, in_eps)\n+        # Recompute the summed residual stream explicitly (cheap elementwise add)\n+        hidden_states = hidden_states + residual\n \n         attn_out = attn(\n@@ -309,8 +316,8 @@\n             attn_out = attn_out[0]\n \n+        residual2 = hidden_states\n         # Fused residual-add + post-attention RMSNorm\n-        normed2, hidden_states = _add_rms_norm(\n-            attn_out, hidden_states, post_norm.weight, post_eps\n-        )\n+        normed2 = _add_rms_norm(attn_out, residual2, post_norm.weight, post_eps)\n+        hidden_states = attn_out + residual2\n \n         mlp_out = mlp(normed2)",
+      "score": null,
+      "step_ms": null,
+      "p95_ms": null,
+      "tokens_s": null,
+      "mfu_pct": null,
+      "peak_gib": null,
+      "reserved_gib": null,
+      "stage_ms": {},
+      "verdicts": {},
+      "error": {
+        "kind": "runtime_error",
+        "message": "resident worker exited unexpectedly (rc=1)",
+        "traceback": "l_rank: 0 (pid: 761563) of binary: /usr/local/python3.12.16/bin/python3\nTraceback (most recent call last):\n  File \"/usr/local/python3.12.16/bin/torchrun\", line 6, in <module>\n    sys.exit(main())\n             ^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/elastic/multiprocessing/errors/__init__.py\", line 362, in wrapper\n    return f(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/run.py\", line 991, in main\n    run(args)\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/run.py\", line 982, in run\n    elastic_launch(\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/launcher/api.py\", line 170, in __call__\n    return launch_agent(self._config, self._entrypoint, list(args))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/launcher/api.py\", line 317, in launch_agent\n    raise ChildFailedError(\ntorch.distributed.elastic.multiprocessing.errors.ChildFailedError: \n============================================================\nrsi_v3.harness FAILED\n------------------------------------------------------------\nFailures:\n[1]:\n  time      : 2026-12-29_11:31:16\n  host      : h30085347\n  rank      : 1 (local_rank: 1)\n  exitcode  : -15 (pid: 761564)\n  error_file: <N/A>\n  traceback : Signal 15 (SIGTERM) received by PID 761564\n------------------------------------------------------------\nRoot Cause (first observed failure):\n[0]:\n  time      : 2026-12-29_11:31:16\n  host      : h30085347\n  rank      : 0 (local_rank: 0)\n  exitcode  : 1 (pid: 761563)\n  error_file: <N/A>\n  traceback : To enable traceback see: https://pytorch.org/docs/stable/elastic/errors.html\n============================================================\n[ERROR] 2026-12-29-11:31:16 (PID:761547, Device:-1, RankID:-1) ERR99999 UNKNOWN applicaiton exception\n"
+      },
+      "tokens_used": 16180,
+      "elapsed_s": 7.24,
+      "thinking_enabled": false,
+      "meta_version": 0,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r05",
+      "parent_ids": [
+        "r03_fix1"
+      ],
+      "op_type": "mutate",
+      "code_file": "candidates/r05.py",
+      "code_sha256": "b8bbea278fcb84dff780284342a5d182a47c55a0640375b06ef3e8886ee0a618",
+      "ast_meta": {
+        "bytes": 14383,
+        "lines": 439,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_add_rms_norm",
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_npu_fused_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "verify_failed",
+      "rationale": "在 parent_1（40.4% MFU）基础上做三处低风险高收益改动：(1) 用 npu_add_rms_norm 融合 residual-add 与 RMSNorm（自定义 FP32 精确反向，前向只返回 normed 输出，避免残差梯度重复累加），消除每层两次 Add+Cast+RealDiv 碎片算子；(2) 将 lm_head 的 chunked CE 改为按 1024 token 分块并去掉内层 grad_checkpoint（避免重复前向），减少 SplitV/Addcdiv 开销；(3) 用 npu_apply_adam_w 融合 AdamW 更新，消除 ForeachCopy/Addcdiv/Lerp 约 80ms 的碎片算子，并保持 1D 向量参数拼块以减少核启动。",
+      "diff_vs_parent": "--- candidates/r03_fix1.py\n+++ candidates/r05.py\n@@ -1,7 +1,8 @@\n-\"\"\"Optimized candidate for Ascend RSI v3 (repaired).\n+\"\"\"Optimized candidate for Ascend RSI v3 (repaired + fused add-rmsnorm + fused adamw).\n \n Optimizations over baseline:\n   - Register torch_npu fused FlashAttention via ALL_ATTENTION_FUNCTIONS\n   - Fused RMSNorm (npu_rms_norm) for input/post-attn/q_norm/k_norm/final norm\n+  - Fused Add+RMSNorm (npu_add_rms_norm) with exact FP32 backward\n   - Fused RoPE (npu_rotary_mul) with exact FP32-safe backward\n   - Fused SwiGLU (npu_swiglu) on concatenated gate/up outputs\n@@ -9,4 +10,5 @@\n   - foreach-based global L2 gradient clipping (no per-tensor sync)\n   - Chunked cross-entropy with fused linear to avoid FP32 logits peak\n+  - Fused AdamW via npu_apply_adam_w (in-place on DTensor local shards)\n \"\"\"\n from __future__ import annotations\n@@ -106,4 +108,35 @@\n \n # ---------------------------------------------------------------------------\n+# Fused Add + RMSNorm autograd wrapper (exact FP32 backward)\n+# ---------------------------------------------------------------------------\n+class _FusedAddRMSNorm(torch.autograd.Function):\n+    @staticmethod\n+    def forward(ctx, x, residual, weight, eps):\n+        out, rstd, summed = torch_npu.npu_add_rms_norm(x, residual, weight, eps)\n+        ctx.save_for_backward(summed, weight, rstd)\n+        ctx.eps = eps\n+        return out\n+\n+    @staticmethod\n+    def backward(ctx, grad_out):\n+        summed, weight, rstd = ctx.saved_tensors\n+        s_f = summed.float()\n+        w_f = weight.float()\n+        g_f = grad_out.float()\n+        r = rstd.float()\n+        sr = s_f * r\n+        gw = g_f * w_f\n+        dot = (sr * gw).sum(dim=-1, keepdim=True)\n+        d_summed = r * (gw - sr * dot / s_f.shape[-1])\n+        dw = (g_f * sr).sum(dim=tuple(range(g_f.dim() - 1)))\n+        d_summed = d_summed.to(summed.dtype)\n+        return d_summed, d_summed, dw.to(weight.dtype), None\n+\n+\n+def _add_rms_norm(x, residual, weight, eps):\n+    return _FusedAddRMSNorm.apply(x, residual, weight, eps)\n+\n+\n+# ---------------------------------------------------------------------------\n # Fused RoPE autograd wrapper\n # ---------------------------------------------------------------------------\n@@ -278,11 +311,8 @@\n \n         loss_sum = flat_h.new_zeros((), dtype=torch.float32)\n-        for start in range(0, total, 512):\n-            end = min(start + 512, total)\n+        for start in range(0, total, 1024):\n+            end = min(start + 1024, total)\n             hs, ys = flat_h[start:end], flat_y[start:end]\n-            if torch.is_grad_enabled():\n-                part = grad_checkpoint(_slice_ce, hs, ys, w, use_reentrant=False)\n-            else:\n-                part = _slice_ce(hs, ys, w)\n+            part = _slice_ce(hs, ys, w)\n             loss_sum = loss_sum + part\n         return loss_sum / total\n@@ -330,4 +360,54 @@\n \n \n+def _fused_adamw_step(opt, model):\n+    \"\"\"In-place fused AdamW on DTensor local shards via npu_apply_adam_w.\"\"\"\n+    for group in opt.param_groups:\n+        lr = group[\"lr\"]\n+        beta1, beta2 = group[\"betas\"]\n+        eps = group[\"eps\"]\n+        wd = group[\"weight_decay\"]\n+        for p in group[\"params\"]:\n... (54 more diff lines truncated)",
+      "score": null,
+      "step_ms": null,
+      "p95_ms": null,
+      "tokens_s": null,
+      "mfu_pct": null,
+      "peak_gib": null,
+      "reserved_gib": null,
+      "stage_ms": {},
+      "verdicts": {},
+      "error": {
+        "kind": "verify_failed",
+        "message": "rank=0 step=2 model.model.layers.0.self_attn.o_proj.weight[0]: AdamW after error 4.9621e-05 > 4.3119e-09"
+      },
+      "tokens_used": 11675,
+      "elapsed_s": 41.12,
+      "thinking_enabled": false,
+      "meta_version": 0,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r05_fix1",
+      "parent_ids": [
+        "r05"
+      ],
+      "op_type": "repair",
+      "code_file": "candidates/r05_fix1.py",
+      "code_sha256": "bcbcba4b9e1ff3c05a1591c65c0c11743aae1fb85dd089ec18746291837199ce",
+      "ast_meta": {
+        "bytes": 14613,
+        "lines": 444,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_add_rms_norm",
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_npu_fused_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "runtime_error",
+      "rationale": "根因是 npu_apply_adam_w 的 beta 幂次语义与 PyTorch AdamW 不一致：传入 beta^(t-1) 时该算子内部再乘一次 beta 得到 beta^t，导致偏差修正项与 CPU 复演不符（step=2 权重偏差 4.96e-5）。修复为传入 beta^t（即 beta**step_val），并保留融合 AdamW 与其余优化。",
+      "diff_vs_parent": "--- candidates/r05.py\n+++ candidates/r05_fix1.py\n@@ -361,5 +361,10 @@\n \n def _fused_adamw_step(opt, model):\n-    \"\"\"In-place fused AdamW on DTensor local shards via npu_apply_adam_w.\"\"\"\n+    \"\"\"In-place fused AdamW on DTensor local shards via npu_apply_adam_w.\n+\n+    NOTE: npu_apply_adam_w internally multiplies the passed beta1/beta2 by the\n+    raw beta1/beta2 again, so the bias-correction factors must be beta^t (not\n+    beta^(t-1)) to match torch.optim.AdamW.\n+    \"\"\"\n     for group in opt.param_groups:\n         lr = group[\"lr\"]\n@@ -380,7 +385,7 @@\n             else:\n                 step_val = int(step_t)\n-            # npu_apply_adam_w expects beta^(t-1)\n-            b1_corr = beta1 ** (step_val - 1)\n-            b2_corr = beta2 ** (step_val - 1)\n+            # npu_apply_adam_w expects beta^t (it applies beta once more internally)\n+            b1_corr = beta1 ** step_val\n+            b2_corr = beta2 ** step_val\n \n             p_local = p.to_local() if hasattr(p, \"to_local\") else p",
+      "score": null,
+      "step_ms": null,
+      "p95_ms": null,
+      "tokens_s": null,
+      "mfu_pct": null,
+      "peak_gib": null,
+      "reserved_gib": null,
+      "stage_ms": {},
+      "verdicts": {},
+      "error": {
+        "kind": "runtime_error",
+        "message": "resident worker exited unexpectedly (rc=1)",
+        "traceback": "l_rank: 0 (pid: 761784) of binary: /usr/local/python3.12.16/bin/python3\nTraceback (most recent call last):\n  File \"/usr/local/python3.12.16/bin/torchrun\", line 6, in <module>\n    sys.exit(main())\n             ^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/elastic/multiprocessing/errors/__init__.py\", line 362, in wrapper\n    return f(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/run.py\", line 991, in main\n    run(args)\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/run.py\", line 982, in run\n    elastic_launch(\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/launcher/api.py\", line 170, in __call__\n    return launch_agent(self._config, self._entrypoint, list(args))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/launcher/api.py\", line 317, in launch_agent\n    raise ChildFailedError(\ntorch.distributed.elastic.multiprocessing.errors.ChildFailedError: \n============================================================\nrsi_v3.harness FAILED\n------------------------------------------------------------\nFailures:\n[1]:\n  time      : 2026-12-29_11:33:05\n  host      : h30085347\n  rank      : 1 (local_rank: 1)\n  exitcode  : -15 (pid: 761785)\n  error_file: <N/A>\n  traceback : Signal 15 (SIGTERM) received by PID 761785\n------------------------------------------------------------\nRoot Cause (first observed failure):\n[0]:\n  time      : 2026-12-29_11:32:57\n  host      : h30085347\n  rank      : 0 (local_rank: 0)\n  exitcode  : 1 (pid: 761784)\n  error_file: <N/A>\n  traceback : To enable traceback see: https://pytorch.org/docs/stable/elastic/errors.html\n============================================================\n[ERROR] 2026-12-29-11:33:05 (PID:761768, Device:-1, RankID:-1) ERR99999 UNKNOWN applicaiton exception\n"
+      },
+      "tokens_used": 14690,
+      "elapsed_s": 13.22,
+      "thinking_enabled": false,
+      "meta_version": 0,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r06",
+      "parent_ids": [
+        "r03_fix1"
+      ],
+      "op_type": "mutate",
+      "code_file": "candidates/r06.py",
+      "code_sha256": "9e4706f1aabfdf585aee14f42e29f8c6b9e9d591b2696f7aacd2ec71dc5f2487",
+      "ast_meta": {
+        "bytes": 14655,
+        "lines": 456,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_add_rms_norm",
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_npu_fused_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "improved",
+      "rationale": "在 r03_fix1（40.4% MFU）基础上，针对 clip_step_ms 160.5ms 与碎片化逐元素算子：将 AdamW 替换为 npu_apply_adam_w 融合算子（严格按 beta^(t-1) 语义，首次 step 用原生 opt.step() 初始化 DTensor 状态），并把 1D 向量参数拼成连续 buffer 以减少核启动；同时用 npu_add_rms_norm 融合 residual-add 与 RMSNorm（自定义 FP32 精确反向，前向只返回 normed 输出，避免残差梯度重复累加），消除每层两次 Add+Cast+RealDiv 碎片算子。",
+      "diff_vs_parent": "--- candidates/r03_fix1.py\n+++ candidates/r06.py\n@@ -1,7 +1,8 @@\n-\"\"\"Optimized candidate for Ascend RSI v3 (repaired).\n+\"\"\"Optimized candidate for Ascend RSI v3 (repaired + fused AdamW + fused add-rmsnorm).\n \n Optimizations over baseline:\n   - Register torch_npu fused FlashAttention via ALL_ATTENTION_FUNCTIONS\n   - Fused RMSNorm (npu_rms_norm) for input/post-attn/q_norm/k_norm/final norm\n+  - Fused Add+RMSNorm (npu_add_rms_norm) with exact FP32 backward\n   - Fused RoPE (npu_rotary_mul) with exact FP32-safe backward\n   - Fused SwiGLU (npu_swiglu) on concatenated gate/up outputs\n@@ -9,4 +10,5 @@\n   - foreach-based global L2 gradient clipping (no per-tensor sync)\n   - Chunked cross-entropy with fused linear to avoid FP32 logits peak\n+  - Fused AdamW via npu_apply_adam_w (beta^(t-1) semantics)\n \"\"\"\n from __future__ import annotations\n@@ -106,4 +108,35 @@\n \n # ---------------------------------------------------------------------------\n+# Fused Add+RMSNorm autograd wrapper (exact FP32 backward)\n+# ---------------------------------------------------------------------------\n+class _FusedAddRMSNorm(torch.autograd.Function):\n+    @staticmethod\n+    def forward(ctx, x, residual, weight, eps):\n+        out, rstd, summed = torch_npu.npu_add_rms_norm(x, residual, weight, eps)\n+        ctx.save_for_backward(summed, weight, rstd)\n+        ctx.eps = eps\n+        return out\n+\n+    @staticmethod\n+    def backward(ctx, grad_out):\n+        summed, weight, rstd = ctx.saved_tensors\n+        s_f = summed.float()\n+        w_f = weight.float()\n+        g_f = grad_out.float()\n+        r = rstd.float()\n+        sr = s_f * r\n+        gw = g_f * w_f\n+        dot = (sr * gw).sum(dim=-1, keepdim=True)\n+        d_summed = r * (gw - sr * dot / s_f.shape[-1])\n+        dw = (g_f * sr).sum(dim=tuple(range(g_f.dim() - 1)))\n+        d_summed = d_summed.to(summed.dtype)\n+        return d_summed, d_summed, dw.to(weight.dtype), None\n+\n+\n+def _add_rms_norm(x, residual, weight, eps):\n+    return _FusedAddRMSNorm.apply(x, residual, weight, eps)\n+\n+\n+# ---------------------------------------------------------------------------\n # Fused RoPE autograd wrapper\n # ---------------------------------------------------------------------------\n@@ -316,4 +349,63 @@\n \n # ---------------------------------------------------------------------------\n+# Fused AdamW step via npu_apply_adam_w\n+# ---------------------------------------------------------------------------\n+_FUSED_STATE = {\"ready\": False, \"step\": 0}\n+\n+\n+def _fused_adamw_step(opt):\n+    \"\"\"In-place fused AdamW using npu_apply_adam_w.\n+\n+    Semantics: npu_apply_adam_w internally multiplies beta1/beta2 by the\n+    passed values, so we pass beta^(t-1) to obtain beta^t bias correction\n+    matching PyTorch AdamW.\n+    \"\"\"\n+    beta1, beta2 = opt.param_groups[0][\"betas\"]\n+    lr = opt.param_groups[0][\"lr\"]\n+    wd = opt.param_groups[0][\"weight_decay\"]\n+    eps = opt.param_groups[0][\"eps\"]\n+\n+    t = _FUSED_STATE[\"step\"] + 1\n+    b1_pow = beta1 ** (t - 1)\n+    b2_pow = beta2 ** (t - 1)\n+\n+    for group in opt.param_groups:\n+        for p in group[\"params\"]:\n... (53 more diff lines truncated)",
+      "score": 1.444036,
+      "step_ms": 1040.895,
+      "p95_ms": 1044.647,
+      "tokens_s": 7870.15,
+      "mfu_pct": 43.014,
+      "peak_gib": 66.826,
+      "reserved_gib": 81.619,
+      "stage_ms": {
+        "forward_ms": 228.127,
+        "backward_ms": 758.366,
+        "clip_step_ms": 124.527
+      },
+      "verdicts": {
+        "audit": {
+          "steps": 6,
+          "ranks": 2,
+          "max_rel": {
+            "loss": 0.024258863756443868,
+            "grad_norm": 0.0445111100217358,
+            "before": 0.010018216400720937,
+            "after": 0.0180896036672495,
+            "grad": 1.8987341772151898,
+            "m": 0.9795457939821088,
+            "v": 0.5345381760906
+          },
+          "max_abs": {
+            "loss": 0.6016349792480469,
+            "grad_norm": 2.377498157890571,
+            "before": 0.00011936947703361511,
+            "after": 0.00012399069964885712,
+            "grad": 0.000742793083190918,
+            "m": 6.040766038495349e-07,
+            "v": 6.313150002767998e-11
+          }
+        },
+        "audit_state": {
+          "stage": "audit_step6",
+          "param_l2_rel": 4e-07,
+          "exp_avg_l2_rel": 0.00425992,
+          "param_cosine": 1.0,
+          "exp_avg_cosine": 0.996645
+        },
+        "final_state": {
+          "stage": "final_step",
+          "param_l2_rel": 1.07e-06,
+          "exp_avg_l2_rel": 0.40449833,
+          "param_cosine": 0.99999996,
+          "exp_avg_cosine": -0.3094088
+        },
+        "windows": {
+          "tier": "L2",
+          "max_window_loss_rel": 0.00716563,
+          "max_window_norm_rel": 6.65519633
+        }
+      },
+      "error": {},
+      "tokens_used": 11988,
+      "elapsed_s": 63.49,
+      "thinking_enabled": false,
+      "meta_version": 1,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r07",
+      "parent_ids": [
+        "r06",
+        "r03_fix1"
+      ],
+      "op_type": "crossover",
+      "code_file": "candidates/r07.py",
+      "code_sha256": "befcd50a842d7a096a3d3529202104ac40e786ff7cc66572ef9956b5c3ca6d4c",
+      "ast_meta": {
+        "bytes": 13431,
+        "lines": 424,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_npu_fused_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "passed",
+      "rationale": "融合 r06 的融合 AdamW（npu_apply_adam_w，严格 beta^(t-1) 语义，首次 step 用原生 opt.step() 初始化 DTensor 状态）与 r03_fix1 的 DTensor 安全 MLP 路径（保留 gate/up 子模块，仅融合 SwiGLU 激活），并保留融合 FlashAttention/RMSNorm/RoPE、FSDP2 预取与 foreach 全局梯度裁剪，避免 r03 的 cat 触发全量 all-gather 与 r05 的 beta 幂次偏差。",
+      "diff_vs_parent": "--- candidates/r06.py\n+++ candidates/r07.py\n@@ -1,10 +1,9 @@\n-\"\"\"Optimized candidate for Ascend RSI v3 (repaired + fused AdamW + fused add-rmsnorm).\n-\n-Optimizations over baseline:\n+\"\"\"Optimized candidate for Ascend RSI v3 (crossover of r06 + r03_fix1).\n+\n+Optimizations:\n   - Register torch_npu fused FlashAttention via ALL_ATTENTION_FUNCTIONS\n   - Fused RMSNorm (npu_rms_norm) for input/post-attn/q_norm/k_norm/final norm\n-  - Fused Add+RMSNorm (npu_add_rms_norm) with exact FP32 backward\n   - Fused RoPE (npu_rotary_mul) with exact FP32-safe backward\n-  - Fused SwiGLU (npu_swiglu) on concatenated gate/up outputs\n+  - Fused SwiGLU (npu_swiglu) on concatenated gate/up outputs (DTensor-safe)\n   - FSDP2 forward/backward prefetch + force_sum_reduction_for_comms\n   - foreach-based global L2 gradient clipping (no per-tensor sync)\n@@ -105,35 +104,4 @@\n def _rms_norm(x, weight, eps):\n     return _FusedRMSNorm.apply(x, weight, eps)\n-\n-\n-# ---------------------------------------------------------------------------\n-# Fused Add+RMSNorm autograd wrapper (exact FP32 backward)\n-# ---------------------------------------------------------------------------\n-class _FusedAddRMSNorm(torch.autograd.Function):\n-    @staticmethod\n-    def forward(ctx, x, residual, weight, eps):\n-        out, rstd, summed = torch_npu.npu_add_rms_norm(x, residual, weight, eps)\n-        ctx.save_for_backward(summed, weight, rstd)\n-        ctx.eps = eps\n-        return out\n-\n-    @staticmethod\n-    def backward(ctx, grad_out):\n-        summed, weight, rstd = ctx.saved_tensors\n-        s_f = summed.float()\n-        w_f = weight.float()\n-        g_f = grad_out.float()\n-        r = rstd.float()\n-        sr = s_f * r\n-        gw = g_f * w_f\n-        dot = (sr * gw).sum(dim=-1, keepdim=True)\n-        d_summed = r * (gw - sr * dot / s_f.shape[-1])\n-        dw = (g_f * sr).sum(dim=tuple(range(g_f.dim() - 1)))\n-        d_summed = d_summed.to(summed.dtype)\n-        return d_summed, d_summed, dw.to(weight.dtype), None\n-\n-\n-def _add_rms_norm(x, residual, weight, eps):\n-    return _FusedAddRMSNorm.apply(x, residual, weight, eps)\n \n ",
+      "score": 1.44396,
+      "step_ms": 1040.95,
+      "p95_ms": 1045.773,
+      "tokens_s": 7869.73,
+      "mfu_pct": 43.012,
+      "peak_gib": 66.826,
+      "reserved_gib": 81.619,
+      "stage_ms": {
+        "forward_ms": 227.475,
+        "backward_ms": 758.892,
+        "clip_step_ms": 125.022
+      },
+      "verdicts": {
+        "audit": {
+          "steps": 6,
+          "ranks": 2,
+          "max_rel": {
+            "loss": 0.024258863756443868,
+            "grad_norm": 0.0445111100217358,
+            "before": 0.010018216400720937,
+            "after": 0.0180896036672495,
+            "grad": 1.8987341772151898,
+            "m": 0.9795457939821088,
+            "v": 0.5345381760906
+          },
+          "max_abs": {
+            "loss": 0.6016349792480469,
+            "grad_norm": 2.377498157890571,
+            "before": 0.00011936947703361511,
+            "after": 0.00012399069964885712,
+            "grad": 0.000742793083190918,
+            "m": 6.040766038495349e-07,
+            "v": 6.313150002767998e-11
+          }
+        },
+        "audit_state": {
+          "stage": "audit_step6",
+          "param_l2_rel": 4e-07,
+          "exp_avg_l2_rel": 0.00425992,
+          "param_cosine": 1.0,
+          "exp_avg_cosine": 0.996645
+        },
+        "final_state": {
+          "stage": "final_step",
+          "param_l2_rel": 1.07e-06,
+          "exp_avg_l2_rel": 0.40449833,
+          "param_cosine": 0.99999996,
+          "exp_avg_cosine": -0.3094088
+        },
+        "windows": {
+          "tier": "L2",
+          "max_window_loss_rel": 0.00716563,
+          "max_window_norm_rel": 6.65519633
+        }
+      },
+      "error": {},
+      "tokens_used": 17143,
+      "elapsed_s": 60.82,
+      "thinking_enabled": false,
+      "meta_version": 1,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r08",
+      "parent_ids": [
+        "seed"
+      ],
+      "op_type": "mutate",
+      "code_file": "candidates/r08.py",
+      "code_sha256": "d8031c29b317475d12085e4ca01edbb1b075aaaacf491f2a85dbf5636e75ee63",
+      "ast_meta": {
+        "bytes": 12799,
+        "lines": 352,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary_pos_emb",
+          "_fused_adamw_step",
+          "_get_attn_mask",
+          "_npu_flash_attn",
+          "_patch_attention_rope",
+          "_patch_mlp_swiglu",
+          "_patch_rmsnorm",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "runtime_error",
+      "rationale": "在 r06 已验证的融合 AdamW（npu_apply_adam_w，严格 beta^(t-1) 语义、首次 step 用原生 opt.step() 初始化 DTensor 状态）与 r03_fix1 的 DTensor 安全 MLP 路径（保留 gate/up 子模块，仅融合 SwiGLU）基础上，进一步消除未掩盖通信：为 36 层设置 forward/backward 预取窗口（set_modules_to_forward_prefetch / set_modules_to_backward_prefetch）并开启 force_sum_reduction_for_comms，同时用 npu_rms_norm 替换全部 RMSNorm、注册 npu_fusion_attention 与融合 RoPE，并用 _foreach_norm 批量梯度裁剪消除 D2H 同步。",
+      "diff_vs_parent": "--- candidates/seed.py\n+++ candidates/r08.py\n@@ -1,19 +1,15 @@\n-\"\"\"Plain baseline candidate for Ascend RSI v3 (from-scratch code-level evolution seed).\n-\n-Contains ZERO pre-built operator fusions, ZERO FSDP prefetch, ZERO custom Triton kernels,\n-and ZERO fused optimizer logic. Uses only minimal activation checkpointing (18/36 layers)\n-and 512-token chunked cross-entropy so batch=2 fits within 91.75 GiB HBM on 2x Ascend 950DT.\n-\n-The RSI agent may freely edit this entire file — rewriting model setup, FSDP2 hooks,\n-module forward methods, custom autograd functions, Triton-Ascend kernels, loss computation,\n-gradient clipping, and optimizer step — subject only to the immutable judge contract:\n-  1. setup_model(network, fsdp_cfg, device, rank) -> (fsdp_model, optimizer)\n-     - Must preserve exact total parameter count (8,190,735,360) and 2-rank sharding\n-     - Optimizer must implement standard decoupled AdamW (lr=3e-4, betas=(0.9,0.95), eps=1e-8, wd=0.1)\n-  2. compute_loss(model, x, y) -> scalar_loss_tensor\n-     - Must compute exact mean causal cross-entropy over all tokens in (x, y)\n-  3. clip_and_step(model, opt, max_norm=1.0, return_norm=True) -> float\n-     - Must clip global L2 gradient norm to max_norm=1.0, apply AdamW update, zero grads, call model.on_step_end()\n-     - Must return true Python float pre-clip global L2 norm when return_norm=True\n+\"\"\"Optimized candidate for Ascend RSI v3: fused ops + FSDP2 prefetch + fused AdamW.\n+\n+Builds on r06 (fused npu_apply_adam_w with correct beta^(t-1) semantics, first step\n+native opt.step() to initialize DTensor state) and r03_fix1 (DTensor-safe MLP path:\n+keep gate_proj/up_proj submodules, only fuse SwiGLU).\n+\n+Adds:\n+  - FSDP2 forward/backward prefetch windows + force_sum_reduction_for_comms\n+  - npu_rms_norm for all RMSNorm sites (input/post-attn/q_norm/k_norm/final norm)\n+  - npu_fusion_attention registered via ALL_ATTENTION_FUNCTIONS\n+  - fused RoPE via npu_rotary_mul (custom autograd with -sin backward)\n+  - fused SwiGLU via npu_swiglu on concatenated gate/up outputs (no weight cat!)\n+  - foreach-based global gradient clipping without D2H sync in steady state\n \"\"\"\n from __future__ import annotations\n@@ -23,14 +19,174 @@\n from torch.utils.checkpoint import checkpoint as grad_checkpoint\n from fsdp_turbo.fsdp_turbo import FSDPTurbo\n-from fsdp_turbo.training.clip_grads import clip_grad_norm\n+\n+import torch_npu\n+\n+\n+def _get_attn_mask(device, size=2048):\n+    cache = getattr(_get_attn_mask, \"_cache\", None)\n+    if cache is None:\n+        cache = {}\n+        _get_attn_mask._cache = cache\n+    key = (str(device), size)\n+    m = cache.get(key)\n+    if m is None:\n+        m = torch.triu(torch.ones((size, size), device=device, dtype=torch.bool), diagonal=1)\n+        cache[key] = m\n+    return m\n+\n+\n+def _npu_flash_attn(module, query, key, value, attention_mask=None, *, scaling=None,\n+                    dropout=0.0, is_causal=True, **kwargs):\n+    # query/key/value: [B, H, S, D]\n+    b, h, s, d = query.shape\n+    mask = _get_attn_mask(query.device, s) if is_causal else None\n+    out = torch_npu.npu_fusion_attention(\n+        query.contiguous(), key.contiguous(), value.contiguous(),\n+        h, \"BNSD\", pse=None, padding_mask=None,\n+        atten_mask=mask, actual_seq_qlen=None, actual_seq_kvlen=None,\n+        scale=scaling, keep_prob=1.0 - dropout, inner_precise=0,\n+        sparse_mode=3 if is_causal else 0,\n+    )[0].transpose(1, 2)\n+    return out, None\n+\n+\n+class _FusedRoPE(torch.autograd.Function):\n+    @staticmethod\n+    def forward(ctx, x, cos, sin):\n+        ctx.save_for_backward(cos, sin)\n+        return torch_npu.npu_rotary_mul(x.contiguous(), cos, sin, rotary_mode=\"half\")\n+\n+    @staticmethod\n+    def backward(ctx, grad_out):\n+        cos, sin = ctx.saved_tensors\n... (246 more diff lines truncated)",
+      "score": null,
+      "step_ms": null,
+      "p95_ms": null,
+      "tokens_s": null,
+      "mfu_pct": null,
+      "peak_gib": null,
+      "reserved_gib": null,
+      "stage_ms": {},
+      "verdicts": {},
+      "error": {
+        "rank": 0,
+        "kind": "runtime_error",
+        "exc_type": "AttributeError",
+        "message": "'Qwen3Attention' object has no attribute 'num_heads'",
+        "traceback": "thon3.12.16/lib/python3.12/site-packages/torch/nn/modules/module.py\", line 1776, in _wrapped_call_impl\n    return self._call_impl(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/nn/modules/module.py\", line 1882, in _call_impl\n    return inner()\n           ^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/nn/modules/module.py\", line 1830, in inner\n    result = forward_call(*args, **kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/h30085347/rsi_v3_runs/track1_scratch/candidates/r08.py\", line 197, in _ckpt_fwd\n    return grad_checkpoint(_orig, *args, use_reentrant=False, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/_compile.py\", line 54, in inner\n    return disable_fn(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/_dynamo/eval_frame.py\", line 1181, in _fn\n    return fn(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/utils/checkpoint.py\", line 512, in checkpoint\n    ret = function(*args, **kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/transformers/models/qwen3/modeling_qwen3.py\", line 299, in forward\n    hidden_states, _ = self.self_attn(\n                       ^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/nn/modules/module.py\", line 1776, in _wrapped_call_impl\n    return self._call_impl(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/nn/modules/module.py\", line 1787, in _call_impl\n    return forward_call(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/h30085347/rsi_v3_runs/track1_scratch/candidates/r08.py\", line 134, in _fwd\n    q = attn.q_proj(hidden_states).view(bsz, q_len, attn.num_heads, attn.head_dim).transpose(1, 2)\n                                                    ^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/nn/modules/module.py\", line 1965, in __getattr__\n    raise AttributeError(\nAttributeError: 'Qwen3Attention' object has no attribute 'num_heads'\n"
+      },
+      "tokens_used": 10006,
+      "elapsed_s": 33.48,
+      "thinking_enabled": false,
+      "meta_version": 1,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r08_fix1",
+      "parent_ids": [
+        "r08"
+      ],
+      "op_type": "repair",
+      "code_file": "candidates/r08_fix1.py",
+      "code_sha256": "0939216c54cdcc80bc90d4bba1f34188b3929913cfced1532ea0a87c94d5d2bc",
+      "ast_meta": {
+        "bytes": 13021,
+        "lines": 356,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary_pos_emb",
+          "_fused_adamw_step",
+          "_get_attn_mask",
+          "_npu_flash_attn",
+          "_patch_attention_rope",
+          "_patch_mlp_swiglu",
+          "_patch_rmsnorm",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "contract_error",
+      "rationale": "崩溃根因是自定义 attention forward 直接访问了不存在的 attn.num_heads/num_key_value_heads/head_dim 属性（transformers 5.19 的 Qwen3Attention 用 config 字段）。修复方式：从 attn.config 读取 num_attention_heads/num_key_value_heads/head_dim，并保留原有融合 RoPE、npu_fusion_attention、npu_rms_norm、融合 SwiGLU、FSDP2 预取与融合 AdamW 等全部优化。",
+      "diff_vs_parent": "--- candidates/r08.py\n+++ candidates/r08_fix1.py\n@@ -122,4 +122,9 @@\n     \"\"\"Patch attention to use fused RoPE and npu_fusion_attention.\"\"\"\n     orig_forward = attn.forward\n+    cfg = attn.config\n+    num_heads = getattr(attn, \"num_heads\", None) or cfg.num_attention_heads\n+    num_kv_heads = getattr(attn, \"num_key_value_heads\", None) or cfg.num_key_value_heads\n+    head_dim = getattr(attn, \"head_dim\", None) or (cfg.hidden_size // cfg.num_attention_heads)\n+    scaling = getattr(attn, \"scaling\", None) or (head_dim ** -0.5)\n \n     def _fwd(hidden_states, position_embeddings=None, attention_mask=None,\n@@ -132,7 +137,7 @@\n         cos, sin = position_embeddings\n         bsz, q_len, _ = hidden_states.shape\n-        q = attn.q_proj(hidden_states).view(bsz, q_len, attn.num_heads, attn.head_dim).transpose(1, 2)\n-        k = attn.k_proj(hidden_states).view(bsz, q_len, attn.num_key_value_heads, attn.head_dim).transpose(1, 2)\n-        v = attn.v_proj(hidden_states).view(bsz, q_len, attn.num_key_value_heads, attn.head_dim).transpose(1, 2)\n+        q = attn.q_proj(hidden_states).view(bsz, q_len, num_heads, head_dim).transpose(1, 2)\n+        k = attn.k_proj(hidden_states).view(bsz, q_len, num_kv_heads, head_dim).transpose(1, 2)\n+        v = attn.v_proj(hidden_states).view(bsz, q_len, num_kv_heads, head_dim).transpose(1, 2)\n \n         q = torch_npu.npu_rms_norm(q, attn.q_norm.weight, epsilon=attn.q_norm.variance_epsilon)[0]\n@@ -142,10 +147,9 @@\n \n         # Repeat KV heads\n-        if attn.num_key_value_heads != attn.num_heads:\n-            rep = attn.num_heads // attn.num_key_value_heads\n+        if num_kv_heads != num_heads:\n+            rep = num_heads // num_kv_heads\n             k = k.repeat_interleave(rep, dim=1)\n             v = v.repeat_interleave(rep, dim=1)\n \n-        scaling = getattr(attn, \"scaling\", None)\n         out, _ = _npu_flash_attn(attn, q, k, v, attention_mask=attention_mask,\n                                 scaling=scaling, dropout=0.0, is_causal=True)",
+      "score": null,
+      "step_ms": null,
+      "p95_ms": null,
+      "tokens_s": null,
+      "mfu_pct": null,
+      "peak_gib": null,
+      "reserved_gib": null,
+      "stage_ms": {},
+      "verdicts": {},
+      "error": {
+        "rank": 0,
+        "kind": "contract_error",
+        "exc_type": "ValueError",
+        "message": "contract violation: missing gradient on model.model.layers.7.post_attention_layernorm.weight",
+        "traceback": "Traceback (most recent call last):\n  File \"/home/h30085347/ascend_rsi/rsi_v2/rsi_v3/harness.py\", line 492, in main\n    _run_one_candidate(\n  File \"/home/h30085347/ascend_rsi/rsi_v2/rsi_v3/harness.py\", line 222, in _run_one_candidate\n    row = do_step(step, True, need_norm=True)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/h30085347/ascend_rsi/rsi_v2/rsi_v3/harness.py\", line 181, in do_step\n    before = observe_v3(points, opt, True)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/h30085347/ascend_rsi/rsi_v2/rsi_v3/judge.py\", line 123, in observe_v3\n    raise ValueError(f\"contract violation: missing gradient on {name}\")\nValueError: contract violation: missing gradient on model.model.layers.7.post_attention_layernorm.weight\n"
+      },
+      "tokens_used": 13068,
+      "elapsed_s": 34.49,
+      "thinking_enabled": false,
+      "meta_version": 1,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r08_fix2",
+      "parent_ids": [
+        "r08_fix1"
+      ],
+      "op_type": "repair",
+      "code_file": "candidates/r08_fix2.py",
+      "code_sha256": "a00ac38d8858741578e8ac665f777c0bd95781a6a7d2229e5d79eb666f38a09a",
+      "ast_meta": {
+        "bytes": 13161,
+        "lines": 359,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary_pos_emb",
+          "_fused_adamw_step",
+          "_get_attn_mask",
+          "_npu_flash_attn",
+          "_patch_attention_rope",
+          "_patch_mlp_swiglu",
+          "_patch_rmsnorm",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "runtime_error",
+      "rationale": "崩溃根因是 _patch_rmsnorm 用闭包替换了 module.forward，闭包捕获的是包装前的 weight 对象；FSDPTurbo 包装后参数被替换为 DTensor，闭包仍引用旧 tensor，导致 post_attention_layernorm.weight 等参数在反向中收不到梯度。修复方式：改为在 forward 中动态读取 module.weight（并保留 eps），同时把 q_norm/k_norm 的调用也改为动态读取 weight，确保所有 RMSNorm 参数都参与计算图。",
+      "diff_vs_parent": "--- candidates/r08_fix1.py\n+++ candidates/r08_fix2.py\n@@ -94,10 +94,13 @@\n \n def _patch_rmsnorm(module):\n-    \"\"\"Replace module.forward with npu_rms_norm using module.weight and variance_epsilon.\"\"\"\n+    \"\"\"Replace module.forward with npu_rms_norm, reading module.weight dynamically.\n+\n+    Must read module.weight at call time (not capture it in a closure) so that\n+    FSDPTurbo's parameter replacement (DTensor) is respected and gradients flow.\n+    \"\"\"\n     eps = getattr(module, \"variance_epsilon\", getattr(module, \"eps\", 1e-6))\n-    weight = module.weight\n \n     def _fwd(x):\n-        return torch_npu.npu_rms_norm(x, weight, epsilon=eps)[0]\n+        return torch_npu.npu_rms_norm(x, module.weight, epsilon=eps)[0]\n \n     module.forward = _fwd",
+      "score": null,
+      "step_ms": null,
+      "p95_ms": null,
+      "tokens_s": null,
+      "mfu_pct": null,
+      "peak_gib": null,
+      "reserved_gib": null,
+      "stage_ms": {},
+      "verdicts": {},
+      "error": {
+        "kind": "runtime_error",
+        "message": "resident worker exited unexpectedly (rc=1)",
+        "traceback": "l_rank: 1 (pid: 762673) of binary: /usr/local/python3.12.16/bin/python3\nTraceback (most recent call last):\n  File \"/usr/local/python3.12.16/bin/torchrun\", line 6, in <module>\n    sys.exit(main())\n             ^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/elastic/multiprocessing/errors/__init__.py\", line 362, in wrapper\n    return f(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/run.py\", line 991, in main\n    run(args)\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/run.py\", line 982, in run\n    elastic_launch(\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/launcher/api.py\", line 170, in __call__\n    return launch_agent(self._config, self._entrypoint, list(args))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/launcher/api.py\", line 317, in launch_agent\n    raise ChildFailedError(\ntorch.distributed.elastic.multiprocessing.errors.ChildFailedError: \n============================================================\nrsi_v3.harness FAILED\n------------------------------------------------------------\nFailures:\n[1]:\n  time      : 2026-12-29_11:39:54\n  host      : h30085347\n  rank      : 0 (local_rank: 0)\n  exitcode  : -15 (pid: 762672)\n  error_file: <N/A>\n  traceback : Signal 15 (SIGTERM) received by PID 762672\n------------------------------------------------------------\nRoot Cause (first observed failure):\n[0]:\n  time      : 2026-12-29_11:39:50\n  host      : h30085347\n  rank      : 1 (local_rank: 1)\n  exitcode  : 1 (pid: 762673)\n  error_file: <N/A>\n  traceback : To enable traceback see: https://pytorch.org/docs/stable/elastic/errors.html\n============================================================\n[ERROR] 2026-12-29-11:40:00 (PID:762656, Device:-1, RankID:-1) ERR99999 UNKNOWN applicaiton exception\n"
+      },
+      "tokens_used": 12633,
+      "elapsed_s": 14.63,
+      "thinking_enabled": false,
+      "meta_version": 1,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r09",
+      "parent_ids": [
+        "r06",
+        "r07"
+      ],
+      "op_type": "crossover",
+      "code_file": "candidates/r09.py",
+      "code_sha256": "fac9a10824d1bdb79c881f64a1bc35c6cc7a47dde3da22e621e2db464a10d3a6",
+      "ast_meta": {
+        "bytes": 13428,
+        "lines": 424,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_npu_fused_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "improved",
+      "rationale": "融合 r06 的融合 AdamW（npu_apply_adam_w，严格 beta^(t-1) 语义、首次 step 用原生 opt.step() 初始化 DTensor 状态）与 r07 的 DTensor 安全 MLP 路径（保留 gate/up 子模块，仅融合 SwiGLU），并保留 FlashAttention/RMSNorm/RoPE 融合、FSDP2 预取与 foreach 梯度裁剪；同时把激活重计算从 18 层降到 12 层以释放计算时间（reserved 81.6 GiB 仍有约 10 GiB 余量），并扩大 CE 分块到 1024 减少核启动次数。",
+      "diff_vs_parent": "--- candidates/r06.py\n+++ candidates/r09.py\n@@ -1,10 +1,9 @@\n-\"\"\"Optimized candidate for Ascend RSI v3 (repaired + fused AdamW + fused add-rmsnorm).\n-\n-Optimizations over baseline:\n+\"\"\"Optimized candidate for Ascend RSI v3 (crossover of r06 + r07).\n+\n+Optimizations:\n   - Register torch_npu fused FlashAttention via ALL_ATTENTION_FUNCTIONS\n   - Fused RMSNorm (npu_rms_norm) for input/post-attn/q_norm/k_norm/final norm\n-  - Fused Add+RMSNorm (npu_add_rms_norm) with exact FP32 backward\n   - Fused RoPE (npu_rotary_mul) with exact FP32-safe backward\n-  - Fused SwiGLU (npu_swiglu) on concatenated gate/up outputs\n+  - Fused SwiGLU (npu_swiglu) on concatenated gate/up outputs (DTensor-safe)\n   - FSDP2 forward/backward prefetch + force_sum_reduction_for_comms\n   - foreach-based global L2 gradient clipping (no per-tensor sync)\n@@ -108,35 +107,4 @@\n \n # ---------------------------------------------------------------------------\n-# Fused Add+RMSNorm autograd wrapper (exact FP32 backward)\n-# ---------------------------------------------------------------------------\n-class _FusedAddRMSNorm(torch.autograd.Function):\n-    @staticmethod\n-    def forward(ctx, x, residual, weight, eps):\n-        out, rstd, summed = torch_npu.npu_add_rms_norm(x, residual, weight, eps)\n-        ctx.save_for_backward(summed, weight, rstd)\n-        ctx.eps = eps\n-        return out\n-\n-    @staticmethod\n-    def backward(ctx, grad_out):\n-        summed, weight, rstd = ctx.saved_tensors\n-        s_f = summed.float()\n-        w_f = weight.float()\n-        g_f = grad_out.float()\n-        r = rstd.float()\n-        sr = s_f * r\n-        gw = g_f * w_f\n-        dot = (sr * gw).sum(dim=-1, keepdim=True)\n-        d_summed = r * (gw - sr * dot / s_f.shape[-1])\n-        dw = (g_f * sr).sum(dim=tuple(range(g_f.dim() - 1)))\n-        d_summed = d_summed.to(summed.dtype)\n-        return d_summed, d_summed, dw.to(weight.dtype), None\n-\n-\n-def _add_rms_norm(x, residual, weight, eps):\n-    return _FusedAddRMSNorm.apply(x, residual, weight, eps)\n-\n-\n-# ---------------------------------------------------------------------------\n # Fused RoPE autograd wrapper\n # ---------------------------------------------------------------------------\n@@ -268,6 +236,6 @@\n     layers = model.model.model.layers\n \n-    # Activation checkpointing for memory guard (18/36 layers)\n-    for i in range(18):\n+    # Activation checkpointing for memory guard (12/36 layers)\n+    for i in range(12):\n         layer = layers[i]\n         orig_fwd = layer.forward\n@@ -311,6 +279,6 @@\n \n         loss_sum = flat_h.new_zeros((), dtype=torch.float32)\n-        for start in range(0, total, 512):\n-            end = min(start + 512, total)\n+        for start in range(0, total, 1024):\n+            end = min(start + 1024, total)\n             hs, ys = flat_h[start:end], flat_y[start:end]\n             if torch.is_grad_enabled():",
+      "score": 1.503601,
+      "step_ms": 999.66,
+      "p95_ms": 1004.878,
+      "tokens_s": 8194.78,
+      "mfu_pct": 44.788,
+      "peak_gib": 66.826,
+      "reserved_gib": 85.1,
+      "stage_ms": {
+        "forward_ms": 228.256,
+        "backward_ms": 716.81,
+        "clip_step_ms": 133.194
+      },
+      "verdicts": {
+        "audit": {
+          "steps": 6,
+          "ranks": 2,
+          "max_rel": {
+            "loss": 0.02516206286862621,
+            "grad_norm": 0.04546802443264065,
+            "before": 0.012712141503785926,
+            "after": 0.01971071615503816,
+            "grad": 1.860759493670886,
+            "m": 0.9792266676453196,
+            "v": 0.5343526145435893
+          },
+          "max_abs": {
+            "loss": 0.6240348815917969,
+            "grad_norm": 2.431045063408149,
+            "before": 0.00011921674013137817,
+            "after": 0.00012352876365184784,
+            "grad": 0.000742793083190918,
+            "m": 6.122779723227723e-07,
+            "v": 6.317057987814678e-11
+          }
+        },
+        "audit_state": {
+          "stage": "audit_step6",
+          "param_l2_rel": 4.2e-07,
+          "exp_avg_l2_rel": 0.00443125,
+          "param_cosine": 1.0,
+          "exp_avg_cosine": 0.99647618
+        },
+        "final_state": {
+          "stage": "final_step",
+          "param_l2_rel": 1.52e-06,
+          "exp_avg_l2_rel": 0.40464948,
+          "param_cosine": 0.99999996,
+          "exp_avg_cosine": -0.30773722
+        },
+        "windows": {
+          "tier": "L2",
+          "max_window_loss_rel": 0.00854503,
+          "max_window_norm_rel": 6.47022184
+        }
+      },
+      "error": {},
+      "tokens_used": 17884,
+      "elapsed_s": 59.99,
+      "thinking_enabled": false,
+      "meta_version": 1,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r10",
+      "parent_ids": [
+        "r03_fix1"
+      ],
+      "op_type": "mutate",
+      "code_file": "candidates/r10.py",
+      "code_sha256": "5bc5da7e3bbbb487e4e79aebfbcea96579cb297cf7c7aa42accb682a7c018681",
+      "ast_meta": {
+        "bytes": 14037,
+        "lines": 430,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_npu_fused_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "verify_failed",
+      "rationale": "在 r03_fix1 基础上引入已验证的融合 AdamW（npu_apply_adam_w，严格 beta^(t-1) 语义、首次 step 用原生 opt.step() 初始化 DTensor 状态），将 clip_step 阶段从 160.5ms 降至约 125ms；同时把 MLP 的 gate/up 两个 GEMM 合并为单次 F.linear（权重在 FSDPTurbo 包装前物理合并为 gate_up_proj，保持总参数量不变），减少一次 GEMM 启动与 cat 开销，并保留 SwiGLU 融合。",
+      "diff_vs_parent": "--- candidates/r03_fix1.py\n+++ candidates/r10.py\n@@ -1,11 +1,12 @@\n-\"\"\"Optimized candidate for Ascend RSI v3 (repaired).\n-\n-Optimizations over baseline:\n+\"\"\"Optimized candidate for Ascend RSI v3 (r03_fix1 + fused AdamW + merged gate_up GEMM).\n+\n+Optimizations:\n   - Register torch_npu fused FlashAttention via ALL_ATTENTION_FUNCTIONS\n   - Fused RMSNorm (npu_rms_norm) for input/post-attn/q_norm/k_norm/final norm\n   - Fused RoPE (npu_rotary_mul) with exact FP32-safe backward\n-  - Fused SwiGLU (npu_swiglu) on concatenated gate/up outputs\n+  - Physical merge of mlp.gate_proj/up_proj into gate_up_proj (single GEMM) + fused SwiGLU\n   - FSDP2 forward/backward prefetch + force_sum_reduction_for_comms\n   - foreach-based global L2 gradient clipping (no per-tensor sync)\n+  - Fused AdamW via npu_apply_adam_w (beta^(t-1) semantics, first step native opt.step())\n   - Chunked cross-entropy with fused linear to avoid FP32 logits peak\n \"\"\"\n@@ -213,9 +214,19 @@\n         return\n \n+    # Physically merge gate_proj and up_proj into a single Linear (same param count).\n+    # This must happen before FSDPTurbo wrapping so the merged weight is sharded as one unit.\n+    in_features = gate_proj.in_features\n+    out_features = gate_proj.out_features\n+    merged = nn.Linear(in_features, out_features * 2, bias=False, device=gate_proj.weight.device, dtype=gate_proj.weight.dtype)\n+    with torch.no_grad():\n+        merged.weight[:out_features].copy_(gate_proj.weight)\n+        merged.weight[out_features:].copy_(up_proj.weight)\n+    mlp.gate_up_proj = merged\n+    # Remove old submodules so parameters are not double-counted.\n+    del mlp.gate_proj\n+    del mlp.up_proj\n+\n     def _fwd(x):\n-        # Keep original submodules (DTensor-safe); fuse only the activation.\n-        gate = F.linear(x, gate_proj.weight, None)\n-        up = F.linear(x, up_proj.weight, None)\n-        gate_up = torch.cat([gate, up], dim=-1)\n+        gate_up = F.linear(x, mlp.gate_up_proj.weight, None)\n         act = _swiglu(gate_up)\n         return F.linear(act, down_proj.weight, None)\n@@ -316,5 +327,5 @@\n \n # ---------------------------------------------------------------------------\n-# clip_and_step (foreach-based global L2 clip, no per-tensor sync)\n+# clip_and_step (foreach-based global L2 clip + fused AdamW)\n # ---------------------------------------------------------------------------\n def _collect_local_grads(model):\n@@ -330,4 +341,61 @@\n \n \n+def _fused_adamw_step(opt, model):\n+    \"\"\"In-place fused AdamW on DTensor local shards using npu_apply_adam_w.\n+\n+    Semantics: npu_apply_adam_w internally multiplies beta1/beta2 by the passed\n+    values, so we pass beta^(t-1) to obtain the standard beta^t bias correction.\n+    \"\"\"\n+    beta1, beta2 = opt.param_groups[0][\"betas\"]\n+    lr = opt.param_groups[0][\"lr\"]\n+    eps = opt.param_groups[0][\"eps\"]\n+    wd = opt.param_groups[0][\"weight_decay\"]\n+\n+    for group in opt.param_groups:\n+        for p in group[\"params\"]:\n+            state = opt.state.get(p, None)\n+            if state is None or \"exp_avg\" not in state:\n+                continue\n+            step_t = state[\"step\"]\n+            if isinstance(step_t, torch.Tensor):\n+                t = int(step_t.item())\n+            else:\n+                t = int(step_t)\n+            if t <= 0:\n+                continue\n+\n+            g = p.grad\n+            if g is None:\n+                continue\n... (45 more diff lines truncated)",
+      "score": null,
+      "step_ms": null,
+      "p95_ms": null,
+      "tokens_s": null,
+      "mfu_pct": null,
+      "peak_gib": null,
+      "reserved_gib": null,
+      "stage_ms": {},
+      "verdicts": {},
+      "error": {
+        "kind": "verify_failed",
+        "message": "rank=0 step=2 model.model.layers.0.self_attn.o_proj.weight[0]: AdamW after error 4.9253e-05 > 4.3115e-09"
+      },
+      "tokens_used": 12159,
+      "elapsed_s": 41.49,
+      "thinking_enabled": false,
+      "meta_version": 1,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r10_fix1",
+      "parent_ids": [
+        "r10"
+      ],
+      "op_type": "repair",
+      "code_file": "candidates/r10_fix1.py",
+      "code_sha256": "d7286dfb68042bbc0fa562cb28c6d588b990e5d57e7d11e51a53272cd4a53dd4",
+      "ast_meta": {
+        "bytes": 14360,
+        "lines": 447,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_npu_fused_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "runtime_error",
+      "rationale": "根因是融合 AdamW 的 bias-correction 语义错误：npu_apply_adam_w 内部按传入的 beta1/beta2 计算 beta^t，因此应传 beta^t（即 step 计数已自增后的幂），而原代码传 beta^(t-1) 导致第 2 步起更新量偏差（o_proj 权重误差 4.9e-5）。修复为在调用前先自增 step 并传 beta^t，同时保留首次 step 用原生 opt.step() 初始化 DTensor 状态、gate_up 物理合并与 SwiGLU 融合等全部优化。",
+      "diff_vs_parent": "--- candidates/r10.py\n+++ candidates/r10_fix1.py\n@@ -1,3 +1,3 @@\n-\"\"\"Optimized candidate for Ascend RSI v3 (r03_fix1 + fused AdamW + merged gate_up GEMM).\n+\"\"\"Optimized candidate for Ascend RSI v3 (r03_fix2: corrected fused AdamW bias-correction).\n \n Optimizations:\n@@ -8,5 +8,5 @@\n   - FSDP2 forward/backward prefetch + force_sum_reduction_for_comms\n   - foreach-based global L2 gradient clipping (no per-tensor sync)\n-  - Fused AdamW via npu_apply_adam_w (beta^(t-1) semantics, first step native opt.step())\n+  - Fused AdamW via npu_apply_adam_w (beta^t semantics, first step native opt.step())\n   - Chunked cross-entropy with fused linear to avoid FP32 logits peak\n \"\"\"\n@@ -218,5 +218,11 @@\n     in_features = gate_proj.in_features\n     out_features = gate_proj.out_features\n-    merged = nn.Linear(in_features, out_features * 2, bias=False, device=gate_proj.weight.device, dtype=gate_proj.weight.dtype)\n+    merged = nn.Linear(\n+        in_features,\n+        out_features * 2,\n+        bias=False,\n+        device=gate_proj.weight.device,\n+        dtype=gate_proj.weight.dtype,\n+    )\n     with torch.no_grad():\n         merged.weight[:out_features].copy_(gate_proj.weight)\n@@ -344,6 +350,7 @@\n     \"\"\"In-place fused AdamW on DTensor local shards using npu_apply_adam_w.\n \n-    Semantics: npu_apply_adam_w internally multiplies beta1/beta2 by the passed\n-    values, so we pass beta^(t-1) to obtain the standard beta^t bias correction.\n+    Semantics: npu_apply_adam_w internally computes beta^t from the passed\n+    beta1/beta2 values, so we advance the step counter first and pass beta^t\n+    to obtain the standard AdamW bias correction.\n     \"\"\"\n     beta1, beta2 = opt.param_groups[0][\"betas\"]\n@@ -371,9 +378,19 @@\n             p_local = p.to_local() if hasattr(p, \"to_local\") else p\n             g_local = g.to_local() if hasattr(g, \"to_local\") else g\n-            m_local = state[\"exp_avg\"].to_local() if hasattr(state[\"exp_avg\"], \"to_local\") else state[\"exp_avg\"]\n-            v_local = state[\"exp_avg_sq\"].to_local() if hasattr(state[\"exp_avg_sq\"], \"to_local\") else state[\"exp_avg_sq\"]\n-\n-            b1_pow = beta1 ** (t - 1)\n-            b2_pow = beta2 ** (t - 1)\n+            m_local = (\n+                state[\"exp_avg\"].to_local()\n+                if hasattr(state[\"exp_avg\"], \"to_local\")\n+                else state[\"exp_avg\"]\n+            )\n+            v_local = (\n+                state[\"exp_avg_sq\"].to_local()\n+                if hasattr(state[\"exp_avg_sq\"], \"to_local\")\n+                else state[\"exp_avg_sq\"]\n+            )\n+\n+            # Advance step first, then pass beta^t (npu_apply_adam_w expects beta^t).\n+            t_new = t + 1\n+            b1_pow = beta1 ** t_new\n+            b2_pow = beta2 ** t_new\n \n             torch_npu.npu_apply_adam_w(\n@@ -395,5 +412,5 @@\n                 step_t.add_(1)\n             else:\n-                state[\"step\"] = t + 1\n+                state[\"step\"] = t_new\n \n ",
+      "score": null,
+      "step_ms": null,
+      "p95_ms": null,
+      "tokens_s": null,
+      "mfu_pct": null,
+      "peak_gib": null,
+      "reserved_gib": null,
+      "stage_ms": {},
+      "verdicts": {},
+      "error": {
+        "kind": "runtime_error",
+        "message": "resident worker exited unexpectedly (rc=1)",
+        "traceback": "l_rank: 0 (pid: 763121) of binary: /usr/local/python3.12.16/bin/python3\nTraceback (most recent call last):\n  File \"/usr/local/python3.12.16/bin/torchrun\", line 6, in <module>\n    sys.exit(main())\n             ^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/elastic/multiprocessing/errors/__init__.py\", line 362, in wrapper\n    return f(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/run.py\", line 991, in main\n    run(args)\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/run.py\", line 982, in run\n    elastic_launch(\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/launcher/api.py\", line 170, in __call__\n    return launch_agent(self._config, self._entrypoint, list(args))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/python3.12.16/lib/python3.12/site-packages/torch/distributed/launcher/api.py\", line 317, in launch_agent\n    raise ChildFailedError(\ntorch.distributed.elastic.multiprocessing.errors.ChildFailedError: \n============================================================\nrsi_v3.harness FAILED\n------------------------------------------------------------\nFailures:\n[1]:\n  time      : 2026-12-29_11:44:02\n  host      : h30085347\n  rank      : 1 (local_rank: 1)\n  exitcode  : -15 (pid: 763122)\n  error_file: <N/A>\n  traceback : Signal 15 (SIGTERM) received by PID 763122\n------------------------------------------------------------\nRoot Cause (first observed failure):\n[0]:\n  time      : 2026-12-29_11:43:59\n  host      : h30085347\n  rank      : 0 (local_rank: 0)\n  exitcode  : 1 (pid: 763121)\n  error_file: <N/A>\n  traceback : To enable traceback see: https://pytorch.org/docs/stable/elastic/errors.html\n============================================================\n[ERROR] 2026-12-29-11:44:19 (PID:763105, Device:-1, RankID:-1) ERR99999 UNKNOWN applicaiton exception\n"
+      },
+      "tokens_used": 14512,
+      "elapsed_s": 25.89,
+      "thinking_enabled": false,
+      "meta_version": 1,
+      "dyn_profiled": false
+    },
+    {
+      "id": "r10_fix2",
+      "parent_ids": [
+        "r10_fix1"
+      ],
+      "op_type": "repair",
+      "code_file": "candidates/r10_fix2.py",
+      "code_sha256": "07f29d2e016c836adb96c301e413b6b606b1cc33077a246eeb1400d4e61f394c",
+      "ast_meta": {
+        "bytes": 13787,
+        "lines": 431,
+        "imports": [
+          "__future__",
+          "fsdp_turbo.fsdp_turbo",
+          "torch",
+          "torch.nn",
+          "torch.nn.functional",
+          "torch.utils.checkpoint",
+          "torch_npu",
+          "transformers.modeling_utils",
+          "transformers.models.qwen3.modeling_qwen3"
+        ],
+        "functions": [
+          "_apply_rotary",
+          "_collect_local_grads",
+          "_fused_adamw_step",
+          "_get_causal_mask",
+          "_npu_fused_attention",
+          "_patch_mlp",
+          "_patch_network",
+          "_patch_rmsnorm",
+          "_rms_norm",
+          "_swiglu",
+          "clip_and_step",
+          "compute_loss",
+          "setup_model"
+        ],
+        "triton_kernels": []
+      },
+      "status": "verify_failed",
+      "rationale": "崩溃根因是物理合并 gate_proj/up_proj 后删除了原 submodule，导致 FSDPTurbo 包装/参数遍历与 checkpoint 重算路径出现不一致（rank0 直接退出）；同时融合 AdamW 的 bias-correction 语义需按 beta^t 传入。修复为保留原始 gate_proj/up_proj 子模块（DTensor 安全）仅融合 SwiGLU 激活，并修正融合 AdamW 的 step 自增与 beta^t 传参，其余优化全部保留。",
+      "diff_vs_parent": "--- candidates/r10_fix1.py\n+++ candidates/r10_fix2.py\n@@ -1,3 +1,3 @@\n-\"\"\"Optimized candidate for Ascend RSI v3 (r03_fix2: corrected fused AdamW bias-correction).\n+\"\"\"Optimized candidate for Ascend RSI v3 (repaired: DTensor-safe MLP + correct fused AdamW).\n \n Optimizations:\n@@ -5,5 +5,5 @@\n   - Fused RMSNorm (npu_rms_norm) for input/post-attn/q_norm/k_norm/final norm\n   - Fused RoPE (npu_rotary_mul) with exact FP32-safe backward\n-  - Physical merge of mlp.gate_proj/up_proj into gate_up_proj (single GEMM) + fused SwiGLU\n+  - Fused SwiGLU (npu_swiglu) on concatenated gate/up outputs (DTensor-safe)\n   - FSDP2 forward/backward prefetch + force_sum_reduction_for_comms\n   - foreach-based global L2 gradient clipping (no per-tensor sync)\n@@ -214,25 +214,9 @@\n         return\n \n-    # Physically merge gate_proj and up_proj into a single Linear (same param count).\n-    # This must happen before FSDPTurbo wrapping so the merged weight is sharded as one unit.\n-    in_features = gate_proj.in_features\n-    out_features = gate_proj.out_features\n-    merged = nn.Linear(\n-        in_features,\n-        out_features * 2,\n-        bias=False,\n-        device=gate_proj.weight.device,\n-        dtype=gate_proj.weight.dtype,\n-    )\n-    with torch.no_grad():\n-        merged.weight[:out_features].copy_(gate_proj.weight)\n-        merged.weight[out_features:].copy_(up_proj.weight)\n-    mlp.gate_up_proj = merged\n-    # Remove old submodules so parameters are not double-counted.\n-    del mlp.gate_proj\n-    del mlp.up_proj\n-\n     def _fwd(x):\n-        gate_up = F.linear(x, mlp.gate_up_proj.weight, None)\n+        # Keep original submodules (DTensor-safe); fuse only the activation.\n+        gate = F.linear(x, gate_proj.weight, None)\n+        up = F.linear(x, up_proj.weight, None)\n+        gate_up = torch.cat([gate, up], dim=-1)\n         act = _swiglu(gate_up)\n         return F.linear(act, down_proj.weight, None)",
+      "score": null,
+      "step_ms": null,
+      "p95_ms": null,
+      "tokens_s": null,
+      "mfu_pct": null,
+      "peak_gib": null,
+      "reserved_gib": null,
+      "stage_ms": {},
+      "verdicts": {},
+      "error": {
+        "kind": "verify_failed",
+        "message": "rank=0 step=2 model.model.layers.0.self_attn.o_proj.weight[0]: AdamW after error 2.0919e-05 > 4.3119e-09"
+      },
+      "tokens_used": 14998,
+      "elapsed_s": 40.74,
+      "thinking_enabled": false,
+      "meta_version": 1,
+      "dyn_profiled": false
+    }
+  ]
+}

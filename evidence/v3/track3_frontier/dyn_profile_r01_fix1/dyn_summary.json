@@ -1,0 +1,64 @@
+{
+  "step_trace_ms": {
+    "Computing": 737.854,
+    "Communication": 742.949,
+    "Communication(Not Overlapped)": 163.573,
+    "Free": 3.085
+  },
+  "wall_shares_pct": {
+    "computing_pct": 81.57,
+    "unoverlapped_comm_pct": 18.08,
+    "free_host_bubble_pct": 0.34
+  },
+  "top_ops_ms": [
+    {
+      "op": "MatMulV3",
+      "ms": 601.781
+    },
+    {
+      "op": "ApplyAdamW",
+      "ms": 49.54
+    },
+    {
+      "op": "ForeachCopy",
+      "ms": 38.641
+    },
+    {
+      "op": "Add",
+      "ms": 33.703
+    },
+    {
+      "op": "Transpose",
+      "ms": 28.187
+    },
+    {
+      "op": "FlashAttentionScoreGrad",
+      "ms": 25.873
+    },
+    {
+      "op": "ChunkCat",
+      "ms": 23.767
+    },
+    {
+      "op": "SplitV",
+      "ms": 22.306
+    },
+    {
+      "op": "Muls",
+      "ms": 16.837
+    },
+    {
+      "op": "Mul",
+      "ms": 14.217
+    }
+  ],
+  "captured_at_round": "r01_fix1",
+  "captured_mfu_pct": 49.32,
+  "bottleneck_shift_pct": {
+    "computing_pct": -6.7,
+    "unoverlapped_comm_pct": 7.22,
+    "free_host_bubble_pct": -0.53
+  },
+  "dominant_bottleneck": "computing_pct",
+  "trigger_reason": "crossed_mfu_47pct"
+}
