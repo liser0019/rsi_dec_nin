@@ -1,0 +1,152 @@
+{
+  "native": {
+    "step_trace_ms": {
+      "Computing": 517.897,
+      "Communication": 709.645,
+      "Communication(Not Overlapped)": 591.313,
+      "Free": 49.861
+    },
+    "wall_shares_pct": {
+      "computing_pct": 44.68,
+      "unoverlapped_comm_pct": 51.02,
+      "free_host_bubble_pct": 4.3
+    },
+    "top_ops_ms": [
+      {
+        "op": "MatMulV3",
+        "ms": 229.632
+      },
+      {
+        "op": "Mul",
+        "ms": 49.103
+      },
+      {
+        "op": "ForeachCopy",
+        "ms": 34.702
+      },
+      {
+        "op": "Addcdiv",
+        "ms": 23.94
+      },
+      {
+        "op": "SplitV",
+        "ms": 23.83
+      },
+      {
+        "op": "Transpose",
+        "ms": 19.344
+      },
+      {
+        "op": "Lerp",
+        "ms": 19.095
+      },
+      {
+        "op": "RealDiv",
+        "ms": 18.809
+      },
+      {
+        "op": "ChunkCat",
+        "ms": 18.732
+      },
+      {
+        "op": "Add",
+        "ms": 14.866
+      },
+      {
+        "op": "Addcmul",
+        "ms": 14.518
+      },
+      {
+        "op": "Sqrt",
+        "ms": 14.351
+      },
+      {
+        "op": "FlashAttentionScoreGrad",
+        "ms": 10.502
+      },
+      {
+        "op": "Muls",
+        "ms": 10.262
+      },
+      {
+        "op": "ForeachMulScalar",
+        "ms": 10.061
+      }
+    ]
+  },
+  "candidate_D20": {
+    "step_trace_ms": {
+      "Computing": 521.038,
+      "Communication": 713.067,
+      "Communication(Not Overlapped)": 365.147,
+      "Free": 4.557
+    },
+    "wall_shares_pct": {
+      "computing_pct": 58.49,
+      "unoverlapped_comm_pct": 40.99,
+      "free_host_bubble_pct": 0.51
+    },
+    "top_ops_ms": [
+      {
+        "op": "MatMulV3",
+        "ms": 229.226
+      },
+      {
+        "op": "Mul",
+        "ms": 51.069
+      },
+      {
+        "op": "ForeachCopy",
+        "ms": 33.348
+      },
+      {
+        "op": "Addcdiv",
+        "ms": 27.945
+      },
+      {
+        "op": "ChunkCat",
+        "ms": 23.996
+      },
+      {
+        "op": "SplitV",
+        "ms": 22.632
+      },
+      {
+        "op": "Lerp",
+        "ms": 22.078
+      },
+      {
+        "op": "Transpose",
+        "ms": 19.892
+      },
+      {
+        "op": "RealDiv",
+        "ms": 18.813
+      },
+      {
+        "op": "Addcmul",
+        "ms": 16.629
+      },
+      {
+        "op": "Sqrt",
+        "ms": 16.354
+      },
+      {
+        "op": "Add",
+        "ms": 15.266
+      },
+      {
+        "op": "Muls",
+        "ms": 11.538
+      },
+      {
+        "op": "FlashAttentionScoreGrad",
+        "ms": 11.052
+      },
+      {
+        "op": "ForeachMulScalar",
+        "ms": 9.934
+      }
+    ]
+  }
+}

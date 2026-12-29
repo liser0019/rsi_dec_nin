@@ -1,0 +1,41 @@
+{
+  "seed": 8123,
+  "confirmed": true,
+  "forward_gain_pct": 56.28,
+  "reverse_gain_pct": 57.084,
+  "combined_gain_pct": 56.681,
+  "base_step_ms": 1492.577,
+  "cand_step_ms": 952.621,
+  "base_tokens_s": 5488.49,
+  "cand_tokens_s": 8599.46,
+  "base_mfu_pct": 29.998,
+  "cand_mfu_pct": 47.0,
+  "base_p95_ms": 1502.153,
+  "cand_p95_ms": 977.834,
+  "cand_peak_gib": 67.874,
+  "cand_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True chunk_ce=512 recompute=9",
+  "cand_tier": "L2",
+  "final_state_verdict": {
+    "tier": "L2",
+    "stage": "final_step36",
+    "bit_exact": false,
+    "ranks": [
+      {
+        "rank": 0,
+        "param_l2_rel": 1.409e-05,
+        "exp_avg_l2_rel": 0.41475262,
+        "exp_avg_sq_l2_rel": 0.14861342,
+        "param_cosine": 1.0,
+        "exp_avg_cosine": 0.92750128
+      },
+      {
+        "rank": 1,
+        "param_l2_rel": 1.382e-05,
+        "exp_avg_l2_rel": 0.04923434,
+        "exp_avg_sq_l2_rel": 0.22417166,
+        "param_cosine": 1.0,
+        "exp_avg_cosine": 0.98796701
+      }
+    ]
+  }
+}

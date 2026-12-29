@@ -1,0 +1,1232 @@
+{
+  "config": {
+    "rounds": 6,
+    "allow_l2": true,
+    "early_stop": true,
+    "adaptive_schedule": true,
+    "async_prefetch": true,
+    "fast_model": "volcengine/deepseek-v4.1-flash",
+    "strong_model": null,
+    "memory_limit_gib": 91.75,
+    "p95_ratio_limit": 1.05,
+    "batch": 1,
+    "grad_accum": 1,
+    "seq": 2048,
+    "dataset": "corpus",
+    "max_api_attempts": 4
+  },
+  "history": [
+    {
+      "id": "native",
+      "program": {
+        "f": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          0,
+          0,
+          0
+        ],
+        "retain": 0,
+        "opt": "dtensor",
+        "chunks": 1,
+        "sum": false,
+        "rms": false,
+        "attn": "sdpa",
+        "swiglu": false,
+        "chunk_ce": 0,
+        "recompute": 0
+      },
+      "score": 1.0,
+      "ok": true,
+      "feedback": "baseline",
+      "metrics": {
+        "step_ms": 1114.891,
+        "p95_ms": 1122.958,
+        "tokens_s": 3673.9,
+        "mfu_pct": 20.079,
+        "peak_gib": 67.25,
+        "stage_ms": {
+          "forward_ms": 211.657,
+          "backward_ms": 779.879,
+          "clip_ms": 41.028,
+          "optimizer_ms": 121.309
+        }
+      }
+    },
+    {
+      "id": "r01",
+      "score": null,
+      "ok": false,
+      "feedback": "verify_failed",
+      "elapsed_s": 34.55,
+      "failure": {
+        "kind": "numeric_failure",
+        "field": "other",
+        "nearest_passing": "native",
+        "changed": [
+          "sum",
+          "retain",
+          "opt",
+          "rms",
+          "schedule"
+        ]
+      },
+      "program": {
+        "attn": "fa2",
+        "swiglu": true,
+        "chunk_ce": 512,
+        "recompute": 0,
+        "f": [
+          2,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          2
+        ],
+        "retain": 2,
+        "sum": true,
+        "opt": "npu_fused",
+        "chunks": 1,
+        "rms": true
+      },
+      "parent": "native",
+      "block": 0
+    },
+    {
+      "id": "r02",
+      "score": null,
+      "ok": false,
+      "feedback": "verify_failed",
+      "elapsed_s": 31.0,
+      "failure": {
+        "kind": "numeric_failure",
+        "field": "other",
+        "nearest_passing": "native",
+        "changed": [
+          "sum",
+          "retain",
+          "opt",
+          "rms",
+          "schedule"
+        ]
+      },
+      "program": {
+        "attn": "fa2",
+        "swiglu": true,
+        "chunk_ce": 1024,
+        "recompute": 0,
+        "f": [
+          2,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          2
+        ],
+        "retain": 4,
+        "sum": true,
+        "opt": "npu_fused",
+        "chunks": 1,
+        "rms": true
+      },
+      "parent": "native",
+      "block": 0
+    },
+    {
+      "id": "r03",
+      "score": null,
+      "ok": false,
+      "feedback": "verify_failed",
+      "elapsed_s": 31.01,
+      "failure": {
+        "kind": "numeric_failure",
+        "field": "other",
+        "nearest_passing": "native",
+        "changed": [
+          "rms",
+          "schedule"
+        ]
+      },
+      "program": {
+        "attn": "fa2",
+        "swiglu": true,
+        "chunk_ce": 1024,
+        "recompute": 9,
+        "f": [
+          3,
+          3,
+          3
+        ],
+        "b": [
+          3,
+          3,
+          3
+        ],
+        "retain": 0,
+        "sum": false,
+        "opt": "dtensor",
+        "chunks": 1,
+        "rms": true
+      },
+      "parent": "native",
+      "block": 0
+    },
+    {
+      "id": "r04",
+      "score": null,
+      "ok": false,
+      "feedback": "verify_failed",
+      "elapsed_s": 31.61,
+      "failure": {
+        "kind": "numeric_failure",
+        "field": "other",
+        "nearest_passing": "native",
+        "changed": [
+          "opt",
+          "rms",
+          "schedule"
+        ]
+      },
+      "program": {
+        "attn": "fa2",
+        "swiglu": true,
+        "chunk_ce": 1024,
+        "recompute": 9,
+        "f": [
+          2,
+          2,
+          2
+        ],
+        "b": [
+          2,
+          2,
+          2
+        ],
+        "retain": 0,
+        "sum": false,
+        "opt": "foreach",
+        "chunks": 1,
+        "rms": true
+      },
+      "parent": "native",
+      "block": 0
+    },
+    {
+      "id": "r05",
+      "tier": "L2",
+      "score": 0.970587,
+      "ok": true,
+      "feedback": "passed",
+      "metrics": {
+        "step_ms": 1147.43,
+        "p95_ms": 1175.401,
+        "tokens_s": 3569.72,
+        "mfu_pct": 19.51,
+        "peak_gib": 67.273,
+        "stage_ms": {
+          "forward_ms": 211.31,
+          "backward_ms": 812.188,
+          "clip_ms": 24.491,
+          "optimizer_ms": 106.822
+        }
+      },
+      "sol": {
+        "tokens_s": 3569.72,
+        "step_ms": 1147.43,
+        "mfu_pct": 19.51,
+        "achieved_tflops_total": 168.57,
+        "sol_100_ms": 223.864,
+        "target_30_mfu_ms": 746.215,
+        "target_40_mfu_ms": 559.661,
+        "target_50_mfu_ms": 447.729
+      },
+      "elapsed_s": 37.65,
+      "program": {
+        "attn": "sdpa",
+        "swiglu": false,
+        "chunk_ce": 512,
+        "recompute": 0,
+        "f": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          0,
+          0,
+          0
+        ],
+        "retain": 0,
+        "sum": false,
+        "opt": "dtensor",
+        "chunks": 1,
+        "rms": false
+      },
+      "parent": "native",
+      "block": 0
+    },
+    {
+      "id": "r06",
+      "tier": "L1",
+      "score": 1.233945,
+      "ok": true,
+      "feedback": "passed",
+      "metrics": {
+        "step_ms": 902.537,
+        "p95_ms": 904.161,
+        "tokens_s": 4538.32,
+        "mfu_pct": 24.804,
+        "peak_gib": 67.254,
+        "stage_ms": {
+          "forward_ms": 210.466,
+          "backward_ms": 571.232,
+          "clip_ms": 27.311,
+          "optimizer_ms": 106.507
+        }
+      },
+      "sol": {
+        "tokens_s": 4538.32,
+        "step_ms": 902.537,
+        "mfu_pct": 24.804,
+        "achieved_tflops_total": 214.31,
+        "sol_100_ms": 223.864,
+        "target_30_mfu_ms": 746.215,
+        "target_40_mfu_ms": 559.661,
+        "target_50_mfu_ms": 447.729
+      },
+      "elapsed_s": 43.35,
+      "program": {
+        "attn": "sdpa",
+        "swiglu": false,
+        "chunk_ce": 0,
+        "recompute": 0,
+        "f": [
+          1,
+          1,
+          1
+        ],
+        "b": [
+          1,
+          1,
+          1
+        ],
+        "retain": 0,
+        "sum": false,
+        "opt": "dtensor",
+        "chunks": 1,
+        "rms": false
+      },
+      "parent": "native",
+      "block": 0
+    }
+  ],
+  "logs": [
+    {
+      "round": 1,
+      "proposal": {
+        "mode": "warm",
+        "stalled": 0,
+        "parent": "native",
+        "parent_audit": {
+          "seed": 43,
+          "unique_families": 1,
+          "utilities": [
+            {
+              "id": "native",
+              "family_str": "native",
+              "score_comp": 0.5,
+              "delta_comp": 0.0,
+              "novelty": 1.0,
+              "utility": 0.75,
+              "probability": 1.0
+            }
+          ]
+        },
+        "model": "volcengine/deepseek-v4.1-flash",
+        "route_reason": "single_tier",
+        "program": {
+          "attn": "fa2",
+          "swiglu": true,
+          "chunk_ce": 512,
+          "recompute": 0,
+          "f": [
+            2,
+            2,
+            2
+          ],
+          "b": [
+            2,
+            2,
+            2
+          ],
+          "retain": 2,
+          "sum": true,
+          "opt": "npu_fused",
+          "chunks": 1,
+          "rms": true
+        },
+        "hypothesis": "40.99% 未重叠通信是首要瓶颈：把前向/反向三段预取深度提到 2 并 retain=2 保留末层权重，可让 all-gather/reduce-scatter 与计算重叠；sum=true 用 SUM 规约替代默认规约降低通信量。同时启用 npu_rms_norm/npu_swiglu/npu_fusion_attention 融合算子与 npu_fused 优化器，直接压缩 Mul(51ms)、ForeachCopy(33ms)、Addcdiv(28ms)、Lerp(22ms) 等逐元素开销；chunk_ce=512 省掉 FP32 logits 显存，为预取缓冲腾出空间。",
+        "choice": 0,
+        "kept_indices": [
+          0,
+          1,
+          2
+        ],
+        "discarded": [],
+        "predictions": [
+          {
+            "tier": "L2",
+            "log_gain": 0.0,
+            "uncertainty": 0.08944272,
+            "ucb": 0.0,
+            "fail_prob": 0.0,
+            "pred_peak_gib": 67.25,
+            "new_family": true,
+            "novelty_bonus": 0.0,
+            "utility": 0.0
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.0,
+            "uncertainty": 0.09165151,
+            "ucb": 0.0,
+            "fail_prob": 0.0,
+            "pred_peak_gib": 67.25,
+            "new_family": true,
+            "novelty_bonus": 0.0,
+            "utility": 0.0
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.0,
+            "uncertainty": 0.09591663,
+            "ucb": 0.0,
+            "fail_prob": 0.0,
+            "pred_peak_gib": 67.25,
+            "new_family": true,
+            "novelty_bonus": 0.0,
+            "utility": 0.0
+          }
+        ],
+        "attempts": [
+          {
+            "attempt": 0,
+            "model": "volcengine/deepseek-v4.1-flash",
+            "route_reason": "single_tier",
+            "elapsed_s": 4.292,
+            "usage": {
+              "prompt_tokens": 870,
+              "completion_tokens": 718,
+              "total_tokens": 1588
+            }
+          }
+        ],
+        "compact_cfg": "f=[2, 2, 2] b=[2, 2, 2] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True chunk_ce=512"
+      },
+      "outcome": {
+        "id": "r01",
+        "score": null,
+        "ok": false,
+        "feedback": "verify_failed",
+        "elapsed_s": 34.55,
+        "failure": {
+          "kind": "numeric_failure",
+          "field": "other",
+          "nearest_passing": "native",
+          "changed": [
+            "sum",
+            "retain",
+            "opt",
+            "rms",
+            "schedule"
+          ]
+        },
+        "program": {
+          "attn": "fa2",
+          "swiglu": true,
+          "chunk_ce": 512,
+          "recompute": 0,
+          "f": [
+            2,
+            2,
+            2
+          ],
+          "b": [
+            2,
+            2,
+            2
+          ],
+          "retain": 2,
+          "sum": true,
+          "opt": "npu_fused",
+          "chunks": 1,
+          "rms": true
+        },
+        "parent": "native",
+        "block": 0
+      }
+    },
+    {
+      "round": 2,
+      "proposal": {
+        "mode": "diversify",
+        "stalled": 1,
+        "parent": "native",
+        "parent_audit": {
+          "seed": 44,
+          "unique_families": 2,
+          "utilities": [
+            {
+              "id": "native",
+              "family_str": "native",
+              "score_comp": 0.5,
+              "delta_comp": 0.0,
+              "novelty": 1.0,
+              "utility": 0.75,
+              "probability": 1.0
+            }
+          ]
+        },
+        "model": "volcengine/deepseek-v4.1-flash",
+        "route_reason": "single_tier",
+        "program": {
+          "attn": "fa2",
+          "swiglu": true,
+          "chunk_ce": 1024,
+          "recompute": 0,
+          "f": [
+            2,
+            2,
+            2
+          ],
+          "b": [
+            2,
+            2,
+            2
+          ],
+          "retain": 4,
+          "sum": true,
+          "opt": "npu_fused",
+          "chunks": 1,
+          "rms": true
+        },
+        "hypothesis": "retain=4 保留更多末层完整权重以减少反向阶段重复 all-gather 次数，同时 chunk_ce 从 512 放宽到 1024 降低分块 CE 的 kernel 启动与 ChunkCat/SplitV 开销（当前合计约 46ms），在显存允许下换取更低通信与调度开销。",
+        "choice": 2,
+        "kept_indices": [
+          1,
+          2
+        ],
+        "discarded": [
+          {
+            "index": 0,
+            "reason": "history"
+          }
+        ],
+        "predictions": [
+          {
+            "tier": "L2",
+            "log_gain": 0.0,
+            "uncertainty": 0.08944272,
+            "ucb": 0.04472136,
+            "fail_prob": 0.95,
+            "pred_peak_gib": 67.25,
+            "new_family": false,
+            "novelty_bonus": 0.0,
+            "utility": -0.05476393
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.0,
+            "uncertainty": 0.08944272,
+            "ucb": 0.04472136,
+            "fail_prob": 0.95,
+            "pred_peak_gib": 67.25,
+            "new_family": true,
+            "novelty_bonus": 0.00075,
+            "utility": -0.05401393
+          }
+        ],
+        "attempts": [
+          {
+            "attempt": 0,
+            "model": "volcengine/deepseek-v4.1-flash",
+            "route_reason": "single_tier",
+            "elapsed_s": 9.341,
+            "usage": {
+              "prompt_tokens": 1069,
+              "completion_tokens": 559,
+              "total_tokens": 1628
+            }
+          }
+        ],
+        "compact_cfg": "f=[2, 2, 2] b=[2, 2, 2] retain=4 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True chunk_ce=1024"
+      },
+      "outcome": {
+        "id": "r02",
+        "score": null,
+        "ok": false,
+        "feedback": "verify_failed",
+        "elapsed_s": 31.0,
+        "failure": {
+          "kind": "numeric_failure",
+          "field": "other",
+          "nearest_passing": "native",
+          "changed": [
+            "sum",
+            "retain",
+            "opt",
+            "rms",
+            "schedule"
+          ]
+        },
+        "program": {
+          "attn": "fa2",
+          "swiglu": true,
+          "chunk_ce": 1024,
+          "recompute": 0,
+          "f": [
+            2,
+            2,
+            2
+          ],
+          "b": [
+            2,
+            2,
+            2
+          ],
+          "retain": 4,
+          "sum": true,
+          "opt": "npu_fused",
+          "chunks": 1,
+          "rms": true
+        },
+        "parent": "native",
+        "block": 0
+      }
+    },
+    {
+      "round": 3,
+      "proposal": {
+        "mode": "explore",
+        "stalled": 2,
+        "parent": "native",
+        "parent_audit": {
+          "seed": 45,
+          "unique_families": 3,
+          "utilities": [
+            {
+              "id": "native",
+              "family_str": "native",
+              "score_comp": 0.5,
+              "delta_comp": 0.0,
+              "novelty": 1.0,
+              "utility": 0.75,
+              "probability": 1.0
+            }
+          ]
+        },
+        "model": "volcengine/deepseek-v4.1-flash",
+        "route_reason": "single_tier",
+        "program": {
+          "attn": "fa2",
+          "swiglu": true,
+          "chunk_ce": 1024,
+          "recompute": 9,
+          "f": [
+            3,
+            3,
+            3
+          ],
+          "b": [
+            3,
+            3,
+            3
+          ],
+          "retain": 0,
+          "sum": false,
+          "opt": "dtensor",
+          "chunks": 1,
+          "rms": true
+        },
+        "hypothesis": "更深预取（3/3/3）进一步掩盖通信，配合 chunk_ce=1024 与 9 层选择性重计算释放显存，允许更深流水；仍不改 sum/retain/opt 以规避数值失败。",
+        "choice": 1,
+        "kept_indices": [
+          0,
+          1,
+          2
+        ],
+        "discarded": [],
+        "predictions": [
+          {
+            "tier": "L2",
+            "log_gain": 0.0,
+            "uncertainty": 0.08,
+            "ucb": 0.12,
+            "fail_prob": 0.95,
+            "pred_peak_gib": 67.25,
+            "new_family": true,
+            "novelty_bonus": 0.00075,
+            "utility": -0.05025
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.0,
+            "uncertainty": 0.08485281,
+            "ucb": 0.12727922,
+            "fail_prob": 0.95,
+            "pred_peak_gib": 67.25,
+            "new_family": true,
+            "novelty_bonus": 0.00075,
+            "utility": -0.04988604
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.0,
+            "uncertainty": 0.08246211,
+            "ucb": 0.12369317,
+            "fail_prob": 0.95,
+            "pred_peak_gib": 67.25,
+            "new_family": true,
+            "novelty_bonus": 0.00075,
+            "utility": -0.05006534
+          }
+        ],
+        "attempts": [
+          {
+            "attempt": 0,
+            "model": "volcengine/deepseek-v4.1-flash",
+            "route_reason": "single_tier",
+            "elapsed_s": 8.033,
+            "usage": {
+              "prompt_tokens": 1322,
+              "completion_tokens": 511,
+              "total_tokens": 1833
+            }
+          }
+        ],
+        "compact_cfg": "f=[3, 3, 3] b=[3, 3, 3] rms=True attn=fa2 swiglu=True chunk_ce=1024 recompute=9"
+      },
+      "outcome": {
+        "id": "r03",
+        "score": null,
+        "ok": false,
+        "feedback": "verify_failed",
+        "elapsed_s": 31.01,
+        "failure": {
+          "kind": "numeric_failure",
+          "field": "other",
+          "nearest_passing": "native",
+          "changed": [
+            "rms",
+            "schedule"
+          ]
+        },
+        "program": {
+          "attn": "fa2",
+          "swiglu": true,
+          "chunk_ce": 1024,
+          "recompute": 9,
+          "f": [
+            3,
+            3,
+            3
+          ],
+          "b": [
+            3,
+            3,
+            3
+          ],
+          "retain": 0,
+          "sum": false,
+          "opt": "dtensor",
+          "chunks": 1,
+          "rms": true
+        },
+        "parent": "native",
+        "block": 0
+      }
+    },
+    {
+      "round": 4,
+      "proposal": {
+        "mode": "refine",
+        "stalled": 3,
+        "parent": "native",
+        "parent_audit": {
+          "seed": 46,
+          "unique_families": 4,
+          "utilities": [
+            {
+              "id": "native",
+              "family_str": "native",
+              "score_comp": 0.5,
+              "delta_comp": 0.0,
+              "novelty": 1.0,
+              "utility": 0.75,
+              "probability": 1.0
+            }
+          ]
+        },
+        "model": "volcengine/deepseek-v4.1-flash",
+        "route_reason": "single_tier",
+        "program": {
+          "attn": "fa2",
+          "swiglu": true,
+          "chunk_ce": 1024,
+          "recompute": 9,
+          "f": [
+            2,
+            2,
+            2
+          ],
+          "b": [
+            2,
+            2,
+            2
+          ],
+          "retain": 0,
+          "sum": false,
+          "opt": "foreach",
+          "chunks": 1,
+          "rms": true
+        },
+        "hypothesis": "用 foreach 优化器替代 dtensor 以减少 ForeachCopy/Addcdiv 等优化器开销，配合 chunk_ce=1024 与 9 层选择性重计算释放显存，允许更深的预取调度；sum 保持 false 以规避数值失败。",
+        "choice": 2,
+        "kept_indices": [
+          0,
+          1,
+          2
+        ],
+        "discarded": [],
+        "predictions": [
+          {
+            "tier": "L2",
+            "log_gain": 0.0,
+            "uncertainty": 0.08,
+            "ucb": 0.02,
+            "fail_prob": 0.95,
+            "pred_peak_gib": 67.25,
+            "new_family": true,
+            "novelty_bonus": 0.0,
+            "utility": -0.056
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.0,
+            "uncertainty": 0.08,
+            "ucb": 0.02,
+            "fail_prob": 0.95,
+            "pred_peak_gib": 67.25,
+            "new_family": true,
+            "novelty_bonus": 0.0,
+            "utility": -0.056
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.0,
+            "uncertainty": 0.08717798,
+            "ucb": 0.02179449,
+            "fail_prob": 0.95,
+            "pred_peak_gib": 67.25,
+            "new_family": true,
+            "novelty_bonus": 0.0,
+            "utility": -0.05591028
+          }
+        ],
+        "attempts": [
+          {
+            "attempt": 0,
+            "model": "volcengine/deepseek-v4.1-flash",
+            "route_reason": "single_tier",
+            "elapsed_s": 8.044,
+            "usage": {
+              "prompt_tokens": 1558,
+              "completion_tokens": 527,
+              "total_tokens": 2085
+            }
+          }
+        ],
+        "compact_cfg": "f=[2, 2, 2] b=[2, 2, 2] opt=foreach rms=True attn=fa2 swiglu=True chunk_ce=1024 recompute=9"
+      },
+      "outcome": {
+        "id": "r04",
+        "score": null,
+        "ok": false,
+        "feedback": "verify_failed",
+        "elapsed_s": 31.61,
+        "failure": {
+          "kind": "numeric_failure",
+          "field": "other",
+          "nearest_passing": "native",
+          "changed": [
+            "opt",
+            "rms",
+            "schedule"
+          ]
+        },
+        "program": {
+          "attn": "fa2",
+          "swiglu": true,
+          "chunk_ce": 1024,
+          "recompute": 9,
+          "f": [
+            2,
+            2,
+            2
+          ],
+          "b": [
+            2,
+            2,
+            2
+          ],
+          "retain": 0,
+          "sum": false,
+          "opt": "foreach",
+          "chunks": 1,
+          "rms": true
+        },
+        "parent": "native",
+        "block": 0
+      }
+    },
+    {
+      "round": 5,
+      "proposal": {
+        "mode": "escape",
+        "stalled": 4,
+        "parent": "native",
+        "parent_audit": {
+          "seed": 47,
+          "unique_families": 5,
+          "utilities": [
+            {
+              "id": "native",
+              "family_str": "native",
+              "score_comp": 0.5,
+              "delta_comp": 0.0,
+              "novelty": 1.0,
+              "utility": 0.75,
+              "probability": 1.0
+            }
+          ]
+        },
+        "model": "volcengine/deepseek-v4.1-flash",
+        "route_reason": "single_tier",
+        "program": {
+          "attn": "sdpa",
+          "swiglu": false,
+          "chunk_ce": 512,
+          "recompute": 0,
+          "f": [
+            0,
+            0,
+            0
+          ],
+          "b": [
+            0,
+            0,
+            0
+          ],
+          "retain": 0,
+          "sum": false,
+          "opt": "dtensor",
+          "chunks": 1,
+          "rms": false
+        },
+        "hypothesis": "仅启用 chunk_ce=512 分块线性交叉熵，保持其余与 native 一致；可省掉约 1.16GiB/micro-batch 的 FP32 logits 显存并降低 logits 相关计算，且不触碰此前失败的 sum/retain/opt/rms/schedule 组合，用于验证 chunk_ce 单独是否数值安全。",
+        "choice": 2,
+        "kept_indices": [
+          0,
+          1,
+          2
+        ],
+        "discarded": [],
+        "predictions": [
+          {
+            "tier": "L2",
+            "log_gain": 0.0,
+            "uncertainty": 0.02,
+            "ucb": 0.024,
+            "fail_prob": 0.75,
+            "pred_peak_gib": 67.25,
+            "new_family": true,
+            "novelty_bonus": 0.00075,
+            "utility": -0.03825
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.0,
+            "uncertainty": 0.02,
+            "ucb": 0.024,
+            "fail_prob": 0.5,
+            "pred_peak_gib": 67.25,
+            "new_family": true,
+            "novelty_bonus": 0.00075,
+            "utility": -0.01725
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.0,
+            "uncertainty": 0.02,
+            "ucb": 0.024,
+            "fail_prob": 0.0,
+            "pred_peak_gib": 67.25,
+            "new_family": true,
+            "novelty_bonus": 0.00075,
+            "utility": 0.02475
+          }
+        ],
+        "attempts": [
+          {
+            "attempt": 0,
+            "model": "volcengine/deepseek-v4.1-flash",
+            "route_reason": "single_tier",
+            "elapsed_s": 8.885,
+            "usage": {
+              "prompt_tokens": 1681,
+              "completion_tokens": 555,
+              "total_tokens": 2236
+            }
+          }
+        ],
+        "compact_cfg": "chunk_ce=512"
+      },
+      "outcome": {
+        "id": "r05",
+        "tier": "L2",
+        "score": 0.970587,
+        "ok": true,
+        "feedback": "passed",
+        "metrics": {
+          "step_ms": 1147.43,
+          "p95_ms": 1175.401,
+          "tokens_s": 3569.72,
+          "mfu_pct": 19.51,
+          "peak_gib": 67.273,
+          "stage_ms": {
+            "forward_ms": 211.31,
+            "backward_ms": 812.188,
+            "clip_ms": 24.491,
+            "optimizer_ms": 106.822
+          }
+        },
+        "sol": {
+          "tokens_s": 3569.72,
+          "step_ms": 1147.43,
+          "mfu_pct": 19.51,
+          "achieved_tflops_total": 168.57,
+          "sol_100_ms": 223.864,
+          "target_30_mfu_ms": 746.215,
+          "target_40_mfu_ms": 559.661,
+          "target_50_mfu_ms": 447.729
+        },
+        "elapsed_s": 37.65,
+        "program": {
+          "attn": "sdpa",
+          "swiglu": false,
+          "chunk_ce": 512,
+          "recompute": 0,
+          "f": [
+            0,
+            0,
+            0
+          ],
+          "b": [
+            0,
+            0,
+            0
+          ],
+          "retain": 0,
+          "sum": false,
+          "opt": "dtensor",
+          "chunks": 1,
+          "rms": false
+        },
+        "parent": "native",
+        "block": 0
+      }
+    },
+    {
+      "round": 6,
+      "proposal": {
+        "mode": "escape",
+        "stalled": 5,
+        "parent": "native",
+        "parent_audit": {
+          "seed": 48,
+          "unique_families": 6,
+          "utilities": [
+            {
+              "id": "native",
+              "family_str": "native",
+              "score_comp": 0.5,
+              "delta_comp": 0.0,
+              "novelty": 1.0,
+              "utility": 0.75,
+              "probability": 1.0
+            }
+          ]
+        },
+        "model": "volcengine/deepseek-v4.1-flash",
+        "route_reason": "single_tier",
+        "program": {
+          "attn": "sdpa",
+          "swiglu": false,
+          "chunk_ce": 0,
+          "recompute": 0,
+          "f": [
+            1,
+            1,
+            1
+          ],
+          "b": [
+            1,
+            1,
+            1
+          ],
+          "retain": 0,
+          "sum": false,
+          "opt": "dtensor",
+          "chunks": 1,
+          "rms": false
+        },
+        "hypothesis": "仅引入浅层三段预取 (f/b=[1,1,1])，保持其余全部与 native 一致，单独验证调度预取能否在不触发数值失败的前提下把 40.99% 的未重叠通信与计算重叠起来；此前所有失败配置都同时改了 rms/opt/sum，无法判断预取本身是否安全。",
+        "choice": 0,
+        "kept_indices": [
+          0,
+          2
+        ],
+        "discarded": [
+          {
+            "index": 1,
+            "reason": "history"
+          }
+        ],
+        "predictions": [
+          {
+            "tier": "L1",
+            "log_gain": 0.0,
+            "uncertainty": 0.06324555,
+            "ucb": 0.07589466,
+            "fail_prob": 0.0,
+            "pred_peak_gib": 67.25,
+            "new_family": false,
+            "novelty_bonus": 0.0,
+            "utility": 0.07589466
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.0,
+            "uncertainty": 0.02,
+            "ucb": 0.024,
+            "fail_prob": 0.609375,
+            "pred_peak_gib": 67.25,
+            "new_family": true,
+            "novelty_bonus": 0.00075,
+            "utility": -0.0264375
+          }
+        ],
+        "attempts": [
+          {
+            "attempt": 0,
+            "model": "volcengine/deepseek-v4.1-flash",
+            "route_reason": "single_tier",
+            "elapsed_s": 9.128,
+            "usage": {
+              "prompt_tokens": 1592,
+              "completion_tokens": 567,
+              "total_tokens": 2159
+            }
+          }
+        ],
+        "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1]"
+      },
+      "outcome": {
+        "id": "r06",
+        "tier": "L1",
+        "score": 1.233945,
+        "ok": true,
+        "feedback": "passed",
+        "metrics": {
+          "step_ms": 902.537,
+          "p95_ms": 904.161,
+          "tokens_s": 4538.32,
+          "mfu_pct": 24.804,
+          "peak_gib": 67.254,
+          "stage_ms": {
+            "forward_ms": 210.466,
+            "backward_ms": 571.232,
+            "clip_ms": 27.311,
+            "optimizer_ms": 106.507
+          }
+        },
+        "sol": {
+          "tokens_s": 4538.32,
+          "step_ms": 902.537,
+          "mfu_pct": 24.804,
+          "achieved_tflops_total": 214.31,
+          "sol_100_ms": 223.864,
+          "target_30_mfu_ms": 746.215,
+          "target_40_mfu_ms": 559.661,
+          "target_50_mfu_ms": 447.729
+        },
+        "elapsed_s": 43.35,
+        "program": {
+          "attn": "sdpa",
+          "swiglu": false,
+          "chunk_ce": 0,
+          "recompute": 0,
+          "f": [
+            1,
+            1,
+            1
+          ],
+          "b": [
+            1,
+            1,
+            1
+          ],
+          "retain": 0,
+          "sum": false,
+          "opt": "dtensor",
+          "chunks": 1,
+          "rms": false
+        },
+        "parent": "native",
+        "block": 0
+      }
+    }
+  ],
+  "prefetch_stats": {
+    "launched": 5,
+    "hits": 5,
+    "stale_drops": 0,
+    "errors": 0
+  },
+  "holdout_confirmation": {
+    "seed": 8123,
+    "confirmed": true,
+    "forward_gain_pct": 26.515,
+    "reverse_gain_pct": 22.944,
+    "combined_gain_pct": 24.729,
+    "base_step_ms": 1129.102,
+    "cand_step_ms": 905.245,
+    "base_tokens_s": 3628.39,
+    "cand_tokens_s": 4524.74,
+    "base_mfu_pct": 19.831,
+    "cand_mfu_pct": 24.73,
+    "base_p95_ms": 1189.576,
+    "cand_p95_ms": 917.119,
+    "cand_peak_gib": 67.25,
+    "cand_cfg": "f=[1, 1, 1] b=[1, 1, 1]",
+    "cand_tier": "L1"
+  }
+}

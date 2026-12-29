@@ -1,0 +1,1444 @@
+{
+  "config": {
+    "rounds": 6,
+    "allow_l2": true,
+    "early_stop": true,
+    "adaptive_schedule": true,
+    "async_prefetch": true,
+    "fast_model": "volcengine/deepseek-v4.1-flash",
+    "strong_model": null,
+    "memory_limit_gib": 91.75,
+    "p95_ratio_limit": 1.05,
+    "batch": 2,
+    "grad_accum": 1,
+    "seq": 2048,
+    "dataset": "corpus",
+    "max_api_attempts": 4
+  },
+  "history": [
+    {
+      "id": "native",
+      "program": {
+        "attn": "sdpa",
+        "swiglu": false,
+        "chunk_ce": 512,
+        "recompute": 18,
+        "f": [
+          0,
+          0,
+          0
+        ],
+        "b": [
+          0,
+          0,
+          0
+        ],
+        "retain": 0,
+        "opt": "dtensor",
+        "chunks": 1,
+        "sum": false,
+        "rms": false
+      },
+      "score": 1.0,
+      "ok": true,
+      "feedback": "baseline",
+      "metrics": {
+        "step_ms": 1507.743,
+        "p95_ms": 1557.556,
+        "tokens_s": 5433.29,
+        "mfu_pct": 29.695,
+        "peak_gib": 67.84,
+        "stage_ms": {
+          "forward_ms": 252.105,
+          "backward_ms": 1121.326,
+          "clip_ms": 28.719,
+          "optimizer_ms": 128.859
+        }
+      }
+    },
+    {
+      "id": "r01",
+      "tier": "L2",
+      "score": 1.375977,
+      "ok": true,
+      "feedback": "passed",
+      "metrics": {
+        "step_ms": 1089.506,
+        "p95_ms": 1130.545,
+        "tokens_s": 7519.0,
+        "mfu_pct": 41.095,
+        "peak_gib": 67.84,
+        "stage_ms": {
+          "forward_ms": 251.746,
+          "backward_ms": 717.794,
+          "clip_ms": 26.511,
+          "optimizer_ms": 106.396
+        }
+      },
+      "sol": {
+        "tokens_s": 7519.0,
+        "step_ms": 1089.506,
+        "mfu_pct": 41.095,
+        "achieved_tflops_total": 355.06,
+        "sol_100_ms": 447.729,
+        "target_30_mfu_ms": 1492.43,
+        "target_40_mfu_ms": 1119.322,
+        "target_50_mfu_ms": 895.458
+      },
+      "elapsed_s": 42.09,
+      "program": {
+        "attn": "sdpa",
+        "swiglu": false,
+        "chunk_ce": 512,
+        "recompute": 18,
+        "f": [
+          1,
+          1,
+          1
+        ],
+        "b": [
+          1,
+          1,
+          1
+        ],
+        "retain": 0,
+        "sum": false,
+        "opt": "dtensor",
+        "chunks": 1,
+        "rms": false
+      },
+      "parent": "native",
+      "block": 0
+    },
+    {
+      "id": "r02",
+      "tier": "L2",
+      "score": 1.381227,
+      "ok": true,
+      "feedback": "passed",
+      "metrics": {
+        "step_ms": 1085.365,
+        "p95_ms": 1089.058,
+        "tokens_s": 7547.69,
+        "mfu_pct": 41.251,
+        "peak_gib": 67.84,
+        "stage_ms": {
+          "forward_ms": 252.483,
+          "backward_ms": 716.019,
+          "clip_ms": 25.758,
+          "optimizer_ms": 106.304
+        }
+      },
+      "sol": {
+        "tokens_s": 7547.69,
+        "step_ms": 1085.365,
+        "mfu_pct": 41.251,
+        "achieved_tflops_total": 356.41,
+        "sol_100_ms": 447.729,
+        "target_30_mfu_ms": 1492.43,
+        "target_40_mfu_ms": 1119.322,
+        "target_50_mfu_ms": 895.458
+      },
+      "elapsed_s": 42.65,
+      "program": {
+        "attn": "sdpa",
+        "swiglu": false,
+        "chunk_ce": 512,
+        "recompute": 18,
+        "f": [
+          1,
+          1,
+          1
+        ],
+        "b": [
+          1,
+          1,
+          1
+        ],
+        "retain": 0,
+        "sum": true,
+        "opt": "dtensor",
+        "chunks": 1,
+        "rms": false
+      },
+      "parent": "r01",
+      "block": 0
+    },
+    {
+      "id": "r03",
+      "tier": "L2",
+      "score": 1.567231,
+      "ok": true,
+      "feedback": "passed",
+      "metrics": {
+        "step_ms": 956.55,
+        "p95_ms": 970.236,
+        "tokens_s": 8564.11,
+        "mfu_pct": 46.807,
+        "peak_gib": 66.826,
+        "stage_ms": {
+          "forward_ms": 231.967,
+          "backward_ms": 667.655,
+          "clip_ms": 24.469,
+          "optimizer_ms": 51.089
+        }
+      },
+      "sol": {
+        "tokens_s": 8564.11,
+        "step_ms": 956.55,
+        "mfu_pct": 46.807,
+        "achieved_tflops_total": 404.41,
+        "sol_100_ms": 447.729,
+        "target_30_mfu_ms": 1492.43,
+        "target_40_mfu_ms": 1119.322,
+        "target_50_mfu_ms": 895.458
+      },
+      "elapsed_s": 38.19,
+      "program": {
+        "attn": "fa2",
+        "swiglu": true,
+        "chunk_ce": 512,
+        "recompute": 18,
+        "f": [
+          1,
+          1,
+          1
+        ],
+        "b": [
+          1,
+          1,
+          1
+        ],
+        "retain": 2,
+        "sum": true,
+        "opt": "npu_fused",
+        "chunks": 1,
+        "rms": true
+      },
+      "parent": "r01",
+      "block": 0
+    },
+    {
+      "id": "r04",
+      "score": null,
+      "ok": false,
+      "feedback": "verify_failed",
+      "elapsed_s": 36.07,
+      "failure": {
+        "kind": "numeric_failure",
+        "field": "other",
+        "nearest_passing": "native",
+        "changed": [
+          "sum",
+          "retain",
+          "opt",
+          "rms",
+          "schedule"
+        ]
+      },
+      "program": {
+        "attn": "fa2",
+        "swiglu": true,
+        "chunk_ce": 1024,
+        "recompute": 18,
+        "f": [
+          1,
+          1,
+          1
+        ],
+        "b": [
+          1,
+          1,
+          1
+        ],
+        "retain": 2,
+        "sum": true,
+        "opt": "npu_fused",
+        "chunks": 1,
+        "rms": true
+      },
+      "parent": "r03",
+      "block": 0
+    },
+    {
+      "id": "r05",
+      "tier": "L2",
+      "score": 1.557221,
+      "ok": true,
+      "feedback": "passed",
+      "metrics": {
+        "step_ms": 962.699,
+        "p95_ms": 979.666,
+        "tokens_s": 8509.41,
+        "mfu_pct": 46.508,
+        "peak_gib": 66.826,
+        "stage_ms": {
+          "forward_ms": 231.408,
+          "backward_ms": 674.653,
+          "clip_ms": 25.307,
+          "optimizer_ms": 51.506
+        }
+      },
+      "sol": {
+        "tokens_s": 8509.41,
+        "step_ms": 962.699,
+        "mfu_pct": 46.508,
+        "achieved_tflops_total": 401.83,
+        "sol_100_ms": 447.729,
+        "target_30_mfu_ms": 1492.43,
+        "target_40_mfu_ms": 1119.322,
+        "target_50_mfu_ms": 895.458
+      },
+      "elapsed_s": 37.87,
+      "program": {
+        "attn": "fa2",
+        "swiglu": true,
+        "chunk_ce": 512,
+        "recompute": 27,
+        "f": [
+          1,
+          1,
+          1
+        ],
+        "b": [
+          1,
+          1,
+          1
+        ],
+        "retain": 2,
+        "sum": true,
+        "opt": "npu_fused",
+        "chunks": 1,
+        "rms": true
+      },
+      "parent": "r01",
+      "block": 0
+    },
+    {
+      "id": "r06",
+      "tier": "L2",
+      "score": 1.579923,
+      "ok": true,
+      "feedback": "passed",
+      "metrics": {
+        "step_ms": 948.866,
+        "p95_ms": 952.148,
+        "tokens_s": 8633.46,
+        "mfu_pct": 47.186,
+        "peak_gib": 67.874,
+        "stage_ms": {
+          "forward_ms": 231.737,
+          "backward_ms": 663.175,
+          "clip_ms": 29.995,
+          "optimizer_ms": 48.337
+        }
+      },
+      "sol": {
+        "tokens_s": 8633.46,
+        "step_ms": 948.866,
+        "mfu_pct": 47.186,
+        "achieved_tflops_total": 407.68,
+        "sol_100_ms": 447.729,
+        "target_30_mfu_ms": 1492.43,
+        "target_40_mfu_ms": 1119.322,
+        "target_50_mfu_ms": 895.458
+      },
+      "elapsed_s": 38.18,
+      "program": {
+        "attn": "fa2",
+        "swiglu": true,
+        "chunk_ce": 512,
+        "recompute": 9,
+        "f": [
+          1,
+          1,
+          1
+        ],
+        "b": [
+          1,
+          1,
+          1
+        ],
+        "retain": 2,
+        "sum": true,
+        "opt": "npu_fused",
+        "chunks": 1,
+        "rms": true
+      },
+      "parent": "r03",
+      "block": 0
+    }
+  ],
+  "logs": [
+    {
+      "round": 1,
+      "proposal": {
+        "mode": "warm",
+        "stalled": 0,
+        "parent": "native",
+        "parent_audit": {
+          "seed": 43,
+          "unique_families": 1,
+          "utilities": [
+            {
+              "id": "native",
+              "family_str": "chunk_ce=512 recompute=18",
+              "score_comp": 0.5,
+              "delta_comp": 0.0,
+              "novelty": 1.0,
+              "utility": 0.75,
+              "probability": 1.0
+            }
+          ]
+        },
+        "model": "volcengine/deepseek-v4.1-flash",
+        "route_reason": "single_tier",
+        "program": {
+          "attn": "sdpa",
+          "swiglu": false,
+          "chunk_ce": 512,
+          "recompute": 18,
+          "f": [
+            1,
+            1,
+            1
+          ],
+          "b": [
+            1,
+            1,
+            1
+          ],
+          "retain": 0,
+          "sum": false,
+          "opt": "dtensor",
+          "chunks": 1,
+          "rms": false
+        },
+        "hypothesis": "仅引入浅层三段预取 f/b=[1,1,1]，保持其余与 native 完全一致，单独验证调度预取能否把 40.99% 的未重叠通信与计算重叠起来（scoped_priors 提示 +23.4% 增益，且不触发数值失败）。",
+        "choice": 0,
+        "kept_indices": [
+          0,
+          1,
+          2
+        ],
+        "discarded": [],
+        "predictions": [
+          {
+            "tier": "L2",
+            "log_gain": 0.0,
+            "uncertainty": 0.06431184,
+            "ucb": 0.0,
+            "fail_prob": 0.0,
+            "pred_peak_gib": 67.84,
+            "new_family": false,
+            "novelty_bonus": 0.0,
+            "utility": 0.0
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.0,
+            "uncertainty": 0.06431184,
+            "ucb": 0.0,
+            "fail_prob": 0.0,
+            "pred_peak_gib": 67.84,
+            "new_family": false,
+            "novelty_bonus": 0.0,
+            "utility": 0.0
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.0,
+            "uncertainty": 0.07304802,
+            "ucb": 0.0,
+            "fail_prob": 0.0,
+            "pred_peak_gib": 67.84,
+            "new_family": true,
+            "novelty_bonus": 0.0,
+            "utility": 0.0
+          }
+        ],
+        "attempts": [
+          {
+            "attempt": 0,
+            "model": "volcengine/deepseek-v4.1-flash",
+            "route_reason": "single_tier",
+            "elapsed_s": 8.473,
+            "usage": {
+              "prompt_tokens": 1036,
+              "completion_tokens": 540,
+              "total_tokens": 1576
+            }
+          }
+        ],
+        "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] chunk_ce=512 recompute=18"
+      },
+      "outcome": {
+        "id": "r01",
+        "tier": "L2",
+        "score": 1.375977,
+        "ok": true,
+        "feedback": "passed",
+        "metrics": {
+          "step_ms": 1089.506,
+          "p95_ms": 1130.545,
+          "tokens_s": 7519.0,
+          "mfu_pct": 41.095,
+          "peak_gib": 67.84,
+          "stage_ms": {
+            "forward_ms": 251.746,
+            "backward_ms": 717.794,
+            "clip_ms": 26.511,
+            "optimizer_ms": 106.396
+          }
+        },
+        "sol": {
+          "tokens_s": 7519.0,
+          "step_ms": 1089.506,
+          "mfu_pct": 41.095,
+          "achieved_tflops_total": 355.06,
+          "sol_100_ms": 447.729,
+          "target_30_mfu_ms": 1492.43,
+          "target_40_mfu_ms": 1119.322,
+          "target_50_mfu_ms": 895.458
+        },
+        "elapsed_s": 42.09,
+        "program": {
+          "attn": "sdpa",
+          "swiglu": false,
+          "chunk_ce": 512,
+          "recompute": 18,
+          "f": [
+            1,
+            1,
+            1
+          ],
+          "b": [
+            1,
+            1,
+            1
+          ],
+          "retain": 0,
+          "sum": false,
+          "opt": "dtensor",
+          "chunks": 1,
+          "rms": false
+        },
+        "parent": "native",
+        "block": 0
+      }
+    },
+    {
+      "round": 2,
+      "proposal": {
+        "mode": "diversify",
+        "stalled": 0,
+        "parent": "r01",
+        "parent_audit": {
+          "seed": 44,
+          "unique_families": 1,
+          "utilities": [
+            {
+              "id": "native",
+              "family_str": "chunk_ce=512 recompute=18",
+              "score_comp": 0.0,
+              "delta_comp": 0.0,
+              "novelty": 0.707107,
+              "utility": 0.176777,
+              "probability": 0.197816
+            },
+            {
+              "id": "r01",
+              "family_str": "f=[1, 1, 1] b=[1, 1, 1] chunk_ce=512 recompute=18",
+              "score_comp": 1.0,
+              "delta_comp": 1.0,
+              "novelty": 0.707107,
+              "utility": 1.576777,
+              "probability": 0.802184
+            }
+          ]
+        },
+        "model": "volcengine/deepseek-v4.1-flash",
+        "route_reason": "single_tier",
+        "program": {
+          "attn": "sdpa",
+          "swiglu": false,
+          "chunk_ce": 512,
+          "recompute": 18,
+          "f": [
+            1,
+            1,
+            1
+          ],
+          "b": [
+            1,
+            1,
+            1
+          ],
+          "retain": 0,
+          "sum": true,
+          "opt": "dtensor",
+          "chunks": 1,
+          "rms": false
+        },
+        "hypothesis": "将梯度规约改为 SUM（sum=true）可让 FSDP 用单次 SUM 规约替代 reduce-scatter 的拆分/拼接路径，减少 ChunkCat(24ms)/SplitV(22.6ms) 等通信前后处理算子开销，从而降低未重叠通信占比。",
+        "choice": 2,
+        "kept_indices": [
+          0,
+          1,
+          2
+        ],
+        "discarded": [],
+        "predictions": [
+          {
+            "tier": "L2",
+            "log_gain": 0.1291722,
+            "uncertainty": 0.05859533,
+            "ucb": 0.15846986,
+            "fail_prob": 0.0,
+            "pred_peak_gib": 67.84,
+            "new_family": false,
+            "novelty_bonus": 0.0,
+            "utility": 0.15846986
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.27798698,
+            "uncertainty": 0.03580507,
+            "ucb": 0.29588951,
+            "fail_prob": 0.0,
+            "pred_peak_gib": 67.84,
+            "new_family": true,
+            "novelty_bonus": 0.0025,
+            "utility": 0.29838951
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.30774993,
+            "uncertainty": 0.03078821,
+            "ucb": 0.32314404,
+            "fail_prob": 0.0,
+            "pred_peak_gib": 67.84,
+            "new_family": true,
+            "novelty_bonus": 0.0025,
+            "utility": 0.32564404
+          }
+        ],
+        "attempts": [
+          {
+            "attempt": 0,
+            "model": "volcengine/deepseek-v4.1-flash",
+            "route_reason": "single_tier",
+            "elapsed_s": 3.437,
+            "usage": {
+              "prompt_tokens": 1295,
+              "completion_tokens": 555,
+              "total_tokens": 1850
+            }
+          }
+        ],
+        "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] sum=True chunk_ce=512 recompute=18"
+      },
+      "outcome": {
+        "id": "r02",
+        "tier": "L2",
+        "score": 1.381227,
+        "ok": true,
+        "feedback": "passed",
+        "metrics": {
+          "step_ms": 1085.365,
+          "p95_ms": 1089.058,
+          "tokens_s": 7547.69,
+          "mfu_pct": 41.251,
+          "peak_gib": 67.84,
+          "stage_ms": {
+            "forward_ms": 252.483,
+            "backward_ms": 716.019,
+            "clip_ms": 25.758,
+            "optimizer_ms": 106.304
+          }
+        },
+        "sol": {
+          "tokens_s": 7547.69,
+          "step_ms": 1085.365,
+          "mfu_pct": 41.251,
+          "achieved_tflops_total": 356.41,
+          "sol_100_ms": 447.729,
+          "target_30_mfu_ms": 1492.43,
+          "target_40_mfu_ms": 1119.322,
+          "target_50_mfu_ms": 895.458
+        },
+        "elapsed_s": 42.65,
+        "program": {
+          "attn": "sdpa",
+          "swiglu": false,
+          "chunk_ce": 512,
+          "recompute": 18,
+          "f": [
+            1,
+            1,
+            1
+          ],
+          "b": [
+            1,
+            1,
+            1
+          ],
+          "retain": 0,
+          "sum": true,
+          "opt": "dtensor",
+          "chunks": 1,
+          "rms": false
+        },
+        "parent": "r01",
+        "block": 0
+      }
+    },
+    {
+      "round": 3,
+      "proposal": {
+        "mode": "explore",
+        "stalled": 1,
+        "parent": "r01",
+        "parent_audit": {
+          "seed": 45,
+          "unique_families": 2,
+          "utilities": [
+            {
+              "id": "native",
+              "family_str": "chunk_ce=512 recompute=18",
+              "score_comp": 0.0,
+              "delta_comp": 0.0,
+              "novelty": 0.707107,
+              "utility": 0.176777,
+              "probability": 0.126283
+            },
+            {
+              "id": "r01",
+              "family_str": "f=[1, 1, 1] b=[1, 1, 1] chunk_ce=512 recompute=18",
+              "score_comp": 0.986229,
+              "delta_comp": 0.986229,
+              "novelty": 0.707107,
+              "utility": 1.557497,
+              "probability": 0.502325
+            },
+            {
+              "id": "r02",
+              "family_str": "f=[1, 1, 1] b=[1, 1, 1] sum=True chunk_ce=512 recompute=18",
+              "score_comp": 1.0,
+              "delta_comp": 0.013771,
+              "novelty": 1.0,
+              "utility": 1.255509,
+              "probability": 0.371392
+            }
+          ]
+        },
+        "model": "volcengine/deepseek-v4.1-flash",
+        "route_reason": "single_tier",
+        "program": {
+          "attn": "fa2",
+          "swiglu": true,
+          "chunk_ce": 512,
+          "recompute": 18,
+          "f": [
+            1,
+            1,
+            1
+          ],
+          "b": [
+            1,
+            1,
+            1
+          ],
+          "retain": 2,
+          "sum": true,
+          "opt": "npu_fused",
+          "chunks": 1,
+          "rms": true
+        },
+        "hypothesis": "组合高杠杆项：npu_fused 优化器替代 dtensor 的 ForeachCopy(33ms)+Addcdiv(28ms) 路径，fa2 用 npu_fusion_attention 替换 sdpa 降低注意力算子开销，retain=2 保留末两层完整权重以减少反向末段 all-gather 等待；rms/swiglu 融合进一步压缩逐元素算子，整体针对 Computing 与未重叠通信双瓶颈。",
+        "choice": 2,
+        "kept_indices": [
+          0,
+          1,
+          2
+        ],
+        "discarded": [],
+        "predictions": [
+          {
+            "tier": "L2",
+            "log_gain": 0.32085195,
+            "uncertainty": 0.03649703,
+            "ucb": 0.37559749,
+            "fail_prob": 0.0,
+            "pred_peak_gib": 67.84,
+            "new_family": true,
+            "novelty_bonus": 0.0025,
+            "utility": 0.37809749
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.14108787,
+            "uncertainty": 0.05965394,
+            "ucb": 0.23056879,
+            "fail_prob": 0.0,
+            "pred_peak_gib": 67.84,
+            "new_family": false,
+            "novelty_bonus": 0.0,
+            "utility": 0.23056879
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.28536249,
+            "uncertainty": 0.06498814,
+            "ucb": 0.3828447,
+            "fail_prob": 0.0,
+            "pred_peak_gib": 67.84,
+            "new_family": true,
+            "novelty_bonus": 0.0025,
+            "utility": 0.3853447
+          }
+        ],
+        "attempts": [
+          {
+            "attempt": 0,
+            "model": "volcengine/deepseek-v4.1-flash",
+            "route_reason": "single_tier",
+            "elapsed_s": 9.387,
+            "usage": {
+              "prompt_tokens": 1552,
+              "completion_tokens": 659,
+              "total_tokens": 2211
+            }
+          }
+        ],
+        "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True chunk_ce=512 recompute=18"
+      },
+      "outcome": {
+        "id": "r03",
+        "tier": "L2",
+        "score": 1.567231,
+        "ok": true,
+        "feedback": "passed",
+        "metrics": {
+          "step_ms": 956.55,
+          "p95_ms": 970.236,
+          "tokens_s": 8564.11,
+          "mfu_pct": 46.807,
+          "peak_gib": 66.826,
+          "stage_ms": {
+            "forward_ms": 231.967,
+            "backward_ms": 667.655,
+            "clip_ms": 24.469,
+            "optimizer_ms": 51.089
+          }
+        },
+        "sol": {
+          "tokens_s": 8564.11,
+          "step_ms": 956.55,
+          "mfu_pct": 46.807,
+          "achieved_tflops_total": 404.41,
+          "sol_100_ms": 447.729,
+          "target_30_mfu_ms": 1492.43,
+          "target_40_mfu_ms": 1119.322,
+          "target_50_mfu_ms": 895.458
+        },
+        "elapsed_s": 38.19,
+        "program": {
+          "attn": "fa2",
+          "swiglu": true,
+          "chunk_ce": 512,
+          "recompute": 18,
+          "f": [
+            1,
+            1,
+            1
+          ],
+          "b": [
+            1,
+            1,
+            1
+          ],
+          "retain": 2,
+          "sum": true,
+          "opt": "npu_fused",
+          "chunks": 1,
+          "rms": true
+        },
+        "parent": "r01",
+        "block": 0
+      }
+    },
+    {
+      "round": 4,
+      "proposal": {
+        "mode": "refine",
+        "stalled": 0,
+        "parent": "r03",
+        "parent_audit": {
+          "seed": 46,
+          "unique_families": 3,
+          "utilities": [
+            {
+              "id": "native",
+              "family_str": "chunk_ce=512 recompute=18",
+              "score_comp": 0.0,
+              "delta_comp": 0.0,
+              "novelty": 0.707107,
+              "utility": 0.176777,
+              "probability": 0.111218
+            },
+            {
+              "id": "r01",
+              "family_str": "f=[1, 1, 1] b=[1, 1, 1] chunk_ce=512 recompute=18",
+              "score_comp": 0.662829,
+              "delta_comp": 0.662829,
+              "novelty": 0.707107,
+              "utility": 1.104737,
+              "probability": 0.281309
+            },
+            {
+              "id": "r02",
+              "family_str": "f=[1, 1, 1] b=[1, 1, 1] sum=True chunk_ce=512 recompute=18",
+              "score_comp": 0.672084,
+              "delta_comp": 0.009255,
+              "novelty": 1.0,
+              "utility": 0.925786,
+              "probability": 0.235216
+            },
+            {
+              "id": "r03",
+              "family_str": "f=[1, 1, 1] b=[1, 1, 1] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True chunk_ce=512 recompute=18",
+              "score_comp": 1.0,
+              "delta_comp": 0.337171,
+              "novelty": 1.0,
+              "utility": 1.384869,
+              "probability": 0.372257
+            }
+          ]
+        },
+        "model": "volcengine/deepseek-v4.1-flash",
+        "route_reason": "single_tier",
+        "program": {
+          "attn": "fa2",
+          "swiglu": true,
+          "chunk_ce": 1024,
+          "recompute": 18,
+          "f": [
+            1,
+            1,
+            1
+          ],
+          "b": [
+            1,
+            1,
+            1
+          ],
+          "retain": 2,
+          "sum": true,
+          "opt": "npu_fused",
+          "chunks": 1,
+          "rms": true
+        },
+        "hypothesis": "chunk_ce 从 512 提升到 1024 可减少分块线性交叉熵的块数与调度开销（ChunkCat/SplitV 相关），同时仍省掉大部分 FP32 logits 显存；在 parent 66.8GiB 基础上显存增量可控，预期降低计算侧 58.49% 中的非 MatMul 开销。",
+        "choice": 2,
+        "kept_indices": [
+          0,
+          1,
+          2
+        ],
+        "discarded": [],
+        "predictions": [
+          {
+            "tier": "L2",
+            "log_gain": 0.27041061,
+            "uncertainty": 0.06227656,
+            "ucb": 0.28597975,
+            "fail_prob": 0.85,
+            "pred_peak_gib": 36769.577,
+            "new_family": false,
+            "novelty_bonus": 0.0,
+            "utility": -0.00810304
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.41359802,
+            "uncertainty": 0.03931569,
+            "ucb": 0.42342694,
+            "fail_prob": 0.85,
+            "pred_peak_gib": 55382.761,
+            "new_family": true,
+            "novelty_bonus": 0.0,
+            "utility": 0.01251404
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.43997879,
+            "uncertainty": 0.02879167,
+            "ucb": 0.44717671,
+            "fail_prob": 0.85,
+            "pred_peak_gib": 54106.378,
+            "new_family": true,
+            "novelty_bonus": 0.0,
+            "utility": 0.01607651
+          }
+        ],
+        "attempts": [
+          {
+            "attempt": 0,
+            "model": "volcengine/deepseek-v4.1-flash",
+            "route_reason": "single_tier",
+            "elapsed_s": 8.982,
+            "usage": {
+              "prompt_tokens": 1802,
+              "completion_tokens": 656,
+              "total_tokens": 2458
+            },
+            "rejected": "invalid or incompatible v2 program options"
+          },
+          {
+            "attempt": 1,
+            "model": "volcengine/deepseek-v4.1-flash",
+            "route_reason": "single_tier",
+            "elapsed_s": 4.037,
+            "usage": {
+              "prompt_tokens": 1815,
+              "completion_tokens": 658,
+              "total_tokens": 2473
+            },
+            "rejected": "invalid or incompatible v2 program options"
+          },
+          {
+            "attempt": 2,
+            "model": "volcengine/deepseek-v4.1-flash",
+            "route_reason": "single_tier",
+            "elapsed_s": 3.706,
+            "usage": {
+              "prompt_tokens": 1815,
+              "completion_tokens": 614,
+              "total_tokens": 2429
+            }
+          }
+        ],
+        "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True chunk_ce=1024 recompute=18"
+      },
+      "outcome": {
+        "id": "r04",
+        "score": null,
+        "ok": false,
+        "feedback": "verify_failed",
+        "elapsed_s": 36.07,
+        "failure": {
+          "kind": "numeric_failure",
+          "field": "other",
+          "nearest_passing": "native",
+          "changed": [
+            "sum",
+            "retain",
+            "opt",
+            "rms",
+            "schedule"
+          ]
+        },
+        "program": {
+          "attn": "fa2",
+          "swiglu": true,
+          "chunk_ce": 1024,
+          "recompute": 18,
+          "f": [
+            1,
+            1,
+            1
+          ],
+          "b": [
+            1,
+            1,
+            1
+          ],
+          "retain": 2,
+          "sum": true,
+          "opt": "npu_fused",
+          "chunks": 1,
+          "rms": true
+        },
+        "parent": "r03",
+        "block": 0
+      }
+    },
+    {
+      "round": 5,
+      "proposal": {
+        "mode": "refine",
+        "stalled": 1,
+        "parent": "r01",
+        "parent_audit": {
+          "seed": 47,
+          "unique_families": 4,
+          "utilities": [
+            {
+              "id": "native",
+              "family_str": "chunk_ce=512 recompute=18",
+              "score_comp": 0.0,
+              "delta_comp": 0.0,
+              "novelty": 0.707107,
+              "utility": 0.176777,
+              "probability": 0.111218
+            },
+            {
+              "id": "r01",
+              "family_str": "f=[1, 1, 1] b=[1, 1, 1] chunk_ce=512 recompute=18",
+              "score_comp": 0.662829,
+              "delta_comp": 0.662829,
+              "novelty": 0.707107,
+              "utility": 1.104737,
+              "probability": 0.281309
+            },
+            {
+              "id": "r02",
+              "family_str": "f=[1, 1, 1] b=[1, 1, 1] sum=True chunk_ce=512 recompute=18",
+              "score_comp": 0.672084,
+              "delta_comp": 0.009255,
+              "novelty": 1.0,
+              "utility": 0.925786,
+              "probability": 0.235216
+            },
+            {
+              "id": "r03",
+              "family_str": "f=[1, 1, 1] b=[1, 1, 1] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True chunk_ce=512 recompute=18",
+              "score_comp": 1.0,
+              "delta_comp": 0.337171,
+              "novelty": 1.0,
+              "utility": 1.384869,
+              "probability": 0.372257
+            }
+          ]
+        },
+        "model": "volcengine/deepseek-v4.1-flash",
+        "route_reason": "single_tier",
+        "program": {
+          "attn": "fa2",
+          "swiglu": true,
+          "chunk_ce": 512,
+          "recompute": 27,
+          "f": [
+            1,
+            1,
+            1
+          ],
+          "b": [
+            1,
+            1,
+            1
+          ],
+          "retain": 2,
+          "sum": true,
+          "opt": "npu_fused",
+          "chunks": 1,
+          "rms": true
+        },
+        "hypothesis": "r03 峰值 66.83GiB 仍偏高；将选择性重计算从 18 层提高到 27 层可释放更多激活显存，为更深预取/更大 retain 留出空间，同时保持 chunk_ce=512 与 r03 的稳定数值路径不变。",
+        "choice": 2,
+        "kept_indices": [
+          1,
+          2
+        ],
+        "discarded": [
+          {
+            "index": 0,
+            "reason": "history"
+          }
+        ],
+        "predictions": [
+          {
+            "tier": "L2",
+            "log_gain": 0.27041061,
+            "uncertainty": 0.06227656,
+            "ucb": 0.28597975,
+            "fail_prob": 0.95,
+            "pred_peak_gib": 36769.577,
+            "new_family": false,
+            "novelty_bonus": 0.0,
+            "utility": -0.04270101
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.43997879,
+            "uncertainty": 0.02879167,
+            "ucb": 0.44717671,
+            "fail_prob": 0.95,
+            "pred_peak_gib": 54106.378,
+            "new_family": true,
+            "novelty_bonus": 0.0,
+            "utility": -0.03464116
+          }
+        ],
+        "attempts": [
+          {
+            "attempt": 0,
+            "model": "volcengine/deepseek-v4.1-flash",
+            "route_reason": "single_tier",
+            "elapsed_s": 3.438,
+            "usage": {
+              "prompt_tokens": 2067,
+              "completion_tokens": 586,
+              "total_tokens": 2653
+            }
+          }
+        ],
+        "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True chunk_ce=512 recompute=27"
+      },
+      "outcome": {
+        "id": "r05",
+        "tier": "L2",
+        "score": 1.557221,
+        "ok": true,
+        "feedback": "passed",
+        "metrics": {
+          "step_ms": 962.699,
+          "p95_ms": 979.666,
+          "tokens_s": 8509.41,
+          "mfu_pct": 46.508,
+          "peak_gib": 66.826,
+          "stage_ms": {
+            "forward_ms": 231.408,
+            "backward_ms": 674.653,
+            "clip_ms": 25.307,
+            "optimizer_ms": 51.506
+          }
+        },
+        "sol": {
+          "tokens_s": 8509.41,
+          "step_ms": 962.699,
+          "mfu_pct": 46.508,
+          "achieved_tflops_total": 401.83,
+          "sol_100_ms": 447.729,
+          "target_30_mfu_ms": 1492.43,
+          "target_40_mfu_ms": 1119.322,
+          "target_50_mfu_ms": 895.458
+        },
+        "elapsed_s": 37.87,
+        "program": {
+          "attn": "fa2",
+          "swiglu": true,
+          "chunk_ce": 512,
+          "recompute": 27,
+          "f": [
+            1,
+            1,
+            1
+          ],
+          "b": [
+            1,
+            1,
+            1
+          ],
+          "retain": 2,
+          "sum": true,
+          "opt": "npu_fused",
+          "chunks": 1,
+          "rms": true
+        },
+        "parent": "r01",
+        "block": 0
+      }
+    },
+    {
+      "round": 6,
+      "proposal": {
+        "mode": "escape",
+        "stalled": 2,
+        "parent": "r03",
+        "parent_audit": {
+          "seed": 48,
+          "unique_families": 5,
+          "utilities": [
+            {
+              "id": "native",
+              "family_str": "chunk_ce=512 recompute=18",
+              "score_comp": 0.0,
+              "delta_comp": 0.0,
+              "novelty": 0.707107,
+              "utility": 0.176777,
+              "probability": 0.081588
+            },
+            {
+              "id": "r01",
+              "family_str": "f=[1, 1, 1] b=[1, 1, 1] chunk_ce=512 recompute=18",
+              "score_comp": 0.662829,
+              "delta_comp": 0.662829,
+              "novelty": 0.707107,
+              "utility": 1.104737,
+              "probability": 0.206363
+            },
+            {
+              "id": "r02",
+              "family_str": "f=[1, 1, 1] b=[1, 1, 1] sum=True chunk_ce=512 recompute=18",
+              "score_comp": 0.672084,
+              "delta_comp": 0.009255,
+              "novelty": 1.0,
+              "utility": 0.925786,
+              "probability": 0.17255
+            },
+            {
+              "id": "r03",
+              "family_str": "f=[1, 1, 1] b=[1, 1, 1] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True chunk_ce=512 recompute=18",
+              "score_comp": 1.0,
+              "delta_comp": 0.337171,
+              "novelty": 1.0,
+              "utility": 1.384869,
+              "probability": 0.273082
+            },
+            {
+              "id": "r05",
+              "family_str": "f=[1, 1, 1] b=[1, 1, 1] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True chunk_ce=512 recompute=27",
+              "score_comp": 0.982353,
+              "delta_comp": 0.319524,
+              "novelty": 1.0,
+              "utility": 1.360163,
+              "probability": 0.266417
+            }
+          ]
+        },
+        "model": "volcengine/deepseek-v4.1-flash",
+        "route_reason": "single_tier",
+        "program": {
+          "attn": "fa2",
+          "swiglu": true,
+          "chunk_ce": 512,
+          "recompute": 9,
+          "f": [
+            1,
+            1,
+            1
+          ],
+          "b": [
+            1,
+            1,
+            1
+          ],
+          "retain": 2,
+          "sum": true,
+          "opt": "npu_fused",
+          "chunks": 1,
+          "rms": true
+        },
+        "hypothesis": "r03 的 recompute=18 带来额外前向重算开销（Computing 521ms 中 MatMulV3 占 229ms）。在 retain=2、chunk_ce=512 的稳定数值路径下将重计算降到 9 层，可减少约 9 层的重复前向计算，若显存仍能容纳（r03 峰值 66.83GiB 接近上限，需观察是否溢出），可提升 MFU；这是对重计算开销与显存权衡的直接探测。",
+        "choice": 2,
+        "kept_indices": [
+          0,
+          1,
+          2
+        ],
+        "discarded": [],
+        "predictions": [
+          {
+            "tier": "L2",
+            "log_gain": 0.27072027,
+            "uncertainty": 0.06218804,
+            "ucb": 0.34534591,
+            "fail_prob": 0.95,
+            "pred_peak_gib": 372760971.055,
+            "new_family": false,
+            "novelty_bonus": 0.0,
+            "utility": -0.0397327
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.41395188,
+            "uncertainty": 0.03913229,
+            "ucb": 0.46091063,
+            "fail_prob": 0.95,
+            "pred_peak_gib": 530145852.926,
+            "new_family": true,
+            "novelty_bonus": 0.0025,
+            "utility": -0.03145447
+          },
+          {
+            "tier": "L2",
+            "log_gain": 0.44125561,
+            "uncertainty": 0.0253308,
+            "ucb": 0.47165256,
+            "fail_prob": 0.95,
+            "pred_peak_gib": 545312011.558,
+            "new_family": true,
+            "novelty_bonus": 0.0025,
+            "utility": -0.03091737
+          }
+        ],
+        "attempts": [
+          {
+            "attempt": 0,
+            "model": "volcengine/deepseek-v4.1-flash",
+            "route_reason": "single_tier",
+            "elapsed_s": 4.184,
+            "usage": {
+              "prompt_tokens": 2162,
+              "completion_tokens": 668,
+              "total_tokens": 2830
+            }
+          }
+        ],
+        "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True chunk_ce=512 recompute=9"
+      },
+      "outcome": {
+        "id": "r06",
+        "tier": "L2",
+        "score": 1.579923,
+        "ok": true,
+        "feedback": "passed",
+        "metrics": {
+          "step_ms": 948.866,
+          "p95_ms": 952.148,
+          "tokens_s": 8633.46,
+          "mfu_pct": 47.186,
+          "peak_gib": 67.874,
+          "stage_ms": {
+            "forward_ms": 231.737,
+            "backward_ms": 663.175,
+            "clip_ms": 29.995,
+            "optimizer_ms": 48.337
+          }
+        },
+        "sol": {
+          "tokens_s": 8633.46,
+          "step_ms": 948.866,
+          "mfu_pct": 47.186,
+          "achieved_tflops_total": 407.68,
+          "sol_100_ms": 447.729,
+          "target_30_mfu_ms": 1492.43,
+          "target_40_mfu_ms": 1119.322,
+          "target_50_mfu_ms": 895.458
+        },
+        "elapsed_s": 38.18,
+        "program": {
+          "attn": "fa2",
+          "swiglu": true,
+          "chunk_ce": 512,
+          "recompute": 9,
+          "f": [
+            1,
+            1,
+            1
+          ],
+          "b": [
+            1,
+            1,
+            1
+          ],
+          "retain": 2,
+          "sum": true,
+          "opt": "npu_fused",
+          "chunks": 1,
+          "rms": true
+        },
+        "parent": "r03",
+        "block": 0
+      }
+    }
+  ],
+  "prefetch_stats": {
+    "launched": 5,
+    "hits": 0,
+    "stale_drops": 5,
+    "errors": 0
+  }
+}
