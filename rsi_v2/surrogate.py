@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import random
+import re
 from collections import Counter
 from typing import Any
 
@@ -30,7 +31,10 @@ def extract_features(program: dict[str, Any], anchor: dict[str, Any] = NATIVE_V2
     sched = behavior_signature(p)[1]
     feats = set()
 
-    for k in ("opt", "chunks", "retain", "sum", "rms", "attn", "swiglu", "chunk_ce", "recompute"):
+    for k in (
+        "opt", "chunks", "retain", "sum", "rms", "attn", "swiglu",
+        "ce_mode", "recompute", "rope", "add_rms", "fused_gate_up", "fast_clip",
+    ):
         if p[k] != ref[k]:
             feats.add(f"{k}={p[k]}")
     if "mlp" in p:
@@ -40,6 +44,13 @@ def extract_features(program: dict[str, Any], anchor: dict[str, Any] = NATIVE_V2
             if op in ("gate_up", "swiglu"):
                 feats.add(f"patch:{op}")
         feats.add("mlp:" + ",".join(ops))
+    if "mlp_patch" in p:
+        from rsi_v2.code_patch import compile_mlp_patch
+        ops = compile_mlp_patch(p["mlp_patch"], fused_gate_up=bool(p["fused_gate_up"]))
+        for op in ops:
+            if op in ("gate_up_fused", "swiglu_pair", "swiglu_fused"):
+                feats.add(f"patch:{op}")
+        feats.add("mlp_patch:" + ",".join(ops))
 
     # Prefetch intensity by band (forward k=0, backward k=1)
     for k in range(2):
@@ -52,12 +63,20 @@ def extract_features(program: dict[str, Any], anchor: dict[str, Any] = NATIVE_V2
     # Key interaction terms
     if p["sum"]:
         feats.add(f"sum:{p['opt']}")
-    if p["recompute"] > 0 and p["chunk_ce"] > 0:
-        feats.add("mem_combo:recompute+chunk_ce")
+    if p["recompute"] > 0 and p["ce_mode"] != "eager":
+        feats.add(f"mem_combo:recompute+{p['ce_mode']}")
     if p["rms"] and p["swiglu"]:
         feats.add("compute_combo:rms+swiglu")
     if p["attn"] == "fa2" and p["swiglu"]:
         feats.add("compute_combo:fa2+swiglu")
+    if p["fused_gate_up"] and p["swiglu"]:
+        feats.add("compute_combo:fused_gate_up+swiglu")
+    if p["rope"] and p["attn"] == "fa2":
+        feats.add("compute_combo:rope+fa2")
+    if p["add_rms"] and p["rms"]:
+        feats.add("compute_combo:add_rms+rms")
+    if p["ce_mode"] in ("cce", "cce_store") and p["recompute"] <= 6:
+        feats.add("mem_combo:cce+low_recompute")
 
     return feats
 
@@ -235,6 +254,7 @@ class RiskAwareSurrogate:
         mode: str = "refine",
         novelty_cap: float = 0.0025,
         risk_weight: float = 0.06,
+        beta_scale: float = 1.0,
     ) -> list[dict[str, Any]]:
         """Score candidates with risk-adjusted Bayesian UCB + memory awareness."""
         ref_feats = extract_features(self.anchor, self.anchor)
@@ -266,7 +286,7 @@ class RiskAwareSurrogate:
                 for j in range(n):
                     cov[i][j] -= scale * u[i] * u[j]
 
-        beta = {"warm": 0.0, "diversify": 0.5, "explore": 1.5, "escape": 1.2, "refine": 0.25}.get(mode, 0.5)
+        beta = {"warm": 0.0, "diversify": 0.5, "explore": 1.5, "escape": 1.2, "refine": 0.25}.get(mode, 0.5) * float(beta_scale)
         explore = mode in ("diversify", "explore", "escape")
         bonus = min(novelty_cap, 0.25 * self.sigma_pair) if explore else 0.0
         observed_families = {mechanism_family(r["program"]) for r in self.rows}
@@ -307,6 +327,9 @@ def build_compact_prompt_context(
     recent_k: int = 3,
     max_failures: int = 4,
     scoped_priors: list[dict[str, Any]] | None = None,
+    strategy_hint: str = "",
+    portfolio_size: int = 2,
+    allow_mlp_patch: bool = False,
 ) -> dict[str, Any]:
     """Compress full history into a fixed-budget context (~60% fewer input tokens)."""
     valid = [r for r in rows if r.get("score") is not None and r.get("ok", True)]
@@ -324,6 +347,8 @@ def build_compact_prompt_context(
             card["ms"] = round(float(m["step_ms"]), 2) if "step_ms" in m else None
             card["mfu"] = round(float(m["mfu_pct"]), 2) if "mfu_pct" in m else None
             card["gib"] = round(float(m["peak_gib"]), 2) if "peak_gib" in m else None
+            if m.get("reserved_gib"):
+                card["res_gib"] = round(float(m["reserved_gib"]), 2)
         if "failure" in r:
             f = r["failure"]
             card["fail"] = f"{f.get('kind', 'err')}:{f.get('field', '')} changed={f.get('changed', [])}"
@@ -357,21 +382,34 @@ def build_compact_prompt_context(
         ctx["profiler_bottlenecks"] = profile_summary
     if scoped_priors:
         ctx["scoped_priors"] = scoped_priors[:4]
+    if strategy_hint:
+        ctx["outer_loop_strategy_hint"] = strategy_hint
+    if portfolio_size != 2:
+        ctx["requested_portfolio_size"] = portfolio_size
+    if allow_mlp_patch:
+        from rsi_v2.code_patch import PATCH_SPEC
+        ctx["mlp_patch_spec"] = PATCH_SPEC
     return ctx
 
 
 class ModelRouter:
-    """Model tiering router: cheap fast model for routine steps, stronger model on stagnation/L2."""
+    """Dual-tier model & deep-thinking router:
+    - Routine rounds: fast model with thinking disabled (low latency / low token cost)
+    - Stagnation / escape / retries / code-patch synthesis: escalate to strong model OR enable
+      deep reasoning (`disable_thinking=False`) on the fast model.
+    """
 
     def __init__(
         self,
         fast_model: str = "volcengine/deepseek-v4.1-flash",
         strong_model: str | None = None,
-        escalate_after_stalls: int = 3,
+        escalate_after_stalls: int = 2,
+        strong_thinking_on_escape: bool = True,
     ) -> None:
         self.fast_model = fast_model
         self.strong_model = strong_model or fast_model
         self.escalate_after_stalls = escalate_after_stalls
+        self.strong_thinking_on_escape = strong_thinking_on_escape
 
     def select_model(
         self,
@@ -380,14 +418,63 @@ class ModelRouter:
         stalled: int,
         attempt: int = 0,
         needs_code_patch: bool = False,
-    ) -> tuple[str, str]:
-        """Return (model_name, reason)."""
-        if self.strong_model == self.fast_model:
-            return self.fast_model, "single_tier"
+    ) -> tuple[str, bool, str]:
+        """Return (model_name, disable_thinking, reason)."""
+        has_distinct_strong = self.strong_model != self.fast_model
         if needs_code_patch:
-            return self.strong_model, "code_patch_synthesis"
-        if mode == "escape" and stalled >= self.escalate_after_stalls:
-            return self.strong_model, f"stalled_{stalled}_escape"
+            mdl = self.strong_model if has_distinct_strong else self.fast_model
+            return mdl, False, "code_patch_deep_thinking"
+        if mode == "escape" and (self.strong_thinking_on_escape or stalled >= self.escalate_after_stalls):
+            mdl = self.strong_model if has_distinct_strong else self.fast_model
+            return mdl, False, f"escape_stalled_{stalled}_deep_thinking"
+        if stalled >= self.escalate_after_stalls:
+            mdl = self.strong_model if has_distinct_strong else self.fast_model
+            return mdl, False, f"stalled_{stalled}_deep_thinking"
         if attempt >= 2:
-            return self.strong_model, f"retry_escalation_attempt_{attempt}"
-        return self.fast_model, "routine_fast"
+            mdl = self.strong_model if has_distinct_strong else self.fast_model
+            return mdl, False, f"retry_attempt_{attempt}_deep_thinking"
+        return self.fast_model, True, "routine_fast"
+
+
+_V2_DIFF_KEYS = (
+    "sum", "retain", "opt", "chunks", "rms", "attn", "swiglu",
+    "ce_mode", "recompute", "rope", "add_rms", "fused_gate_up",
+    "fast_clip", "mlp", "mlp_patch",
+)
+
+
+def classify_failure_v2(reason: str, program: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Structured failure attribution covering all v2 knobs, OOM, numeric drift, and runtime errors."""
+    low = (reason or "").lower()
+    p = normalize(program)
+    if any(k in low for k in ("out of memory", "oom", "alloc", "memory limit")):
+        kind = "npu_oom"
+    elif any(k in low for k in ("differs by", "adamw", "cosine", "state", "diverged", "batch_hash", "param l2")):
+        kind = "numeric_failure"
+    else:
+        kind = "runtime_error"
+
+    res: dict[str, Any] = {"kind": kind}
+    m = re.search(r"rank=(\d+)\s+step=(\d+):\s+(loss|grad_norm)\s+differs by\s+(?:abs=)?([0-9.+eE-]+)", reason or "")
+    if m:
+        rank, step, field, diff = m.groups()
+        res.update(rank=int(rank), step=int(step), field=field, abs_error=float(diff))
+    else:
+        res["field"] = next(
+            (k for k in ("AdamW", "param L2", "cosine", "state", "diverged", "worker died", "timed out") if k.lower() in low),
+            "oom" if kind == "npu_oom" else "other",
+        )
+
+    p_sched = behavior_signature(p)[1]
+    passing = [r for r in rows if r.get("score") is not None and r.get("ok", True)]
+    if passing:
+        def _diff(r: dict[str, Any]) -> list[str]:
+            q = normalize(r["program"])
+            ch = [k for k in _V2_DIFF_KEYS if p.get(k) != q.get(k)]
+            if behavior_signature(q)[1] != p_sched:
+                ch.append("schedule")
+            return ch
+
+        diff, near_id = min(((_diff(r), r["id"]) for r in passing), key=lambda item: len(item[0]))
+        res.update(nearest_passing=near_id, changed=diff)
+    return res

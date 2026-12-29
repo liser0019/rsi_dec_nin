@@ -1,11 +1,17 @@
 """High-leverage optimization space and execution adapters for dual-NPU Qwen3 on FSDPTurbo.
 
 Backward-compatible with the 7-field v1 program while unlocking L2 compute/memory optimizations:
-- attn: 'sdpa' | 'fa2' (NPU npu_fusion_attention via FSDPTurbo flash_attn backend)
+- attn: 'sdpa' | 'fa2' (NPU npu_fusion_attention)
 - swiglu: bool (torch_npu.npu_swiglu fused MLP activation)
-- chunk_ce: 0 | 256 | 512 | 1024 (token-chunked linear cross-entropy avoiding giant FP32 logits)
-- recompute: 0 | 9 | 18 | 27 | 36 (selective activation checkpointing for first k decoder layers)
+- ce_mode: 'eager' | 'chunk_256' | 'chunk_512' | 'chunk_1024' | 'cce' | 'cce_store'
+  (chunk_ce kept transparently synchronized for v1/v2 backward compatibility)
+- recompute: 0 | 3 | 6 | 9 | 12 | 18 | 27 | 36 (fine-grained selective activation checkpointing)
+- rope: bool (fused torch_npu.npu_rotary_mul)
+- add_rms: bool (fused residual-add + post_attention_layernorm via torch_npu.npu_add_rms_norm)
+- fused_gate_up: bool (pre-merged gate_up_proj weight -> single wide GEMM + direct npu_swiglu)
+- fast_clip: bool (sync-free batched gradient norm clipping in steady windows)
 - opt: 'dtensor' | 'local' | 'packed' | 'bulk' | 'foreach' | 'npu_fused'
+- optional mlp_patch: AST-validated whitelisted MLP forward snippet
 """
 from __future__ import annotations
 
@@ -14,6 +20,7 @@ from typing import Any
 
 from evo8_plan import NATIVE as V1_NATIVE, schedule as compile_schedule, targets as v1_targets
 from infra8.patch import compile_body, install_mlp
+from rsi_v2.code_patch import build_patched_mlp_forward, compile_mlp_patch
 
 NATIVE_V2: dict[str, Any] = dict(
     V1_NATIVE,
@@ -21,25 +28,39 @@ NATIVE_V2: dict[str, Any] = dict(
     swiglu=False,
     chunk_ce=0,
     recompute=0,
+    rope=False,
+    add_rms=False,
+    ce_mode="eager",
+    fused_gate_up=False,
+    fast_clip=False,
 )
 
 VALID_OPTS = ("dtensor", "local", "packed", "bulk", "foreach", "npu_fused")
 VALID_ATTNS = ("sdpa", "fa2")
 VALID_CHUNK_CE = (0, 256, 512, 1024)
-VALID_RECOMPUTE = (0, 9, 18, 27, 36)
+VALID_CE_MODES = ("eager", "chunk_256", "chunk_512", "chunk_1024", "cce", "cce_store")
+VALID_RECOMPUTE = (0, 3, 6, 9, 12, 18, 27, 36)
 VALID_RETAIN = (0, 1, 2, 4, 8)
 VALID_CHUNKS = (1, 2, 4, 8)
+
+_CHUNK_TO_CE_MODE = {0: "eager", 256: "chunk_256", 512: "chunk_512", 1024: "chunk_1024"}
+_CE_MODE_TO_CHUNK = {"eager": 0, "chunk_256": 256, "chunk_512": 512, "chunk_1024": 1024, "cce": 0, "cce_store": 0}
 
 V2_EXTRA_DEFAULTS = {
     "attn": "sdpa",
     "swiglu": False,
     "chunk_ce": 0,
     "recompute": 0,
+    "rope": False,
+    "add_rms": False,
+    "ce_mode": "eager",
+    "fused_gate_up": False,
+    "fast_clip": False,
 }
 
 
 def normalize(program: dict[str, Any]) -> dict[str, Any]:
-    """Return a canonical v2 program dict (upcasting v1 7-field dicts transparently)."""
+    """Return a canonical v2 program dict (upcasting v1/v2 dicts and syncing ce_mode <-> chunk_ce)."""
     if not isinstance(program, dict):
         raise ValueError("program must be a dict")
     out = dict(V2_EXTRA_DEFAULTS)
@@ -48,21 +69,37 @@ def normalize(program: dict[str, Any]) -> dict[str, Any]:
         table = compile_schedule(out["code"])
         out["f"] = [table[i][0] for i in (0, 12, 24)]
         out["b"] = [table[i][1] for i in (0, 12, 24)]
+
+    # Synchronize ce_mode <-> chunk_ce transparently for backward compatibility
+    cm = out.get("ce_mode")
+    cc = out.get("chunk_ce")
+    if cm == "eager" and cc in (256, 512, 1024):
+        out["ce_mode"] = _CHUNK_TO_CE_MODE[cc]
+    elif cm in _CE_MODE_TO_CHUNK:
+        out["chunk_ce"] = _CE_MODE_TO_CHUNK[cm]
     return out
 
 
 def validate_v2(program: dict[str, Any], *, allow_l2: bool = True) -> dict[str, Any]:
     """Validate a v1 or v2 program strictly without executing arbitrary code."""
     p = normalize(program)
-    allowed_keys = set(NATIVE_V2.keys()) | {"code", "mlp"}
+    allowed_keys = set(NATIVE_V2.keys()) | {"code", "mlp", "mlp_patch"}
     if not set(NATIVE_V2.keys()) <= set(p.keys()) or not set(p.keys()) <= allowed_keys:
         raise ValueError(f"unexpected program fields: {sorted(set(p.keys()) - allowed_keys)}")
+    if "mlp" in p and "mlp_patch" in p:
+        raise ValueError("cannot specify both legacy mlp and mlp_patch")
     if "mlp" in p:
         if type(p["mlp"]) is not str:
             raise ValueError("mlp must be a string")
         compile_body(p["mlp"])
+        if p["swiglu"] or p["fused_gate_up"]:
+            raise ValueError("cannot combine legacy mlp body with swiglu=True or fused_gate_up=True")
+    if "mlp_patch" in p:
+        if type(p["mlp_patch"]) is not str:
+            raise ValueError("mlp_patch must be a string")
+        compile_mlp_patch(p["mlp_patch"], fused_gate_up=bool(p["fused_gate_up"]))
         if p["swiglu"]:
-            raise ValueError("cannot set both swiglu=True and custom mlp body")
+            raise ValueError("cannot set both swiglu=True and custom mlp_patch (use swiglu_pair/swiglu_fused inside mlp_patch)")
     if "code" in p:
         if type(p["code"]) is not str:
             raise ValueError("code must be a string")
@@ -79,8 +116,9 @@ def validate_v2(program: dict[str, Any], *, allow_l2: bool = True) -> dict[str, 
         or p["chunks"] not in VALID_CHUNKS
         or p["opt"] not in VALID_OPTS
         or (p["chunks"] != 1 and p["opt"] not in ("packed", "bulk"))
-        or any(type(p[k]) is not bool for k in ("sum", "rms", "swiglu"))
+        or any(type(p[k]) is not bool for k in ("sum", "rms", "swiglu", "rope", "add_rms", "fused_gate_up", "fast_clip"))
         or p["attn"] not in VALID_ATTNS
+        or p["ce_mode"] not in VALID_CE_MODES
         or type(p["chunk_ce"]) is not int
         or p["chunk_ce"] not in VALID_CHUNK_CE
         or type(p["recompute"]) is not int
@@ -93,18 +131,19 @@ def validate_v2(program: dict[str, Any], *, allow_l2: bool = True) -> dict[str, 
 
 
 def classify_tier(program: dict[str, Any]) -> str:
-    """Classify candidate into L1 (strict bit-exact schedule) vs L2 (BF16-safe compute/memory fusion).
-
-    Borrowed from RedRSI-Serve §4.1: scheduling & communication changes keep bit-exact checks,
-    while fused operators / recompute / chunked loss / fused optimizer use BF16 noise-floor gates.
-    """
+    """Classify candidate into L1 (strict bit-exact schedule) vs L2 (BF16-safe compute/memory fusion)."""
     p = normalize(program)
     if (
         p["rms"]
         or p["swiglu"]
         or p["attn"] != "sdpa"
         or p["chunk_ce"] != 0
+        or p["ce_mode"] != "eager"
         or p["recompute"] != 0
+        or p["rope"]
+        or p["add_rms"]
+        or p["fused_gate_up"]
+        or p["fast_clip"]
         or p["opt"] in ("foreach", "npu_fused")
     ):
         return "L2"
@@ -112,13 +151,21 @@ def classify_tier(program: dict[str, Any]) -> str:
         ops = compile_body(p["mlp"])
         if any(op in ("gate_up", "swiglu") for op in ops):
             return "L2"
+    if "mlp_patch" in p:
+        ops = compile_mlp_patch(p["mlp_patch"], fused_gate_up=bool(p["fused_gate_up"]))
+        if any(op in ("gate_up_fused", "swiglu_pair", "swiglu_fused") for op in ops):
+            return "L2"
     return "L1"
 
 
 def mechanism_family(program: dict[str, Any]) -> tuple[Any, ...]:
     """Single canonical mechanism family shared by parent selection AND portfolio ranking."""
     p = normalize(program)
-    mlp_ops = compile_body(p["mlp"]) if "mlp" in p else ()
+    mlp_ops = (
+        compile_mlp_patch(p["mlp_patch"], fused_gate_up=bool(p["fused_gate_up"]))
+        if "mlp_patch" in p
+        else (compile_body(p["mlp"]) if "mlp" in p else ())
+    )
     return (
         p["sum"],
         p["retain"],
@@ -127,8 +174,12 @@ def mechanism_family(program: dict[str, Any]) -> tuple[Any, ...]:
         p["rms"],
         p["attn"],
         p["swiglu"],
-        p["chunk_ce"],
+        p["ce_mode"],
         p["recompute"],
+        p["rope"],
+        p["add_rms"],
+        p["fused_gate_up"],
+        p["fast_clip"],
         mlp_ops,
     )
 
@@ -150,11 +201,19 @@ def compact_summary(program: dict[str, Any]) -> str:
         parts.append(f"b={p['b']}")
     if "code" in p:
         parts.append(f"code={p['code']}")
-    for k in ("retain", "opt", "chunks", "sum", "rms", "attn", "swiglu", "chunk_ce", "recompute"):
+    for k in (
+        "retain", "opt", "chunks", "sum", "rms", "attn", "swiglu",
+        "ce_mode", "recompute", "rope", "add_rms", "fused_gate_up", "fast_clip",
+    ):
         if p[k] != NATIVE_V2[k]:
-            parts.append(f"{k}={p[k]}")
+            if k == "ce_mode" and p["chunk_ce"] > 0:
+                parts.append(f"chunk_ce={p['chunk_ce']}")
+            else:
+                parts.append(f"{k}={p[k]}")
     if "mlp" in p:
         parts.append("mlp=" + ",".join(compile_body(p["mlp"])))
+    if "mlp_patch" in p:
+        parts.append("mlp_patch=" + ",".join(compile_mlp_patch(p["mlp_patch"], fused_gate_up=bool(p["fused_gate_up"]))))
     return " ".join(parts) if parts else "native"
 
 
@@ -220,11 +279,25 @@ def install_v2(net: Any, program: dict[str, Any]) -> dict[str, Any]:
     import torch.nn.functional as F
     import torch_npu
     from torch.utils.checkpoint import checkpoint as grad_checkpoint
+    from transformers.models.qwen3 import modeling_qwen3
+    from rsi_v2.ops_npu import (
+        make_npu_add_rms_norm_fn,
+        make_npu_rope_fn,
+        npu_cce_loss,
+    )
 
     p = validate_v2(program)
     layers = net.model.layers
     if len(layers) != 36:
         raise ValueError(f"expected 36 decoder layers, got {len(layers)}")
+
+    # Fused RoPE toggle on modeling_qwen3.apply_rotary_pos_emb (with exact clean restore)
+    if not hasattr(modeling_qwen3, "_v2_orig_rope"):
+        modeling_qwen3._v2_orig_rope = modeling_qwen3.apply_rotary_pos_emb
+    if p["rope"]:
+        modeling_qwen3.apply_rotary_pos_emb = make_npu_rope_fn()
+    else:
+        modeling_qwen3.apply_rotary_pos_emb = modeling_qwen3._v2_orig_rope
 
     # Attention backend selection (fa2 -> zero-dependency torch_npu.npu_fusion_attention)
     if p["attn"] == "fa2":
@@ -233,15 +306,31 @@ def install_v2(net: Any, program: dict[str, Any]) -> dict[str, Any]:
     else:
         net.config._attn_implementation = "sdpa"
 
-    # Install/restore transparent chunked linear CE on lm_head so FSDP2 root unshard hooks work natively
+    # Install/restore transparent linear CE on lm_head so FSDP2 root unshard hooks work natively
     lm_head = net.lm_head
     if getattr(lm_head, "_v2_orig_forward", None) is not None:
         lm_head.forward = lm_head._v2_orig_forward
         del lm_head._v2_orig_forward
     if hasattr(lm_head, "_v2_targets"):
         del lm_head._v2_targets
+
+    ce_mode = p["ce_mode"]
     chunk_ce = int(p["chunk_ce"])
-    if chunk_ce > 0:
+    if ce_mode in ("cce", "cce_store"):
+        orig_head_fwd = lm_head.forward
+        lm_head._v2_orig_forward = orig_head_fwd
+        store_flag = ce_mode == "cce_store"
+
+        def _cce_head_forward(hidden_states, _orig=orig_head_fwd, _mod=lm_head, _store=store_flag):
+            targets = getattr(_mod, "_v2_targets", None)
+            if targets is None:
+                return _orig(hidden_states)
+            if hidden_states.dtype != torch.bfloat16:
+                raise RuntimeError(f"Unexpected hidden dtype {hidden_states.dtype}")
+            return npu_cce_loss(hidden_states, _mod.weight, targets, store_logits=_store)
+
+        lm_head.forward = _cce_head_forward
+    elif chunk_ce > 0:
         orig_head_fwd = lm_head.forward
         lm_head._v2_orig_forward = orig_head_fwd
 
@@ -293,28 +382,57 @@ def install_v2(net: Any, program: dict[str, Any]) -> dict[str, Any]:
         elif "forward" in vars(final_norm):
             del final_norm.forward
 
+    add_rms_fn = make_npu_add_rms_norm_fn() if p["add_rms"] else None
+
     for i, m in enumerate(layers):
-        # Reset any prior recompute wrapper before modifying inner modules
+        # Reset any prior recompute wrapper AND prior add_rms layer wrapper before modifying inner modules
         if getattr(m, "_v2_orig_forward", None) is not None:
             m.forward = m._v2_orig_forward
             del m._v2_orig_forward
+        if getattr(m, "_v2_orig_layer_forward", None) is not None:
+            m.forward = m._v2_orig_layer_forward
+            del m._v2_orig_layer_forward
 
-        # Reset/apply MLP fusion
-        if "mlp" in p:
-            install_mlp(m, p["mlp"])
-        else:
+        mlp = m.mlp
+        is_merged = hasattr(mlp, "gate_up_proj")
+        if bool(p["fused_gate_up"]) != is_merged:
+            raise RuntimeError(
+                f"Worker weight layout mismatch: program fused_gate_up={p['fused_gate_up']} "
+                f"but model has gate_up_proj={is_merged}"
+            )
+
+        # Reset/apply MLP forward (supporting pre-merged gate_up_proj, npu_swiglu, mlp_patch, and legacy mlp)
+        if not is_merged:
             install_mlp(m, None)
-            mlp = m.mlp
-            if getattr(mlp, "_v2_swiglu_patched", False):
-                del mlp.forward, mlp._v2_swiglu_patched
-            if p["swiglu"]:
+            if getattr(mlp, "_v2_swiglu_patched", False) or getattr(mlp, "_v2_patch_applied", False):
+                if "forward" in vars(mlp):
+                    del mlp.forward
+                mlp._v2_swiglu_patched = False
+                mlp._v2_patch_applied = False
+        else:
+            mlp.forward = mlp._v2_merged_eager_forward
+            mlp._v2_swiglu_patched = False
+            mlp._v2_patch_applied = False
+
+        if "mlp_patch" in p:
+            ops = compile_mlp_patch(p["mlp_patch"], fused_gate_up=is_merged)
+            mlp.forward = build_patched_mlp_forward(mlp, ops)
+            mlp._v2_patch_applied = True
+        elif "mlp" in p:
+            install_mlp(m, p["mlp"])
+        elif p["swiglu"]:
+            if is_merged:
+                def fused_merged_swiglu_fwd(x, mod=mlp):
+                    return mod.down_proj(torch_npu.npu_swiglu(mod.gate_up_proj(x), dim=-1))
+                mlp.forward = fused_merged_swiglu_fwd
+            else:
                 def fused_swiglu_fwd(x, mod=mlp):
                     g = mod.gate_proj(x)
                     u = mod.up_proj(x)
                     h = torch_npu.npu_swiglu(torch.cat((g, u), dim=-1), dim=-1)
                     return mod.down_proj(h)
                 mlp.forward = fused_swiglu_fwd
-                mlp._v2_swiglu_patched = True
+            mlp._v2_swiglu_patched = True
 
         # FSDP prefetch & reshard schedule
         f_idx, b_idx, shard = v1_targets(p, i)
@@ -339,6 +457,44 @@ def install_v2(net: Any, program: dict[str, Any]) -> dict[str, Any]:
             elif "forward" in vars(norm):
                 del norm.forward
 
+        # Fused residual-add + post_attention_layernorm via torch_npu.npu_add_rms_norm
+        if add_rms_fn is not None:
+            m._v2_orig_layer_forward = m.forward
+
+            def _add_rms_layer_forward(
+                hidden_states,
+                attention_mask=None,
+                position_ids=None,
+                past_key_values=None,
+                use_cache=False,
+                position_embeddings=None,
+                _layer=m,
+                _fn=add_rms_fn,
+                **kwargs,
+            ):
+                residual = hidden_states
+                hidden_states = _layer.input_layernorm(hidden_states)
+                hidden_states, _ = _layer.self_attn(
+                    hidden_states=hidden_states,
+                    attention_mask=attention_mask,
+                    position_ids=position_ids,
+                    past_key_values=past_key_values,
+                    use_cache=use_cache,
+                    position_embeddings=position_embeddings,
+                    **kwargs,
+                )
+                hidden_states, residual = _fn(
+                    hidden_states,
+                    residual,
+                    _layer.post_attention_layernorm.weight,
+                    _layer.post_attention_layernorm.variance_epsilon,
+                )
+                hidden_states = _layer.mlp(hidden_states)
+                hidden_states = residual + hidden_states
+                return hidden_states
+
+            m.forward = _add_rms_layer_forward
+
         # Selective activation checkpointing on first `recompute` decoder layers
         if i < p["recompute"]:
             orig_fwd = m.forward
@@ -355,16 +511,16 @@ def install_v2(net: Any, program: dict[str, Any]) -> dict[str, Any]:
 
 
 def compute_loss_v2(model: Any, x: Any, y: Any, program: dict[str, Any]) -> Any:
-    """Forward pass + cross-entropy with optional FSDP2-safe token-chunked linear CE.
+    """Forward pass + cross-entropy with FSDP2-safe chunked CE or native Triton CCE.
 
-    When chunk_ce > 0, runs full `model(input_ids=x)` so FSDP2 root unshard/reshard hooks execute
-    normally while `lm_head.forward` computes chunked linear CE without materializing full logits.
+    When ce_mode != 'eager', runs full `model(input_ids=x)` so FSDP2 root unshard/reshard hooks
+    execute normally while `lm_head.forward` computes fused/chunked linear CE without full FP32 logits.
     """
     import torch
     import torch.nn.functional as F
 
-    chunk_size = program.get("chunk_ce", 0)
-    if not chunk_size:
+    ce_mode = normalize(program).get("ce_mode", "eager")
+    if ce_mode == "eager":
         logits = model(input_ids=x).logits
         if logits.dtype != torch.bfloat16:
             raise RuntimeError(f"Unexpected logits dtype {logits.dtype}")

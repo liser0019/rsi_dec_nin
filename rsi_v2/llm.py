@@ -53,23 +53,39 @@ def chat_completion(
     }
     if disable_thinking:
         body["thinking"] = {"type": "disabled"}
+    else:
+        body["thinking"] = {"type": "enabled"}
 
-    req = urllib.request.Request(
-        endpoint,
-        json.dumps(body).encode("utf-8"),
-        {"Content-Type": "application/json"},
-    )
-    req.add_unredirected_header("Authorization", "Bearer " + key)
-    try:
+    def _send(payload: dict[str, Any]) -> dict[str, Any]:
+        req = urllib.request.Request(
+            endpoint,
+            json.dumps(payload).encode("utf-8"),
+            {"Content-Type": "application/json"},
+        )
+        req.add_unredirected_header("Authorization", "Bearer " + key)
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = json.load(resp)
+            return json.load(resp)
+
+    try:
+        data = _send(body)
     except urllib.error.HTTPError as exc:
-        raise RuntimeError(f"LLM gateway HTTP {int(exc.code)}") from None
+        if int(exc.code) == 400 and "thinking" in body:
+            # Graceful fallback for models/gateways that reject explicit thinking parameter
+            body_fallback = {k: v for k, v in body.items() if k != "thinking"}
+            try:
+                data = _send(body_fallback)
+            except urllib.error.HTTPError as exc2:
+                raise RuntimeError(f"LLM gateway HTTP {int(exc2.code)}") from None
+            except Exception as exc2:
+                raise RuntimeError(f"LLM gateway request failed: {type(exc2).__name__}") from None
+        else:
+            raise RuntimeError(f"LLM gateway HTTP {int(exc.code)}") from None
     except Exception as exc:
         raise RuntimeError(f"LLM gateway request failed: {type(exc).__name__}") from None
 
-    content = data["choices"][0]["message"]["content"]
-    if not isinstance(content, str) or key in content:
+    msg = data["choices"][0]["message"]
+    content = msg.get("content") or ""
+    if not isinstance(content, str) or not content.strip() or key in content:
         raise ValueError("Invalid or unsafe LLM response content")
     raw_usage = data.get("usage") or {}
     usage = {
@@ -77,4 +93,6 @@ def chat_completion(
         for k in ("prompt_tokens", "completion_tokens", "total_tokens")
         if isinstance(raw_usage.get(k), int) and raw_usage[k] >= 0
     }
+    if not disable_thinking and msg.get("reasoning_content"):
+        usage["thinking_chars"] = len(str(msg["reasoning_content"]))
     return content.strip(), usage

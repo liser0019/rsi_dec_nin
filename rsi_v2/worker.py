@@ -20,11 +20,13 @@ from pathlib import Path
 from typing import Any
 
 from ascend.task import AUDIT, EIGHT, SPLIT, STAGES
-from ascend.worker import coordinates, local, model_config, observe
+from ascend.worker import local, model_config, observe
 from evo8_plan import tree_hash
 from evolve import read, write
 from rsi_v2.corpus import load_or_build_corpus_tensor
+from rsi_v2.dyn_profile import DYN_ACTIVE, DYN_WARMUP, lightweight_trace_ctx
 from rsi_v2.gates import compute_state_fingerprint, early_gate_decision
+from rsi_v2.ops_npu import fast_clip_grad_norm, merge_qwen3_gate_up_inplace
 from rsi_v2.space import (
     NATIVE_V2,
     classify_tier,
@@ -33,6 +35,24 @@ from rsi_v2.space import (
     optimizer_step_v2,
     validate_v2,
 )
+
+
+def coordinates_v2(model: Any):
+    """Audit coordinates supporting both standard (up_proj) and pre-merged (gate_up_proj) layouts."""
+    tail = "embed_tokens.weight" if model.model.config.tie_word_embeddings else "lm_head.weight"
+    targets = (
+        "layers.0.self_attn.q_proj.weight",
+        "layers.3.self_attn.v_proj.weight",
+        "layers.5.mlp.up_proj.weight",
+        "layers.5.mlp.gate_up_proj.weight",
+        "layers.7.mlp.down_proj.weight",
+        "layers.7.post_attention_layernorm.weight",
+        tail,
+    )
+    for name, p in model.named_parameters():
+        if name.endswith(targets):
+            size = local(p).numel()
+            yield name, p, (0, size // 3, size - 1)
 
 
 def make_workload(
@@ -116,14 +136,14 @@ def run_trajectory_v2(
         foreach=False,
         fused=False,
     )
-    points = list(coordinates(model))
+    points = list(coordinates_v2(model))
     if len(points) != 6:
         raise RuntimeError(f"Unexpected Qwen3 parameter layout: {len(points)}")
 
     torch.npu.empty_cache()
     profile: list[dict[str, float]] = []
 
-    def do_step(step: int, audit_mode: bool):
+    def do_step(step: int, audit_mode: bool, need_norm: bool = True):
         sample = audit_mode and step > SPLIT
         if sample:
             def mark():
@@ -177,7 +197,10 @@ def run_trajectory_v2(
             before = observe(points, opt, True)
         if sample:
             start_clip = mark()
-        norm = clip_grad_norm(model, 1.0)
+        if program.get("fast_clip"):
+            norm = fast_clip_grad_norm(model, 1.0, return_float=(audit_mode or need_norm))
+        else:
+            norm = clip_grad_norm(model, 1.0)
         if sample:
             clipped = mark()
         optimizer_step_v2(opt, program)
@@ -205,6 +228,18 @@ def run_trajectory_v2(
             "samples": [dict(name=k, **before[k], **after[k]) for k in before],
         }
 
+    # Optional lightweight 5-step dynamic profiler capture mode (never pollutes normal timed windows)
+    dyn_raw = getattr(args, "dyn_profile_raw", None)
+    if dyn_raw is not None:
+        raw_rank_dir = Path(dyn_raw) / f"rank{rank}"
+        with lightweight_trace_ctx(raw_rank_dir, warmup=DYN_WARMUP, active=DYN_ACTIVE) as prof:
+            for p_step in range(1, DYN_WARMUP + DYN_ACTIVE + 1):
+                do_step(p_step, False, need_norm=False)
+                prof.step()
+        torch.accelerator.synchronize()
+        dist.barrier()
+        return
+
     audit_rows: list[dict[str, Any]] = []
     for step in range(1, AUDIT + 1):
         row = do_step(step, True)
@@ -229,7 +264,7 @@ def run_trajectory_v2(
     # State verification checkpoint at step 6 (before timed windows)
     need_sha = (tier == "L1") or is_native
     audit_sha = tree_hash(model, opt) if need_sha else ""
-    audit_fp = compute_state_fingerprint(model, opt)
+    audit_fp = compute_state_fingerprint(model, opt, rank=rank)
 
     times = []
     for window in range(args.windows):
@@ -237,47 +272,64 @@ def run_trajectory_v2(
         dist.barrier()
         torch.accelerator.reset_peak_memory_stats()
         samples = []
+        win_loss_sum = torch.zeros((), device=device, dtype=torch.float32)
+        win_loss_n = 0
         begin = time.perf_counter()
         for j in range(work["steps"]):
             if j == work["warmup"]:
                 torch.accelerator.synchronize()
                 mid = previous = time.perf_counter()
-            loss, norm = do_step(AUDIT + window * work["steps"] + j + 1, False)
+            need_norm = (j == work["steps"] - 1)
+            loss, norm = do_step(AUDIT + window * work["steps"] + j + 1, False, need_norm=need_norm)
             if j >= work["warmup"]:
+                win_loss_sum = win_loss_sum + loss.detach().float()
+                win_loss_n += 1
                 torch.accelerator.synchronize()
                 stop_t = time.perf_counter()
                 samples.append((stop_t - previous) * 1000.0)
                 previous = stop_t
         torch.accelerator.synchronize()
         end = time.perf_counter()
+        reserved_gib = (
+            torch.npu.max_memory_reserved() / (2**30)
+            if hasattr(torch, "npu") and hasattr(torch.npu, "max_memory_reserved")
+            else 0.0
+        )
         stats = torch.tensor(
             [
                 (end - mid) * 1000.0 / (work["steps"] - work["warmup"]),
                 (end - begin) * 1000.0 / work["steps"],
                 torch.accelerator.max_memory_allocated() / (2**30),
+                reserved_gib,
                 *samples,
             ],
             device=device,
             dtype=torch.float32,
         )
         dist.all_reduce(stats, op=dist.ReduceOp.MAX)
-        steady, e2e, peak, *step_samples = stats.tolist()
-        dist.all_reduce(loss)
+        steady, e2e, peak, peak_reserved, *step_samples = stats.tolist()
+        mean_loss = win_loss_sum / max(1, win_loss_n)
+        dist.all_reduce(mean_loss)
         times.append(
             {
                 "steady_ms": steady,
                 "e2e_ms": e2e,
                 "peak_gib": peak,
-                "loss": loss.item() / 2.0,
+                "reserved_gib": round(peak_reserved, 3),
+                "loss": mean_loss.item() / 2.0,
                 "norm": float(norm),
                 "step_ms": step_samples,
             }
         )
         if rank == 0:
-            print(f"[v2:{tier}] win {window} steady={steady:.3f}ms peak={peak:.2f}GiB loss={loss.item()/2:.5f}", flush=True)
+            print(
+                f"[v2:{tier}] win {window} steady={steady:.3f}ms peak={peak:.2f}/{peak_reserved:.2f}GiB "
+                f"mean_loss={mean_loss.item()/2:.5f}",
+                flush=True,
+            )
 
     final_sha = tree_hash(model, opt) if (need_sha and times) else audit_sha
-    final_fp = compute_state_fingerprint(model, opt) if times else audit_fp
+    final_fp = compute_state_fingerprint(model, opt, rank=rank) if times else audit_fp
 
     props = torch.npu.get_device_properties(rank)
     args.out.mkdir(parents=True, exist_ok=True)
@@ -322,12 +374,13 @@ def main() -> None:
     parser.add_argument("--warmup", type=int, default=2)
     parser.add_argument("--dataset", choices=["synthetic", "corpus"], default="synthetic")
     parser.add_argument("--corpus", type=Path, default=None)
+    parser.add_argument("--fused-gate-up", action="store_true")
     args = parser.parse_args()
 
     if not os.getenv("NPU_POOL_LEASE") or int(os.environ.get("WORLD_SIZE", "0")) != 2:
         raise RuntimeError("rsi_v2.worker requires a two-card npu-run lease and torchrun")
     faulthandler.dump_traceback_later(300, repeat=True)
-    if os.environ.get("RSI_DENSE_ONLY") == "1":
+    if os.environ.get("RSI_DENSE_ONLY", "1") == "1":
         sys.modules["cann_ops_transformer"] = None
 
     import torch
@@ -365,6 +418,10 @@ def main() -> None:
         initial = torch.load(args.initial, weights_only=True, mmap=True, map_location="cpu")
         network.load_state_dict(initial["weights"], strict=True, assign=True)
         del initial
+        if args.fused_gate_up:
+            merged = merge_qwen3_gate_up_inplace(network)
+            if rank == 0:
+                print(f"[v2] pre-merged gate_up_proj across {merged} layers", flush=True)
         network = network.train().to(device)
         nparams = sum(p.numel() for p in network.parameters())
 
@@ -411,8 +468,10 @@ def main() -> None:
             one = copy.copy(args)
             one.out = args.out / job["name"]
             one.prefix = job.get("prefix")
+            one.dyn_profile_raw = job.get("dyn_profile_raw")
             if rank == 0:
-                print(f"[v2] start {job['name']} tier={classify_tier(plan)} {plan}", flush=True)
+                tag = "dyn-profile" if one.dyn_profile_raw else f"tier={classify_tier(plan)}"
+                print(f"[v2] start {job['name']} {tag} {plan}", flush=True)
             run_trajectory_v2(one, device, rank, work, model, nparams, shard_size, plan, batches, data_meta)
             dist.barrier()
             if rank == 0:

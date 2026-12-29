@@ -8,13 +8,16 @@ import time
 import unittest
 from pathlib import Path
 
+from rsi_v2.code_patch import build_patched_mlp_forward, compile_mlp_patch
 from rsi_v2.controller import (
     RSIConfig,
     UnifiedRSIController,
     parse_and_dedup_v2,
 )
 from rsi_v2.corpus import build_corpus_tokens
+from rsi_v2.dyn_profile import DynamicProfilerTrigger
 from rsi_v2.gates import (
+    _canonical_fingerprint_slices,
     compare_audit_tiered,
     compare_state_tiered,
     compare_windows_tiered,
@@ -22,6 +25,13 @@ from rsi_v2.gates import (
     early_gate_decision,
 )
 from rsi_v2.memory import ScopeKey, ScopedExperienceBank
+from rsi_v2.meta_evolve import (
+    WorkflowSpec,
+    evolve_workflow,
+    extract_telemetry,
+    pareto_accept,
+)
+from rsi_v2.ops_npu import merge_qwen3_gate_up_inplace
 from rsi_v2.sol import compute_mfu_and_sol, parse_profiler_dir
 from rsi_v2.space import (
     NATIVE_V2,
@@ -36,6 +46,7 @@ from rsi_v2.surrogate import (
     ModelRouter,
     RiskAwareSurrogate,
     build_compact_prompt_context,
+    classify_failure_v2,
     select_parent_unified,
 )
 
@@ -317,6 +328,210 @@ class TestSurrogateMemoryCorpusAndController(unittest.TestCase):
             self.assertEqual(result["logs"][0]["proposal"]["model"], "volcengine/deepseek-v4.1-flash")
             self.assertEqual(len(bank.entries), 3)
             self.assertGreaterEqual(result["prefetch_stats"]["launched"], 2)
+
+
+class TestPhase2CapabilitiesAndEvolution(unittest.TestCase):
+    def test_phase2_space_sync_and_validation(self):
+        # ce_mode <-> chunk_ce backward-compatible sync
+        p_cce = validate_v2(dict(NATIVE_V2, ce_mode="cce", rope=True, add_rms=True, fused_gate_up=True, fast_clip=True, recompute=6))
+        self.assertEqual(p_cce["chunk_ce"], 0)
+        self.assertEqual(p_cce["ce_mode"], "cce")
+        self.assertEqual(classify_tier(p_cce), "L2")
+        self.assertIn("ce_mode=cce", compact_summary(p_cce))
+        self.assertIn("fused_gate_up=True", compact_summary(p_cce))
+
+        # Upgrading a parent with chunk_ce=512 directly to ce_mode="cce" works cleanly
+        p_parent = validate_v2(dict(NATIVE_V2, chunk_ce=512, recompute=9))
+        self.assertEqual(p_parent["ce_mode"], "chunk_512")
+        p_child = validate_v2(dict(p_parent, ce_mode="cce", recompute=3))
+        self.assertEqual(p_child["ce_mode"], "cce")
+        self.assertEqual(p_child["chunk_ce"], 0)
+        self.assertEqual(p_child["recompute"], 3)
+
+        # Reject invalid recompute and incompatible legacy mlp + fused_gate_up
+        with self.assertRaises(ValueError):
+            validate_v2(dict(NATIVE_V2, recompute=5))
+        with self.assertRaises(ValueError):
+            validate_v2(dict(NATIVE_V2, fused_gate_up=True, mlp="g=gate(x); u=up(x); s=silu(g); h=mul(s,u); y=down(h); return y"))
+
+    def test_mlp_patch_sandbox_safety_and_validation(self):
+        # Valid merged patch (split_gu + silu + mul + down)
+        src_merged = "gu = gate_up_fused(x); g, u = split_gu(gu); s = silu(g); h = mul(s, u); y = down(h); return y"
+        ops = compile_mlp_patch(src_merged, fused_gate_up=True)
+        self.assertEqual(ops, ("gate_up_fused", "split_gu", "silu", "mul", "down"))
+
+        # Valid fused swiglu patch
+        src_swiglu = "gu = gate_up_fused(x); h = swiglu_fused(gu); y = down(h); return y"
+        self.assertEqual(compile_mlp_patch(src_swiglu, fused_gate_up=True), ("gate_up_fused", "swiglu_fused", "down"))
+
+        # Valid split patch (up before gate)
+        src_split = "u = up(x); g = gate(x); h = swiglu_pair(g, u); y = down(h); return y"
+        self.assertEqual(compile_mlp_patch(src_split, fused_gate_up=False), ("up", "gate", "swiglu_pair", "down"))
+
+        # Reject mismatched layout, arbitrary imports, attribute access, or swiglu=True conflict
+        with self.assertRaises(ValueError):
+            compile_mlp_patch(src_merged, fused_gate_up=False)
+        with self.assertRaises(ValueError):
+            compile_mlp_patch("__import__('os').system('id'); return x", fused_gate_up=False)
+        with self.assertRaises(ValueError):
+            validate_v2(dict(NATIVE_V2, fused_gate_up=True, swiglu=True, mlp_patch=src_swiglu))
+
+        # Valid mlp_patch passes validate_v2 when swiglu=False
+        p = validate_v2(dict(NATIVE_V2, fused_gate_up=True, swiglu=False, mlp_patch=src_swiglu))
+        self.assertEqual(classify_tier(p), "L2")
+        self.assertIn("mlp_patch=gate_up_fused,swiglu_fused,down", compact_summary(p))
+
+    def test_isomorphic_gate_up_merge_and_fingerprint_slices(self):
+        try:
+            import torch
+            import torch.nn as nn
+        except ImportError:
+            self.skipTest("torch not installed in local CPU test env")
+
+        torch.manual_seed(0)
+
+        class DummyMLP(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.gate_proj = nn.Linear(8, 12, bias=False)
+                self.up_proj = nn.Linear(8, 12, bias=False)
+                self.down_proj = nn.Linear(12, 8, bias=False)
+                self.act_fn = nn.SiLU()
+
+            def forward(self, x):
+                return self.down_proj(self.act_fn(self.gate_proj(x)) * self.up_proj(x))
+
+        class DummyNet(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.model = nn.Module()
+                self.model.layers = nn.ModuleList([nn.Module()])
+                self.model.layers[0].mlp = DummyMLP()
+
+        net = DummyNet()
+        x = torch.randn(2, 4, 8)
+        y_ref = net.model.layers[0].mlp(x)
+        n_before = sum(p.numel() for p in net.parameters())
+
+        # Verify gate_up merge produces mathematically identical output & parameter count
+        merged_layers = merge_qwen3_gate_up_inplace(net)
+        self.assertEqual(merged_layers, 1)
+        self.assertEqual(sum(p.numel() for p in net.parameters()), n_before)
+        y_merged = net.model.layers[0].mlp(x)
+        self.assertTrue(torch.allclose(y_ref, y_merged, atol=1e-6))
+
+        # Verify patched forward via AST compiler also matches
+        ops = compile_mlp_patch(
+            "gu = gate_up_fused(x); g, u = split_gu(gu); s = silu(g); h = mul(s, u); y = down(h); return y",
+            fused_gate_up=True,
+        )
+        y_patched = build_patched_mlp_forward(net.model.layers[0].mlp, ops)(x)
+        self.assertTrue(torch.allclose(y_ref, y_patched, atol=1e-6))
+
+        # Verify canonical fingerprint slicing is isomorphic between unmerged and merged sharding
+        w_full = net.model.layers[0].mlp.gate_up_proj.weight.detach()
+        w_gate = w_full[:12].flatten()
+        w_up = w_full[12:].flatten()
+        # Merged rank 0 holds full gate, rank 1 holds full up
+        merged_chunks = {}
+        for r, w_rank in ((0, w_gate), (1, w_up)):
+            for cname, hid, ps, _, _ in _canonical_fingerprint_slices("model.layers.0.mlp.gate_up_proj.weight", r, w_rank, w_rank, w_rank):
+                merged_chunks[(cname, hid)] = ps
+        # Unmerged rank 0 holds first half of gate & up, rank 1 holds second half
+        half = w_gate.numel() // 2
+        self.assertTrue(torch.equal(merged_chunks[("model.layers.0.mlp.gate_proj.weight", 0)], w_gate[:half]))
+        self.assertTrue(torch.equal(merged_chunks[("model.layers.0.mlp.gate_proj.weight", 1)], w_gate[half:]))
+        self.assertTrue(torch.equal(merged_chunks[("model.layers.0.mlp.up_proj.weight", 0)], w_up[:half]))
+        self.assertTrue(torch.equal(merged_chunks[("model.layers.0.mlp.up_proj.weight", 1)], w_up[half:]))
+
+    def test_dynamic_profiler_trigger_and_shift_diff(self):
+        trig = DynamicProfilerTrigger(rel_gain_trigger=0.08, mfu_milestones=(42.0, 46.0, 50.0), max_captures=2)
+        self.assertEqual(trig.should_capture(score=1.05, mfu_pct=35.0)[0], False)
+        ok, reason = trig.should_capture(score=1.10, mfu_pct=43.0)
+        self.assertTrue(ok)
+        self.assertEqual(reason, "crossed_mfu_42pct")
+
+        prev_sum = {"wall_shares_pct": {"computing_pct": 45.0, "unoverlapped_comm_pct": 41.0, "free_host_bubble_pct": 14.0}}
+        new_sum = {"wall_shares_pct": {"computing_pct": 62.0, "unoverlapped_comm_pct": 26.0, "free_host_bubble_pct": 12.0}}
+        enriched = trig.record_capture(round_id="r02", score=1.35, mfu_pct=43.0, summary=new_sum, prev_summary=prev_sum)
+        self.assertAlmostEqual(enriched["bottleneck_shift_pct"]["computing_pct"], 17.0)
+        self.assertAlmostEqual(enriched["bottleneck_shift_pct"]["unoverlapped_comm_pct"], -15.0)
+        self.assertEqual(enriched["dominant_bottleneck"], "computing_pct")
+
+        # Next small gain should NOT re-trigger, crossing 46% SHOULD trigger
+        self.assertFalse(trig.should_capture(score=1.38, mfu_pct=44.5)[0])
+        self.assertTrue(trig.should_capture(score=1.45, mfu_pct=47.0)[0])
+
+    def test_outer_loop_meta_evolution_and_thinking_router(self):
+        # Dual-tier thinking escalation even with single fast_model
+        router = ModelRouter(fast_model="volcengine/deepseek-v4.1-flash", escalate_after_stalls=2)
+        m0, dt0, _ = router.select_model(mode="refine", stalled=0)
+        self.assertEqual((m0, dt0), ("volcengine/deepseek-v4.1-flash", True))
+        m1, dt1, _ = router.select_model(mode="escape", stalled=2)
+        self.assertEqual((m1, dt1), ("volcengine/deepseek-v4.1-flash", False))
+        m2, dt2, _ = router.select_model(mode="refine", stalled=0, attempt=2)
+        self.assertEqual((m2, dt2), ("volcengine/deepseek-v4.1-flash", False))
+
+        # Telemetry extraction, workflow mutation, and Pareto accept/rollback
+        fake_campaign = {
+            "history": [
+                {"id": "native", "program": dict(NATIVE_V2), "score": 1.0, "ok": True, "metrics": {"mfu_pct": 30.0}},
+                {"id": "r01", "program": dict(NATIVE_V2, attn="fa2"), "score": 1.35, "ok": True, "metrics": {"mfu_pct": 40.5}},
+                {"id": "r02", "program": dict(NATIVE_V2, attn="fa2", swiglu=True), "score": 1.50, "ok": True, "metrics": {"mfu_pct": 45.0}},
+                {"id": "r03", "program": dict(NATIVE_V2, attn="fa2", rope=True), "score": 1.55, "ok": True, "metrics": {"mfu_pct": 46.5}},
+            ],
+            "logs": [
+                {"proposal": {"mode": "explore", "attempts": [{"usage": {"total_tokens": 2000}}], "discarded": []}, "outcome": {"score": 1.35, "ok": True}},
+                {"proposal": {"mode": "explore", "attempts": [{"usage": {"total_tokens": 2200}}], "discarded": []}, "outcome": {"score": 1.50, "ok": True}},
+                {"proposal": {"mode": "escape", "attempts": [{"usage": {"total_tokens": 2500}}], "discarded": []}, "outcome": {"score": 1.55, "ok": True}},
+            ],
+        }
+        tel0 = extract_telemetry(fake_campaign)
+        self.assertAlmostEqual(tel0["best_mfu_pct"], 46.5)
+        self.assertEqual(tel0["explore_wins"], 3)
+        wf0 = WorkflowSpec()
+        wf1, muts = evolve_workflow(wf0, tel0)
+        self.assertGreater(wf1.version, wf0.version)
+        self.assertTrue(any("mfu_40_to_50_push" in m for m in muts))
+
+        tel_better = dict(tel0, best_mfu_pct=50.4, mfu_gain_per_10k_tokens=22.0)
+        tel_worse = dict(tel0, best_mfu_pct=44.0, mfu_gain_per_10k_tokens=10.0)
+        self.assertTrue(pareto_accept(tel0, tel_better)[0])
+        self.assertFalse(pareto_accept(tel0, tel_worse)[0])
+
+        # Failure attribution covers new Phase 2 knobs & OOM
+        rows = [{"id": "r01", "program": dict(NATIVE_V2, ce_mode="cce", recompute=9), "score": 1.4, "ok": True}]
+        f_oom = classify_failure_v2("NPU out of memory allocating 4.2 GiB", dict(NATIVE_V2, ce_mode="cce", recompute=0), rows)
+        self.assertEqual(f_oom["kind"], "npu_oom")
+        self.assertIn("recompute", f_oom["changed"])
+
+    def test_static_acceptance_report_scales_to_many_rounds(self):
+        from rsi_v2.report_v2 import parse_campaign_dir, render_html
+
+        with tempfile.TemporaryDirectory() as td:
+            cdir = Path(td) / "trial_30r"
+            cdir.mkdir()
+            hist = [{
+                "id": "native", "program": dict(NATIVE_V2), "score": 1.0, "ok": True,
+                "metrics": {"step_ms": 1000.0, "mfu_pct": 30.0, "tokens_s": 5000.0, "peak_gib": 60.0},
+            }]
+            logs = []
+            for i in range(1, 31):
+                sc = 1.0 + 0.02 * i
+                prog = dict(NATIVE_V2, f=[1, 1, 1], retain=2 if i > 10 else 0, opt="npu_fused" if i > 5 else "dtensor")
+                hist.append({
+                    "id": f"r{i:02d}", "parent": "native" if i == 1 else f"r{i-1:02d}",
+                    "program": prog, "score": sc, "ok": True,
+                    "metrics": {"step_ms": 1000.0 / sc, "mfu_pct": 30.0 * sc, "tokens_s": 5000.0 * sc, "peak_gib": 64.0},
+                })
+                logs.append({"round": i, "proposal": {"parent": hist[-1]["parent"], "mode": "refine", "hypothesis": f"step {i}", "attempts": [{"usage": {"total_tokens": 500}}]}})
+            (cdir / "campaign_v2.json").write_text(json.dumps({"config": {"batch": 2, "seq": 2048}, "history": hist, "logs": logs}), encoding="utf-8")
+            parsed = parse_campaign_dir(cdir)
+            self.assertEqual(parsed["stats"]["total_rounds"], 30)
+            self.assertEqual(parsed["winner"]["id"], "r30")
+            html = render_html([parsed])
+            self.assertIn("RSI 迭代验收报告", html)
+            self.assertIn("trial_30r", html)
 
 
 if __name__ == "__main__":

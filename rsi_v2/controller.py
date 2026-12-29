@@ -22,6 +22,7 @@ from evolve import read, write
 from infra8.model import calibration, failure
 from rsi_v2.gates import compare_audit_tiered, compare_state_tiered, compare_windows_tiered
 from rsi_v2.memory import ScopeKey, ScopedExperienceBank
+from rsi_v2.meta_evolve import WorkflowSpec
 from rsi_v2.sol import compute_mfu_and_sol
 from rsi_v2.space import (
     NATIVE_V2,
@@ -47,17 +48,24 @@ program 字段（均需显式给出或相对 parent 修改）：
 - opt: "dtensor"|"local"|"packed"|"bulk"|"foreach"|"npu_fused" 优化器实现
 - chunks: 1|2|4|8 大矩阵分块数（仅 packed/bulk 可 >1）
 - rms: bool 是否启用 torch_npu.npu_rms_norm 融合
+- add_rms: bool 是否启用 torch_npu.npu_add_rms_norm 融合残差加+post_attn_layernorm
+- rope: bool 是否启用 torch_npu.npu_rotary_mul 融合旋转位置编码
 - attn: "sdpa"|"fa2"（fa2 启用 npu_fusion_attention）
-- swiglu: bool 是否启用 torch_npu.npu_swiglu 融合 MLP
-- chunk_ce: 0|256|512|1024 分块线性交叉熵（省掉 ~1.16GiB/micro-batch 的 FP32 logits 显存）
-- recompute: 0|9|18|27|36 对前 k 层启用选择性激活重计算以释放显存
-规则：不要重复提交 tried_configs 中已测配置；优先针对 profiler_bottlenecks 提出高杠杆改动。只输出纯 JSON 数组。"""
+- swiglu: bool 是否启用 torch_npu.npu_swiglu 融合 MLP（若提供 mlp_patch 则必须为 false）
+- fused_gate_up: bool 预合并 gate_up_proj 权重为单大矩阵 GEMM（配合 swiglu=true 零 torch.cat 拷贝）
+- ce_mode: "eager"|"chunk_256"|"chunk_512"|"chunk_1024"|"cce"|"cce_store"
+  （"cce" 为原生双流 Triton Cut Cross-Entropy，免重算且省显存；"cce_store" 保留 logits 提速但增显存）
+- recompute: 0|3|6|9|12|18|27|36 对前 k 层启用细粒度选择性激活重计算（显存富余时降低可显著提速）
+- fast_clip: bool 稳态步零 D2H 同步的批量梯度裁剪
+- mlp_patch: （可选字符串，仅当上下文给出 mlp_patch_spec 且 swiglu=false 时使用）白名单 AST 融合补丁
+规则：不要重复提交 tried_configs 中已测配置；优先针对 profiler_bottlenecks 与显存余量提出高杠杆改动。只输出纯 JSON 数组。"""
 
 
 @dataclass
 class RSIConfig:
     rounds: int = 10
     allow_l2: bool = True
+    allow_mlp_patch: bool = True
     early_stop: bool = True
     adaptive_schedule: bool = True
     async_prefetch: bool = True
@@ -115,6 +123,7 @@ def evaluate_run_v2(
     p95_idx = min(len(all_samples) - 1, max(0, math.ceil(0.95 * len(all_samples)) - 1))
     p95_ms = all_samples[p95_idx]
     peak_gib = max(w["peak_gib"] for w in times)
+    reserved_gib = max(float(w.get("reserved_gib", 0.0)) for w in times)
 
     work = ranks[0]["work"]
     global_tokens = 2 * int(work["batch"]) * int(work.get("grad_accum", 1)) * int(work["seq"])
@@ -147,6 +156,7 @@ def evaluate_run_v2(
             "tokens_s": sol["tokens_s"],
             "mfu_pct": sol["mfu_pct"],
             "peak_gib": round(peak_gib, 3),
+            "reserved_gib": round(reserved_gib, 3),
             "stage_ms": stage_ms,
         },
         "sol": sol,
@@ -249,10 +259,11 @@ class UnifiedRSIController:
         *,
         noise: dict[str, Any],
         workload: dict[str, Any],
-        llm_call: Callable[[list[dict[str, str]], str], tuple[str, dict[str, Any]]],
+        llm_call: Callable[..., tuple[str, dict[str, Any]]],
         profile_summary: dict[str, Any] | None = None,
         experience_bank: ScopedExperienceBank | None = None,
         scope_key: ScopeKey | None = None,
+        workflow: WorkflowSpec | None = None,
     ) -> None:
         self.config = config
         self.noise = noise
@@ -261,8 +272,33 @@ class UnifiedRSIController:
         self.profile_summary = profile_summary
         self.experience_bank = experience_bank
         self.scope_key = scope_key
-        self.router = ModelRouter(fast_model=config.fast_model, strong_model=config.strong_model)
+        self.workflow = workflow or WorkflowSpec()
+        self.router = ModelRouter(
+            fast_model=config.fast_model,
+            strong_model=config.strong_model,
+            escalate_after_stalls=self.workflow.stall_limit,
+            strong_thinking_on_escape=self.workflow.strong_thinking_on_escape,
+        )
         self.prefetcher = AsyncProposalPrefetcher(self._propose_sync) if config.async_prefetch else None
+
+    def set_workflow(self, workflow: WorkflowSpec) -> None:
+        """Hot-swap outer-loop workflow spec between meta-evolution stages."""
+        self.workflow = workflow
+        self.router.escalate_after_stalls = workflow.stall_limit
+        self.router.strong_thinking_on_escape = workflow.strong_thinking_on_escape
+
+    def _invoke_llm(
+        self,
+        messages: list[dict[str, str]],
+        model_name: str,
+        *,
+        disable_thinking: bool,
+    ) -> tuple[str, dict[str, Any]]:
+        try:
+            return self.llm_call(messages, model_name, disable_thinking=disable_thinking)
+        except TypeError:
+            # Backward-compatible fallback for 2-arg mocks/callables `(messages, model)`
+            return self.llm_call(messages, model_name)
 
     def _schedule_state(self, rows: list[dict[str, Any]], block: int = 0) -> dict[str, Any]:
         if self.config.adaptive_schedule:
@@ -270,7 +306,41 @@ class UnifiedRSIController:
                 {"id": r["id"], "block": r.get("block", 0), "score": r.get("score"), "ok": r.get("ok", r.get("score") is not None)}
                 for r in rows[1:]  # exclude native baseline row
             ]
-            return adaptive_schedule.decide(sched_rows, block, self.noise)
+            # Thread-safe parameterized adaptive schedule honoring outer-loop WorkflowSpec
+            sigma = float(self.noise["sigma_pair"])
+            if not math.isfinite(sigma) or sigma < 0:
+                raise ValueError("invalid calibration")
+            s_cfg = adaptive_schedule.SETTINGS
+            threshold = math.exp(max(s_cfg["log_floor"], s_cfg["noise_multiplier"] * sigma))
+            current = [r for r in sched_rows if r["block"] == block]
+            reference, stalled, reference_id = 1.0, 0, "native"
+            warm = [] if block else s_cfg["warm"]
+            phase = "refine"
+            left = self.workflow.refine_rounds if block else 1
+            for i, row in enumerate(current):
+                val = row["score"] if row["ok"] else None
+                improved = val is not None and val > reference * threshold
+                if improved:
+                    reference, reference_id, stalled = val, row["id"], 0
+                else:
+                    stalled += 1
+                if i < len(warm):
+                    continue
+                left = max(0, left - 1)
+                if phase == "escape" and (left == 0 or improved):
+                    phase, left = "refine", self.workflow.refine_rounds
+                elif phase == "refine" and left == 0 and stalled >= self.workflow.stall_limit:
+                    phase, left = "escape", self.workflow.escape_rounds
+            n = len(current)
+            return {
+                "mode": warm[n] if n < len(warm) else phase,
+                "block": block,
+                "stalled": stalled,
+                "reference": reference_id,
+                "reference_score": reference,
+                "threshold": round(threshold, 9),
+                "remaining": left if n >= len(warm) else len(warm) - n,
+            }
         # Fallback fixed progression
         n = len(rows) - 1
         mode = ("warm", "diversify", "explore")[n] if n < 3 else "refine"
@@ -305,6 +375,9 @@ class UnifiedRSIController:
             self.noise,
             profile_summary=self.profile_summary,
             scoped_priors=scoped_priors,
+            strategy_hint=self.workflow.prompt_strategy_hint,
+            portfolio_size=self.workflow.portfolio_size,
+            allow_mlp_patch=False,
         )
 
         surrogate = RiskAwareSurrogate(
@@ -317,33 +390,52 @@ class UnifiedRSIController:
         attempts = []
         error_msg = None
         for attempt in range(self.config.max_api_attempts):
-            model_name, route_reason = self.router.select_model(
+            model_name, disable_thinking, route_reason = self.router.select_model(
                 mode=mode,
                 stalled=stalled,
                 attempt=attempt,
                 needs_code_patch=False,
             )
-            user_payload = dict(ctx, previous_error=error_msg) if error_msg else ctx
+            user_payload = dict(ctx)
+            if self.config.allow_mlp_patch and not disable_thinking:
+                from rsi_v2.code_patch import PATCH_SPEC
+                user_payload["mlp_patch_spec"] = PATCH_SPEC
+            if error_msg:
+                user_payload["previous_error"] = error_msg
             messages = [
                 {"role": "system", "content": SYSTEM_PROMPT_V2},
                 {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False, sort_keys=True)},
             ]
             t0 = time.monotonic()
-            reply_text, usage = self.llm_call(messages, model_name)
+            reply_text, usage = self._invoke_llm(messages, model_name, disable_thinking=disable_thinking)
             dt = round(time.monotonic() - t0, 3)
-            rec = {"attempt": attempt, "model": model_name, "route_reason": route_reason, "elapsed_s": dt, "usage": usage}
+            rec = {
+                "attempt": attempt,
+                "model": model_name,
+                "thinking_enabled": not disable_thinking,
+                "route_reason": route_reason,
+                "elapsed_s": dt,
+                "usage": usage,
+            }
             try:
                 kept, discarded = parse_and_dedup_v2(reply_text, rows, allow_l2=self.config.allow_l2)
-                ranked = surrogate.rank([k["program"] for k in kept], mode=mode)
+                ranked = surrogate.rank(
+                    [k["program"] for k in kept],
+                    mode=mode,
+                    risk_weight=self.workflow.risk_weight,
+                    beta_scale=self.workflow.ucb_beta_scale,
+                )
                 best_i = max(range(len(kept)), key=lambda i: ranked[i]["utility"])
                 chosen = kept[best_i]
                 attempts.append(rec)
                 return {
                     "mode": mode,
                     "stalled": stalled,
+                    "workflow_version": self.workflow.version,
                     "parent": parent_id,
                     "parent_audit": parent_audit,
                     "model": model_name,
+                    "thinking_enabled": not disable_thinking,
                     "route_reason": route_reason,
                     "program": chosen["program"],
                     "hypothesis": chosen["hypothesis"],
@@ -367,15 +459,20 @@ class UnifiedRSIController:
         execute_fn: Callable[[int, dict[str, Any]], dict[str, Any]],
         *,
         native_step_ms: float,
+        start_round: int = 1,
+        num_rounds: int | None = None,
+        on_round_complete: Callable[[int, dict[str, Any], dict[str, Any]], bool] | None = None,
     ) -> dict[str, Any]:
         """Execute rounds with optional CPU async prefetch overlapping dual-NPU execution."""
         history = list(rows)
         logs = []
         best_score = max((float(r["score"]) for r in history if r.get("score") is not None), default=1.0)
         hist_version = len(history)
+        total_r = self.config.rounds if num_rounds is None else num_rounds
+        end_round = start_round + total_r - 1
 
         try:
-            for r_idx in range(1, self.config.rounds + 1):
+            for r_idx in range(start_round, end_round + 1):
                 cur_parent, _ = select_parent_unified(history)
                 proposal = None
                 if self.prefetcher is not None:
@@ -384,8 +481,7 @@ class UnifiedRSIController:
                     proposal = self._propose_sync(history, native_step_ms=native_step_ms)
 
                 # Launch next-round prefetch opportunistically while execute_fn runs on dual NPUs
-                # Assume current candidate won't change best_score; if it does, tag invalidates prefetch!
-                if self.prefetcher is not None and r_idx < self.config.rounds:
+                if self.prefetcher is not None and r_idx < end_round:
                     speculative_rows = history + [{
                         "id": f"r{r_idx:02d}_inflight",
                         "program": proposal["program"],
@@ -409,6 +505,12 @@ class UnifiedRSIController:
                     best_score = float(sc)
                     hist_version += 100
 
+                # Hook for live dynamic profiler refresh (bumps version if profile_summary changed!)
+                if on_round_complete is not None:
+                    refreshed = on_round_complete(r_idx, proposal, outcome)
+                    if refreshed:
+                        hist_version += 100
+
                 # Record into scoped experience bank if attached
                 if self.experience_bank is not None and self.scope_key is not None:
                     gain_pct = (100.0 * (float(sc) - 1.0)) if (sc is not None and outcome.get("ok", True)) else None
@@ -430,6 +532,7 @@ class UnifiedRSIController:
 
         return {
             "config": asdict(self.config),
+            "workflow": self.workflow.to_dict(),
             "history": history,
             "logs": logs,
             "prefetch_stats": self.prefetcher.stats if self.prefetcher else None,

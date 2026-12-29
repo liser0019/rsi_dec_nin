@@ -1,18 +1,19 @@
-"""Production CLI entry point for Ascend RSI v2.
+"""Production CLI entry point for Ascend RSI v2 (Phase 2).
 
 Unifies:
-- Dual-NPU resident worker execution (L1/L2 tiered verification + step-3 early stopping)
-- Risk-aware Bayesian UCB + censored peak-memory surrogate + unified parent selection
-- Compact prompt builder with live profiler bottleneck injection
-- Model tiering (default fast model: volcengine/deepseek-v4.1-flash; optional strong model)
-- CPU async proposal prefetch overlapping active dual-NPU execution
+- Dual-NPU resident worker pool supporting seamless layout switching (unmerged vs pre-merged gate_up_proj)
+- High-leverage Ascend 950DT L2 operators: FA2, npu_rms_norm, npu_add_rms_norm, npu_rotary_mul,
+  npu_swiglu, pre-merged gate_up_proj, native Triton CCE, fine recompute, sync-free fast_clip, mlp_patch
+- Dynamic Profiler Closed-Loop (5-step lightweight Level1 capture on milestone shifts -> live prompt update)
+- Dual-tier model & deep-thinking escalation (volcengine/deepseek-v4.1-flash fast vs deep thinking)
+- Outer-loop workflow meta-evolution with monotonic Pareto promotion/rollback ledger
+- CPU async proposal prefetch overlapping dual-NPU execution
 - Hardware/workload-scoped experience bank with RSI-Drift guard
-- Both synthetic and deterministic real-corpus datasets
+- Independent holdout AB/BA confirmation on fresh seed 8123
 """
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import subprocess
 import time
@@ -20,16 +21,25 @@ from pathlib import Path
 from typing import Any
 
 from evolve import read, write
-from infra8.model import calibration, failure
+from infra8.model import calibration
 from rsi_v2.controller import (
     RSIConfig,
     UnifiedRSIController,
     evaluate_run_v2,
 )
+from rsi_v2.dyn_profile import DynamicProfilerTrigger, export_and_cleanup_dynamic_trace
 from rsi_v2.llm import DEFAULT_MODEL, chat_completion
 from rsi_v2.memory import ScopeKey, ScopedExperienceBank
+from rsi_v2.meta_evolve import (
+    WorkflowSpec,
+    evolve_workflow,
+    extract_telemetry,
+    pareto_accept,
+    save_workflow_ledger,
+)
 from rsi_v2.sol import parse_profiler_dir
-from rsi_v2.space import NATIVE_V2, classify_tier, compact_summary, validate_v2
+from rsi_v2.space import NATIVE_V2, compact_summary, validate_v2
+from rsi_v2.surrogate import classify_failure_v2
 
 
 def _detect_cann_version() -> str:
@@ -42,6 +52,131 @@ def _base_program(batch: int) -> dict[str, Any]:
     if batch >= 2:
         return validate_v2(dict(NATIVE_V2, chunk_ce=512, recompute=18))
     return dict(NATIVE_V2)
+
+
+class ResidentWorkerManager:
+    """Manages one resident dual-NPU worker at a time, switching layout cleanly on fused_gate_up flips."""
+
+    def __init__(
+        self,
+        *,
+        out_dir: Path,
+        initial: Path,
+        seed: int,
+        batch: int,
+        grad_accum: int,
+        windows: int,
+        steps: int,
+        warmup: int,
+        dataset: str,
+        corpus: Path | None,
+    ) -> None:
+        self.out_dir = out_dir
+        self.initial = initial
+        self.seed = seed
+        self.batch = batch
+        self.grad_accum = grad_accum
+        self.windows = windows
+        self.steps = steps
+        self.warmup = warmup
+        self.dataset = dataset
+        self.corpus = corpus
+
+        self._proc: subprocess.Popen | None = None
+        self._qdir: Path | None = None
+        self._job_idx = 0
+        self._fused_mode: bool | None = None
+        self._generation = 0
+        self.restarts = 0
+
+    def _start(self, fused_gate_up: bool) -> None:
+        self.close()
+        self._generation += 1
+        qdir = self.out_dir / f"queue_g{self._generation}"
+        qdir.mkdir(parents=True, exist_ok=True)
+        for f in qdir.glob("*.json"):
+            f.unlink()
+
+        env = dict(os.environ, OMP_NUM_THREADS="6", PYTORCH_NPU_ALLOC_CONF="expandable_segments:True", RSI_DENSE_ONLY="1")
+        env.pop("OPENMLE_LLM_API_KEY", None)
+        cmd = [
+            "torchrun", "--standalone", "--nproc-per-node=2",
+            "-m", "rsi_v2.worker",
+            "--out", str(self.out_dir),
+            "--program-queue", str(qdir),
+            "--initial", str(self.initial),
+            "--seed", str(self.seed),
+            "--batch", str(self.batch),
+            "--grad-accum", str(self.grad_accum),
+            "--windows", str(self.windows),
+            "--steps", str(self.steps),
+            "--warmup", str(self.warmup),
+            "--dataset", self.dataset,
+        ]
+        if self.corpus:
+            cmd.extend(["--corpus", str(self.corpus)])
+        if fused_gate_up:
+            cmd.append("--fused-gate-up")
+
+        self._proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL)
+        self._qdir = qdir
+        self._job_idx = 0
+        self._fused_mode = fused_gate_up
+        if self._generation > 1:
+            self.restarts += 1
+
+    def dispatch(
+        self,
+        name: str,
+        prog: dict[str, Any],
+        *,
+        prefix: list[dict[str, Any]] | None = None,
+        dyn_profile_raw: Path | None = None,
+        timeout_s: int = 420,
+    ) -> float:
+        need_fused = bool(prog.get("fused_gate_up", False))
+        if self._proc is None or self._proc.poll() is not None or self._fused_mode != need_fused:
+            self._start(need_fused)
+        assert self._proc is not None and self._qdir is not None
+
+        idx = self._job_idx
+        self._job_idx += 1
+        payload: dict[str, Any] = {"name": name, "program": prog}
+        if prefix is not None:
+            payload["prefix"] = prefix
+        if dyn_profile_raw is not None:
+            payload["dyn_profile_raw"] = str(dyn_profile_raw)
+        write(self._qdir / f"job{idx}.json", payload)
+
+        done = self._qdir / f"done{idx}.json"
+        t0 = time.monotonic()
+        while not done.is_file():
+            if self._proc.poll() is not None:
+                rc = self._proc.returncode
+                self._proc = None
+                raise RuntimeError(f"worker died (rc={rc}) during {name}")
+            if time.monotonic() - t0 > timeout_s:
+                raise TimeoutError(f"job {name} timed out after {timeout_s}s")
+            time.sleep(0.3)
+        return round(time.monotonic() - t0, 2)
+
+    def close(self) -> None:
+        if self._proc is None:
+            return
+        try:
+            if self._proc.poll() is None and self._qdir is not None:
+                write(self._qdir / f"job{self._job_idx}.json", None)
+                self._proc.wait(timeout=60)
+        except Exception:
+            pass
+        if self._proc.poll() is None:
+            self._proc.terminate()
+            try:
+                self._proc.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                self._proc.kill()
+        self._proc = None
+        self._fused_mode = None
 
 
 def run_holdout_confirm(
@@ -59,55 +194,27 @@ def run_holdout_confirm(
     dataset: str = "corpus",
     corpus: Path | None = None,
 ) -> dict[str, Any]:
-    """Independent holdout AB/BA confirmation on a fresh seed (never fed back to the LLM)."""
+    """Independent holdout AB/BA confirmation on a fresh seed (handles layout switches seamlessly)."""
     hdir = out_dir / "holdout"
     hdir.mkdir(parents=True, exist_ok=True)
-    qdir = hdir / "queue"
-    qdir.mkdir(exist_ok=True)
-    for f in qdir.glob("*.json"):
-        f.unlink()
-
-    env = dict(os.environ, OMP_NUM_THREADS="6", PYTORCH_NPU_ALLOC_CONF="expandable_segments:True")
-    env.pop("OPENMLE_LLM_API_KEY", None)
-    cmd = [
-        "torchrun", "--standalone", "--nproc-per-node=2",
-        "-m", "rsi_v2.worker",
-        "--out", str(hdir),
-        "--program-queue", str(qdir),
-        "--initial", str(initial_holdout),
-        "--seed", str(seed),
-        "--batch", str(batch),
-        "--grad-accum", str(grad_accum),
-        "--windows", str(windows),
-        "--steps", str(steps),
-        "--warmup", str(warmup),
-        "--dataset", dataset,
-    ]
-    if corpus:
-        cmd.extend(["--corpus", str(corpus)])
-
+    mgr = ResidentWorkerManager(
+        out_dir=hdir,
+        initial=initial_holdout,
+        seed=seed,
+        batch=batch,
+        grad_accum=grad_accum,
+        windows=windows,
+        steps=steps,
+        warmup=warmup,
+        dataset=dataset,
+        corpus=corpus,
+    )
     jobs = [("base1", base_prog), ("cand1", best_prog), ("cand2", best_prog), ("base2", base_prog)]
-    proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL)
     try:
-        for idx, (name, prog) in enumerate(jobs):
-            write(qdir / f"job{idx}.json", {"name": name, "program": prog})
-            done = qdir / f"done{idx}.json"
-            t0 = time.monotonic()
-            while not done.is_file():
-                if proc.poll() is not None:
-                    raise RuntimeError(f"holdout worker exited (rc={proc.returncode}) on {name}")
-                if time.monotonic() - t0 > 420:
-                    raise TimeoutError(f"holdout {name} timed out")
-                time.sleep(0.3)
-        write(qdir / f"job{len(jobs)}.json", None)
-        proc.wait(timeout=120)
+        for name, prog in jobs:
+            mgr.dispatch(name, prog)
     finally:
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+        mgr.close()
 
     b1 = evaluate_run_v2(hdir / "base1", base_prog)
     c1 = evaluate_run_v2(hdir / "cand1", best_prog, reference=b1)
@@ -140,6 +247,7 @@ def run_holdout_confirm(
         "cand_peak_gib": round(max(c1["metrics"]["peak_gib"], c2["metrics"]["peak_gib"]), 3),
         "cand_cfg": compact_summary(best_prog),
         "cand_tier": c1["tier"],
+        "cand_verdicts": c1["verdicts"],
     }
     write(hdir / "confirmation.json", confirm)
     return confirm
@@ -152,10 +260,6 @@ def run_online_campaign(args: argparse.Namespace) -> dict[str, Any]:
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
-    queue_dir = out_dir / "queue"
-    queue_dir.mkdir(exist_ok=True)
-    for f in queue_dir.glob("*.json"):
-        f.unlink()
 
     profile_summary = None
     if args.profile_dir and Path(args.profile_dir).is_dir():
@@ -164,51 +268,34 @@ def run_online_campaign(args: argparse.Namespace) -> dict[str, Any]:
         except Exception:
             profile_summary = None
 
-    env = dict(os.environ, OMP_NUM_THREADS="6", PYTORCH_NPU_ALLOC_CONF="expandable_segments:True")
-    env.pop("OPENMLE_LLM_API_KEY", None)
+    workflow = WorkflowSpec()
+    if args.workflow_in and Path(args.workflow_in).is_file():
+        workflow = WorkflowSpec.from_dict(read(Path(args.workflow_in)))
 
-    worker_cmd = [
-        "torchrun", "--standalone", "--nproc-per-node=2",
-        "-m", "rsi_v2.worker",
-        "--out", str(out_dir),
-        "--program-queue", str(queue_dir),
-        "--initial", str(args.initial),
-        "--seed", str(args.seed),
-        "--batch", str(args.batch),
-        "--grad-accum", str(args.grad_accum),
-        "--windows", str(args.windows),
-        "--steps", str(args.steps),
-        "--warmup", str(args.warmup),
-        "--dataset", args.dataset,
-    ]
-    if args.corpus:
-        worker_cmd.extend(["--corpus", str(args.corpus)])
+    mgr = ResidentWorkerManager(
+        out_dir=out_dir,
+        initial=Path(args.initial),
+        seed=args.seed,
+        batch=args.batch,
+        grad_accum=args.grad_accum,
+        windows=args.windows,
+        steps=args.steps,
+        warmup=args.warmup,
+        dataset=args.dataset,
+        corpus=args.corpus,
+    )
 
-    proc = subprocess.Popen(worker_cmd, env=env, stdin=subprocess.DEVNULL)
-    job_counter = {"n": 0}
-
-    def dispatch(name: str, prog: dict[str, Any], prefix: list[dict[str, Any]] | None = None) -> float:
-        idx = job_counter["n"]
-        job_counter["n"] += 1
-        payload: dict[str, Any] = {"name": name, "program": prog}
-        if prefix is not None:
-            payload["prefix"] = prefix
-        write(queue_dir / f"job{idx}.json", payload)
-        done = queue_dir / f"done{idx}.json"
-        t0 = time.monotonic()
-        while not done.is_file():
-            if proc.poll() is not None:
-                raise RuntimeError(f"worker died (rc={proc.returncode}) during {name}")
-            if time.monotonic() - t0 > 420:
-                raise TimeoutError(f"job {name} timed out")
-            time.sleep(0.3)
-        return round(time.monotonic() - t0, 2)
+    milestones = (42.0, 47.0, 50.5) if args.batch >= 2 else (25.0, 28.0, 32.0)
+    dyn_trigger = DynamicProfilerTrigger(mfu_milestones=milestones, max_captures=args.max_dyn_profiles) if args.dyn_profile else None
+    trace_tmp_root = Path(args.trace_tmp_dir) if args.trace_tmp_dir else (out_dir / "_dyn_raw_tmp")
+    dynamic_profiles: list[dict[str, Any]] = []
+    meta_records: list[dict[str, Any]] = []
 
     try:
         # 1. Calibrate baseline twice (A/A) for noise sigma & reference states
         base_prog = _base_program(args.batch)
-        dispatch("native0", base_prog)
-        dispatch("native1", base_prog)
+        mgr.dispatch("native0", base_prog)
+        mgr.dispatch("native1", base_prog)
         ev0 = evaluate_run_v2(out_dir / "native0", base_prog)
         ev1 = evaluate_run_v2(out_dir / "native1", base_prog, reference=ev0)
         noise = calibration(ev0, ev1)
@@ -242,6 +329,7 @@ def run_online_campaign(args: argparse.Namespace) -> dict[str, Any]:
         cfg = RSIConfig(
             rounds=args.rounds,
             allow_l2=args.allow_l2,
+            allow_mlp_patch=args.allow_mlp_patch,
             early_stop=args.early_stop,
             adaptive_schedule=args.adaptive,
             async_prefetch=args.async_prefetch,
@@ -253,20 +341,41 @@ def run_online_campaign(args: argparse.Namespace) -> dict[str, Any]:
             dataset=args.dataset,
         )
 
+        def _llm_gateway(msgs: list[dict[str, str]], mdl: str, *, disable_thinking: bool = True):
+            return chat_completion(
+                msgs,
+                model=mdl,
+                max_tokens=4096 if disable_thinking else 6144,
+                disable_thinking=disable_thinking,
+            )
+
         ctrl = UnifiedRSIController(
             cfg,
             noise=noise,
             workload=ev0["work"],
-            llm_call=lambda msgs, mdl: chat_completion(msgs, model=mdl),
+            llm_call=_llm_gateway,
             profile_summary=profile_summary,
             experience_bank=bank,
             scope_key=scope,
+            workflow=workflow,
         )
+
+        live_history_ref: list[dict[str, Any]] = list(init_rows)
 
         def exec_round(r_idx: int, proposal: dict[str, Any]) -> dict[str, Any]:
             name = f"r{r_idx:02d}"
             prog = validate_v2(proposal["program"], allow_l2=args.allow_l2)
-            elapsed = dispatch(name, prog, prefix=ref_prefix if args.early_stop else None)
+            try:
+                elapsed = mgr.dispatch(name, prog, prefix=ref_prefix if args.early_stop else None)
+            except Exception as exc:
+                return {
+                    "id": name,
+                    "score": None,
+                    "ok": False,
+                    "feedback": "runtime_error",
+                    "elapsed_s": 0.0,
+                    "failure": classify_failure_v2(str(exc), prog, live_history_ref),
+                }
             jdir = out_dir / name
             vpath = jdir / "verdict.json"
             if vpath.is_file() and read(vpath).get("stop"):
@@ -277,13 +386,13 @@ def run_online_campaign(args: argparse.Namespace) -> dict[str, Any]:
                     "ok": False,
                     "feedback": "numeric_failure",
                     "elapsed_s": elapsed,
-                    "failure": failure(reason, prog, init_rows),
+                    "failure": classify_failure_v2(reason, prog, live_history_ref),
                 }
             try:
                 ev = evaluate_run_v2(jdir, prog, reference=ev0)
                 score = native_ms / ev["metrics"]["step_ms"]
                 p95_ok = ev["metrics"]["p95_ms"] <= ev0["metrics"]["p95_ms"] * cfg.p95_ratio_limit
-                return {
+                out_row = {
                     "id": name,
                     "tier": ev["tier"],
                     "score": round(score, 6),
@@ -293,26 +402,143 @@ def run_online_campaign(args: argparse.Namespace) -> dict[str, Any]:
                     "sol": ev["sol"],
                     "elapsed_s": elapsed,
                 }
+                print(
+                    f"[v2:round] {name} PASS score={score:.4f} ms={ev['metrics']['step_ms']:.2f} "
+                    f"mfu={ev['metrics']['mfu_pct']:.2f}% peak={ev['metrics']['peak_gib']:.2f}GiB "
+                    f"think={proposal.get('thinking_enabled')} cfg={compact_summary(prog)}",
+                    flush=True,
+                )
+                live_history_ref.append(dict(out_row, program=prog))
+                return out_row
             except Exception as exc:
+                print(f"[v2:round] {name} VERIFY_FAIL: {exc}", flush=True)
                 return {
                     "id": name,
                     "score": None,
                     "ok": False,
                     "feedback": "verify_failed",
                     "elapsed_s": elapsed,
-                    "failure": failure(str(exc), prog, init_rows),
+                    "failure": classify_failure_v2(str(exc), prog, live_history_ref),
                 }
 
-        result = ctrl.run_campaign(init_rows, exec_round, native_step_ms=native_ms)
-        write(queue_dir / f"job{job_counter['n']}.json", None)
-        proc.wait(timeout=120)
-    finally:
-        if proc.poll() is None:
-            proc.terminate()
+        def on_round_done(r_idx: int, proposal: dict[str, Any], outcome: dict[str, Any]) -> bool:
+            if dyn_trigger is None:
+                return False
+            sc = outcome.get("score")
+            if sc is None or not outcome.get("ok", True):
+                return False
+            mfu = float((outcome.get("metrics") or {}).get("mfu_pct", 0.0))
+            should, trig_reason = dyn_trigger.should_capture(score=float(sc), mfu_pct=mfu)
+            if not should:
+                return False
+            name = f"r{r_idx:02d}"
+            raw_dir = trace_tmp_root / f"dyn_{name}"
+            compact_dir = out_dir / f"dyn_profile_{name}"
             try:
-                proc.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+                print(f"[v2:dyn-profile] triggered at {name} ({trig_reason}, mfu={mfu:.2f}%)", flush=True)
+                mgr.dispatch(f"dyn_{name}", proposal["program"], dyn_profile_raw=raw_dir, timeout_s=300)
+                parsed = export_and_cleanup_dynamic_trace(raw_dir, compact_dir, keep_raw=False)
+                enriched = dyn_trigger.record_capture(
+                    round_id=name,
+                    score=float(sc),
+                    mfu_pct=mfu,
+                    summary=parsed,
+                    prev_summary=ctrl.profile_summary,
+                )
+                enriched["trigger_reason"] = trig_reason
+                ctrl.profile_summary = enriched
+                dynamic_profiles.append(enriched)
+                write(compact_dir / "dyn_summary.json", enriched)
+                print(
+                    f"[v2:dyn-profile] refreshed bottleneck at {name}: shares={enriched.get('wall_shares_pct')} "
+                    f"shift={enriched.get('bottleneck_shift_pct')}",
+                    flush=True,
+                )
+                return True
+            except Exception as exc:
+                print(f"[v2:dyn-profile] skipped capture at {name}: {exc}", flush=True)
+                return False
+
+        # Support 1-stage standard run OR multi-stage outer-loop workflow meta-evolution
+        n_stages = max(1, int(args.meta_stages))
+        all_history = list(init_rows)
+        all_logs: list[dict[str, Any]] = []
+        prev_tel: dict[str, Any] | None = None
+        active_wf = workflow
+        cur_round = 1
+        rounds_per_stage = max(1, args.rounds // n_stages)
+
+        for stage_i in range(n_stages):
+            stage_rounds = (args.rounds - cur_round + 1) if stage_i == n_stages - 1 else rounds_per_stage
+            ctrl.set_workflow(active_wf)
+            if args.async_prefetch and ctrl.prefetcher is None:
+                from rsi_v2.controller import AsyncProposalPrefetcher
+                ctrl.prefetcher = AsyncProposalPrefetcher(ctrl._propose_sync)
+
+            stage_res = ctrl.run_campaign(
+                all_history,
+                exec_round,
+                native_step_ms=native_ms,
+                start_round=cur_round,
+                num_rounds=stage_rounds,
+                on_round_complete=on_round_done,
+            )
+            # Re-open prefetcher for next stage if needed (run_campaign closes it in finally)
+            ctrl.prefetcher = None
+            stage_new_rows = stage_res["history"][len(all_history):]
+            all_history = stage_res["history"]
+            all_logs.extend(stage_res["logs"])
+            cur_round += stage_rounds
+
+            stage_campaign_slice = {
+                "history": [init_rows[0]] + stage_new_rows,
+                "logs": stage_res["logs"],
+            }
+            tel = extract_telemetry(stage_campaign_slice)
+            stage_entry: dict[str, Any] = {
+                "stage": stage_i,
+                "workflow": active_wf.to_dict(),
+                "telemetry": tel,
+            }
+
+            if prev_tel is not None:
+                accepted, decision = pareto_accept(prev_tel, tel)
+                stage_entry["pareto_accepted"] = accepted
+                stage_entry["pareto_decision"] = decision
+                print(f"[v2:meta] stage={stage_i} {decision}", flush=True)
+                if not accepted:
+                    # Monotonic rollback to previous winning workflow spec
+                    active_wf = WorkflowSpec.from_dict(meta_records[-1]["workflow"])
+                else:
+                    prev_tel = tel
+            else:
+                prev_tel = tel
+
+            if stage_i < n_stages - 1 or args.evolve_out:
+                next_wf, mutations = evolve_workflow(active_wf, tel)
+                stage_entry["next_workflow"] = next_wf.to_dict()
+                stage_entry["mutations"] = mutations
+                print(f"[v2:meta] stage={stage_i} evolved v{active_wf.version}->v{next_wf.version}: {mutations}", flush=True)
+                active_wf = next_wf
+
+            meta_records.append(stage_entry)
+            if args.meta_ledger:
+                save_workflow_ledger(Path(args.meta_ledger), stage_entry)
+
+        result: dict[str, Any] = {
+            "config": stage_res["config"],
+            "workflow_final": active_wf.to_dict(),
+            "meta_evolution": meta_records,
+            "dynamic_profiles": dynamic_profiles,
+            "worker_restarts": mgr.restarts,
+            "history": all_history,
+            "logs": all_logs,
+            "prefetch_stats": stage_res.get("prefetch_stats"),
+        }
+        if args.evolve_out and meta_records:
+            write(Path(args.evolve_out), meta_records[-1].get("next_workflow", active_wf.to_dict()))
+    finally:
+        mgr.close()
 
     write(out_dir / "campaign_v2.json", result)
 
@@ -338,11 +564,20 @@ def run_online_campaign(args: argparse.Namespace) -> dict[str, Any]:
             result["holdout_confirmation"] = confirm
             write(out_dir / "campaign_v2.json", result)
 
+    # Automatically render static data-driven acceptance report at <out_dir>/report.html
+    try:
+        from rsi_v2.report_v2 import parse_campaign_dir, render_html
+        parsed_self = parse_campaign_dir(out_dir)
+        if parsed_self:
+            (out_dir / "report.html").write_text(render_html([parsed_self]), encoding="utf-8")
+    except Exception:
+        pass
+
     return result
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Ascend RSI v2 Unified Controller CLI")
+    parser = argparse.ArgumentParser(description="Ascend RSI v2 Unified Controller CLI (Phase 2)")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--initial", type=Path, required=True)
     parser.add_argument("--rounds", type=int, default=6)
@@ -359,16 +594,26 @@ def main() -> None:
     parser.add_argument("--fast-model", type=str, default=os.environ.get("RSI_FAST_MODEL", DEFAULT_MODEL))
     parser.add_argument("--strong-model", type=str, default=os.environ.get("RSI_STRONG_MODEL"))
     parser.add_argument("--l1-only", action="store_true")
+    parser.add_argument("--no-mlp-patch", action="store_true")
     parser.add_argument("--no-early-stop", action="store_true")
     parser.add_argument("--no-adaptive", action="store_true")
     parser.add_argument("--no-async", action="store_true")
+    parser.add_argument("--no-dyn-profile", action="store_true")
+    parser.add_argument("--max-dyn-profiles", type=int, default=2)
+    parser.add_argument("--trace-tmp-dir", type=Path, default=None)
+    parser.add_argument("--meta-stages", type=int, default=1)
+    parser.add_argument("--workflow-in", type=Path, default=None)
+    parser.add_argument("--evolve-out", type=Path, default=None)
+    parser.add_argument("--meta-ledger", type=Path, default=None)
     parser.add_argument("--holdout-initial", type=Path, default=None)
     parser.add_argument("--holdout-seed", type=int, default=8123)
     args = parser.parse_args()
     args.allow_l2 = not args.l1_only
+    args.allow_mlp_patch = not args.no_mlp_patch
     args.early_stop = not args.no_early_stop
     args.adaptive = not args.no_adaptive
     args.async_prefetch = not args.no_async
+    args.dyn_profile = not args.no_dyn_profile
 
     res = run_online_campaign(args)
     valid = [r for r in res["history"] if r.get("score") is not None and r.get("ok", True)]
@@ -376,7 +621,8 @@ def main() -> None:
     print(
         f"RSI_V2_DONE rounds={args.rounds} best={best['id']} score={best['score']:.4f} "
         f"mfu={best['metrics']['mfu_pct']:.2f}% cfg={compact_summary(best['program'])} "
-        f"prefetch={res['prefetch_stats']}",
+        f"dyn_profiles={len(res.get('dynamic_profiles') or [])} "
+        f"meta_stages={len(res.get('meta_evolution') or [])}",
         flush=True,
     )
 

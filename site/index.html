@@ -1,233 +1,551 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>预训练优化实验台 · GB10</title>
-  <style>
-    :root{color-scheme:light;--ink:#172a35;--muted:#506775;--teal:#007467;--blue:#315eab;--line:#d5e2e4;--paper:#fff;--bg:#f0f5f4}
-    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 system-ui,sans-serif}
-    main{max-width:1180px;margin:auto;padding:28px 22px 50px}
-    header{background:#12333b;color:white;border-radius:18px;padding:26px 30px}
-    header p{color:#bcd8d7;margin:6px 0}.eyebrow{font:600 12px ui-monospace,monospace;letter-spacing:.12em;color:#85dfc9}
-    h1{font-size:clamp(26px,4vw,38px);margin:.2em 0;line-height:1.2}h2{font-size:19px;margin:0 0 4px}h3{font-size:15px;margin:18px 0 6px;color:var(--muted)}
-    .answers{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0 6px}
-    .answer{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
-    .answer .q{font-size:12px;color:var(--muted);letter-spacing:.04em}.answer .a{font:650 26px ui-monospace,monospace;color:var(--teal);margin:.15em 0}
-    .answer .d{font-size:13px;color:var(--muted)}
-    .status{display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:#e6efe9;border:1px solid #c5ddd2;border-radius:12px;padding:10px 16px;margin:14px 0;font-size:14px}
-    .dot{width:10px;height:10px;border-radius:50%;background:#1f9d7a;flex:none}.dot.busy{background:#d99000;animation:pulse 1.2s infinite}
-    @keyframes pulse{50%{opacity:.35}}
-    section{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin:14px 0;min-width:0}
-    .note{color:var(--muted);font-size:13px;margin:0 0 10px}
-    .grid{display:grid;grid-template-columns:1.5fr 1fr;gap:14px}@media(max-width:820px){.grid,.answers{grid-template-columns:1fr}}
-    table{border-collapse:collapse;width:100%;font-size:14px;table-layout:auto}th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}
-    #rows td:nth-child(1),#rows td:nth-child(2),#rows td:nth-child(3){white-space:nowrap;width:1%}
-    #rows td:nth-child(4){min-width:360px}#rows td:nth-child(5),#rows td:nth-child(6){white-space:nowrap;text-align:right}
-    th{color:var(--muted);font-size:12px;font-weight:600;white-space:nowrap}td.num{white-space:nowrap;font-family:ui-monospace,monospace}
-    .scroll{overflow-x:auto}
-    .pill{padding:2px 9px;border-radius:12px;font-size:12px;font-weight:600;white-space:nowrap;background:#eaf0f4;color:#465762}
-    .verified{color:#005e43;background:#d9f2df}.scout{color:#284f85;background:#e5effb}.rejected{color:#953920;background:#ffe8dc}
-    .inconclusive,.warn{color:#7a5415;background:#fff0cf}.reused{color:#5a4a8a;background:#ebe5f7}
-    svg{display:block;width:100%;height:auto;max-height:250px}.legend{font-size:13px;display:flex;gap:18px;color:var(--muted);margin-top:4px}
-    .key{color:var(--blue)}.key.win{color:var(--teal)}
-    details{border-top:1px solid var(--line);padding:10px 0}summary{cursor:pointer;font-weight:600}
-    pre{background:#f0f5f5;padding:12px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;max-height:340px;overflow:auto}
-    .hooks code,.pill code{font:12px ui-monospace,monospace}
-    button{border:0;border-radius:8px;background:var(--teal);color:white;padding:9px 18px;cursor:pointer;font-weight:600}
-    button:disabled{opacity:.5;cursor:default}input[type=number]{width:4.5em;padding:5px;border:1px solid var(--line);border-radius:6px}
-    footer{margin-top:18px;color:var(--muted);font-size:13px}a{color:#1b5c99}#error{color:#a22}
-    .flow{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--muted);margin:6px 0 0}
-    .flow b{background:#fff;border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-weight:600;color:var(--ink)}
-    .flow span{color:#9bb0b4}
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RSI 迭代验收报告</title>
+<style>
+:root{
+  --bg:#f8fafc;--card:#ffffff;--soft:#f1f5f9;--line:#e2e8f0;
+  --ink:#0f172a;--ink2:#334155;--muted:#64748b;--faint:#94a3b8;
+  --red:#c8102e;--red-bg:#fff1f2;--red-line:#fecdd3;
+  --green:#059669;--green-bg:#ecfdf5;--green-line:#a7f3d0;
+  --blue:#2563eb;--amber:#d97706;--amber-bg:#fffbeb;
+  --mono:ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14.5px/1.6 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+.page{max-width:1100px;margin:0 auto;padding:28px 24px 64px}
+
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;padding-bottom:18px;border-bottom:1px solid var(--line)}
+.kicker{font:700 12px var(--mono);letter-spacing:.08em;color:var(--muted);text-transform:uppercase;margin-bottom:4px}
+h1{margin:0;font-size:clamp(22px,3vw,28px);font-weight:800;letter-spacing:-.02em}
+.meta{margin:6px 0 0;font-size:13.5px;color:var(--muted)}
+select.pick{appearance:none;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center;border:1px solid #cbd5e1;border-radius:10px;padding:8px 34px 8px 13px;font:600 13px var(--mono);color:var(--ink2);cursor:pointer}
+
+.nav{display:flex;gap:6px;margin:20px 0 22px;background:var(--soft);padding:4px;border-radius:12px;width:fit-content}
+.nav button{border:0;background:transparent;color:var(--muted);padding:9px 20px;border-radius:9px;font:700 14px inherit;cursor:pointer}
+.nav button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 4px rgba(15,23,42,.08)}
+
+.view{display:none}.view.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px 26px;margin-bottom:18px;box-shadow:0 1px 2px rgba(15,23,42,.03)}
+.card-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.card h2{margin:0;font-size:17px;font-weight:750}
+.sub{margin:3px 0 0;font-size:13px;color:var(--muted)}
+
+/* 4 Clean KPI Cards */
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+.kpi-lbl{font-size:13px;font-weight:600;color:var(--muted)}
+.kpi-val{font:800 30px var(--mono);letter-spacing:-.02em;margin:6px 0 4px;color:var(--ink)}
+.kpi-val small{font-size:14px;font-weight:600;color:var(--muted);margin-left:3px}
+.kpi-sub{font-size:12.5px;color:var(--muted)}
+.delta{display:inline-block;padding:1px 7px;border-radius:999px;font:700 11.5px var(--mono);background:var(--green-bg);color:var(--green);margin-left:4px}
+.delta.warn{background:var(--amber-bg);color:var(--amber)}
+
+/* Segmented Metric Switch */
+.seg{display:inline-flex;background:var(--soft);border-radius:9px;padding:3px}
+.seg button{border:0;background:transparent;color:var(--muted);padding:5px 12px;border-radius:7px;font:650 12.5px inherit;cursor:pointer}
+.seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.07)}
+
+.svg-box svg{display:block;width:100%;height:auto}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.leg-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+
+/* Factual Summary Grid */
+.facts{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.fact{background:var(--soft);border-radius:11px;padding:12px 14px}
+.fact span{display:block;font-size:12px;color:var(--muted)}
+.fact strong{display:block;font:750 15px var(--mono);color:var(--ink);margin-top:3px}
+.cfg-line{margin-top:14px;background:var(--soft);border-radius:10px;padding:10px 14px;font:12.5px/1.5 var(--mono);color:var(--ink2);word-break:break-word}
+
+/* Tab 2: Clean Round Table */
+.flt{display:flex;gap:6px;flex-wrap:wrap}
+.flt button{border:1px solid var(--line);background:var(--card);color:var(--muted);padding:5px 12px;border-radius:999px;font:600 12.5px inherit;cursor:pointer}
+.flt button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{text-align:left;font-size:12px;font-weight:700;color:var(--muted);padding:10px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:11px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th.num,td.num{text-align:right;font-family:var(--mono);white-space:nowrap}
+tr.data-row{cursor:pointer}
+tr.data-row:hover{background:#f8fafc}
+tr.data-row.open{background:var(--red-bg)}
+tr.detail-row td{background:var(--soft);padding:14px 16px;font-size:13px;color:var(--ink2)}
+.diff-tag{display:inline-block;margin:1px 4px 1px 0;padding:1px 7px;border-radius:6px;font:600 11.5px var(--mono);background:var(--soft);color:var(--ink2)}
+.st{display:inline-block;padding:2px 8px;border-radius:999px;font:700 11.5px inherit;white-space:nowrap}
+.st-imp{background:var(--red-bg);color:var(--red)}
+.st-ok{background:var(--green-bg);color:var(--green)}
+.st-warn{background:var(--amber-bg);color:var(--amber)}
+.st-base{background:var(--soft);color:var(--muted)}
+
+/* Profiler Bars */
+.pbar-row{margin:12px 0}
+.pbar-top{display:flex;justify-content:space-between;font-size:13px;font-weight:650;margin-bottom:6px}
+.pbar{height:24px;border-radius:8px;overflow:hidden;display:flex;background:var(--soft)}
+.pseg{height:100%;display:flex;align-items:center;justify-content:center;color:#fff;font:700 11.5px var(--mono);white-space:nowrap}
+
+/* Tab 3: Verification */
+.v-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+.v-box{background:var(--soft);border-radius:12px;padding:14px 16px}
+.v-box span{font-size:12px;color:var(--muted);display:block}
+.v-box strong{font:800 22px var(--mono);color:var(--ink);display:block;margin-top:4px}
+.v-box em{font-style:normal;font-size:12px;color:var(--muted)}
+.empty{padding:24px;text-align:center;color:var(--muted);background:var(--soft);border-radius:12px;font-size:13.5px}
+
+.tip{position:fixed;pointer-events:none;background:rgba(15,23,42,.94);color:#fff;padding:8px 11px;border-radius:8px;font:12px/1.5 var(--mono);display:none;z-index:99;max-width:300px}
+
+@media(max-width:900px){.kpis,.facts,.v-grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:560px){.kpis,.facts,.v-grid{grid-template-columns:1fr}}
+</style>
 </head>
-<body><main>
-  <header><span class="eyebrow">GB10 · 预训练系统优化实验台</span><h1>AI 优化预训练系统，机器验证是否真的更快</h1>
-    <p><span id="model">Qwen3</span> 从随机权重做因果语言建模。AI 提出改动，TorchTitan 在本机单卡真实训练并逐项校验。</p>
-    <div class="flow"><b>AI 提方案</b><span>→</span><b>CPU 小考</b><span>→</span><b>GPU 训练 6 步</b><span>→</span><b>逐步对比原版</b><span>→</span><b>同卡配对测速</b><span>→</span><b>四组复验 + 换数据 + 重启续训</b></div>
+<body>
+<div class="page">
+  <header>
+    <div>
+      <div class="kicker">RSI Iteration Acceptance Report</div>
+      <h1 id="title">RSI 迭代验收报告</h1>
+      <p class="meta" id="metaLine"></p>
+    </div>
+    <select class="pick" id="campPick" aria-label="切换实验记录"></select>
   </header>
-  <p id="error"></p>
 
-  <div class="answers">
-    <div class="answer"><div class="q">目前最快的方案</div><div class="a" id="best">—</div><div class="d" id="winner">—</div></div>
-    <div class="answer"><div class="q">相对最初原版</div><div class="a" id="speed">—</div><div class="d" id="speedd">加载中</div></div>
-    <div class="answer"><div class="q">已经试了多少个方案</div><div class="a" id="rounds">—</div><div class="d" id="device">—</div></div>
-  </div>
-  <div class="status"><span class="dot" id="dot"></span><span id="phase">载入本地实验记录…</span></div>
+  <nav class="nav" role="tablist">
+    <button class="on" data-tab="overview" type="button">验收概览</button>
+    <button data-tab="rounds" type="button">逐轮明细</button>
+    <button data-tab="verify" type="button">复测与收敛</button>
+  </nav>
 
-  <section id="extend-box" hidden><h2>继续优化这个任务</h2>
-    <p class="note" id="extend-info"></p>
-    <label>再试几个新方案 <input id="additional" type="number" min="1" max="30" value="10"></label>
-    <label>对照实验提案数 <input id="controls-count" type="number" min="1" max="10" value="1"></label>
-    <button id="extend" type="button">开始</button><span id="submit-status" role="status"></span>
+  <!-- TAB 1: ACCEPTANCE OVERVIEW + ROUND-PERFORMANCE LINE CHART -->
+  <section class="view on" id="tab-overview">
+    <div class="kpis" id="kpiRow"></div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2>轮次 – 性能迭代曲线</h2>
+          <p class="sub">灰虚线为每轮实测值，红实线为累计最优前沿；悬停查看数值，点击节点定位至逐轮明细</p>
+        </div>
+        <div class="seg" id="metricSeg">
+          <button class="on" data-m="mfu" type="button">MFU (%)</button>
+          <button data-m="tok" type="button">吞吐 (tok/s)</button>
+          <button data-m="ms" type="button">步时 (ms)</button>
+        </div>
+      </div>
+      <div class="svg-box" id="lineChart"></div>
+      <div class="legend">
+        <span><span class="leg-dot" style="background:var(--red)"></span>累计最优前沿</span>
+        <span><span class="leg-dot" style="background:#64748b"></span>各轮实测值</span>
+        <span><span class="leg-dot" style="background:var(--amber)"></span>OOM / 异常轮次</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>本次迭代汇总</h2></div>
+      <div class="facts" id="factGrid"></div>
+      <div class="cfg-line" id="bestCfg"></div>
+    </div>
   </section>
 
-  <section><h2>每一轮发生了什么</h2><p class="note">按时间倒序。"初测"是单次同卡对比的速度比（1.000 = 和当前最优一样快），"复验"是四组对比后的正式结果。点开一行可看 AI 的想法、提交的代码和审核意见。</p>
-    <div class="scroll"><table><thead><tr><th>方案</th><th>类型</th><th>基于</th><th>AI 想做什么</th><th>初测</th><th>复验</th><th>结论</th></tr></thead><tbody id="rows"></tbody></table></div>
-    <div id="nodes" hidden></div>
+  <!-- TAB 2: ALL ROUNDS TABLE + PROFILER -->
+  <section class="view" id="tab-rounds">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2>逐轮实测记录</h2>
+          <p class="sub">点击任意行展开该轮完整配置、模型提出依据与阶段耗时</p>
+        </div>
+        <div class="flt" id="roundFlt">
+          <button class="on" data-f="all" type="button">全部</button>
+          <button data-f="improved" type="button">刷新最优</button>
+          <button data-f="passed" type="button">通过</button>
+          <button data-f="issue" type="button">未通过 / OOM</button>
+        </div>
+      </div>
+      <div class="tbl-wrap" id="roundTable"></div>
+    </div>
+
+    <div class="card" id="profCard">
+      <div class="card-head">
+        <div>
+          <h2>运行期性能画像变化（Dynamic Profiler）</h2>
+          <p class="sub">自动采样记录的计算、未掩盖通信与空闲时间占比</p>
+        </div>
+      </div>
+      <div id="profBars"></div>
+    </div>
   </section>
 
-  <div class="grid">
-    <section><h2>速度变化趋势</h2><p class="note">每个点是一个方案相对当前最优的速度比。虚线是历史最好水平。</p>
-      <svg id="plot" viewBox="0 0 600 235" role="img" aria-label="逐轮速度比"></svg>
-      <div class="legend"><span class="key">● 初测</span><span>┄ 历史最高</span><span class="key win">◆ 复验通过</span><span>基线 = 1.000</span></div>
-    </section>
-    <section><h2>AI 能改什么、不能改什么</h2><p class="note" id="scope"></p><div id="hooks"></div>
-      <h3>为什么这些改动是可信的</h3><p class="note">每一步的 loss、梯度范数、喂入的数据都要和原版对上；参数更新会用独立公式重算一遍；最终候选还要换一批数据、杀掉进程重启再验一次。</p>
-    </section>
-  </div>
-
-  <section><h2>性能热点：时间花在哪</h2><p class="note" id="profile-note">正在采样</p><div id="hotspots"></div></section>
-
-  <div class="grid">
-    <section><h2>当前最优的四组复验</h2><p class="note">同一张卡上交替跑原版和候选，各四组。</p><div id="pairs"></div></section>
-    <section><h2>测量本身的误差</h2><p class="note">同一份程序自己和自己比，看测速有多准。候选必须超过这个波动才算真的更快。</p><div id="aa"></div><p class="note" id="noise"></p></section>
-  </div>
-
-  <section><h2>评测器自己的测试</h2><p class="note">故意喂给它错误方案，确认能拦住；喂正确方案，确认不会误杀。</p><p id="controls">等待验收。</p>
-    <h3>搜索方式对照</h3><p class="note" id="ablation"></p><p class="note" id="budget"></p><p class="note" id="plateau"></p>
+  <!-- TAB 3: HOLDOUT & LONG CONVERGENCE -->
+  <section class="view" id="tab-verify">
+    <div class="card" id="holdoutCard"></div>
+    <div class="card" id="convergeCard"></div>
   </section>
+</div>
+<div class="tip" id="tip"></div>
 
-  <section><details><summary>查看历史实验</summary><p id="history"></p></details>
-    <details><summary>技术信息（契约版本、镜像、运行说明）</summary><pre id="provenance"></pre><p class="note">运行方式见 pretrain-infra/README.md。网页只监听本机 127.0.0.1。</p></details>
-  </section>
-  <footer>本页所有数字都来自真实的 GPU 训练记录，可离线复核。</footer>
-</main>
-<!-- EMBEDDED_REPORT -->
 <script>
+const DATA = {"campaigns": [{"id": "p2_b2_meta", "path": "evidence/v2/e2e_deepseek/p2_b2_meta", "config": {"rounds": 10, "batch": 2, "grad_accum": 1, "seq": 2048, "dataset": "corpus", "model": "volcengine/deepseek-v4.1-flash", "mem_limit_gib": 91.75, "allow_l2": true}, "base": {"index": 0, "id": "native", "status": "baseline", "is_best": false, "tier": "L2", "parent": "—", "mode": "baseline", "thinking": false, "hypothesis": "", "diffs": [], "compact_cfg": "chunk_ce=512 recompute=18", "score": 1.0, "gain_pct": 0.0, "mfu_pct": 30.02, "frontier_mfu": 30.02, "step_ms": 1491.71, "p95_ms": 1502.37, "tokens_s": 5491.7, "peak_gib": 67.84, "reserved_gib": 86.97, "stage_ms": {"forward_ms": 253.755, "backward_ms": 1118.614, "clip_ms": 25.277, "optimizer_ms": 112.027}, "tokens_used": 0, "feedback": "baseline", "failure": {}, "dyn_profiled": false}, "winner": {"index": 10, "id": "r10", "status": "improved", "is_best": true, "tier": "L2", "parent": "r08", "mode": "refine", "thinking": false, "hypothesis": "在 r08 基础上将 retain 从 2 提到 4，保留末 4 层完整权重以减少反向阶段末层的权重重取与通信等待；当前显存余量约 80 GiB 足以承受额外 2 层权重常驻，且 retain=4 在 recompute=18 下已测过未失败，配合 recompute=9 与 cce_store 可进一步压缩反向尾部气泡。", "diffs": ["retain:2→4"], "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=4 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True ce_mode=cce_store recompute=9 rope=True add_rms=True fused_gate_up=True fast_clip=True", "score": 1.72313, "gain_pct": 72.31, "mfu_pct": 51.74, "frontier_mfu": 51.74, "step_ms": 865.37, "p95_ms": 874.78, "tokens_s": 9466.5, "peak_gib": 68.69, "reserved_gib": 87.53, "stage_ms": {"forward_ms": 220.373, "backward_ms": 591.627, "clip_ms": 24.408, "optimizer_ms": 47.055}, "tokens_used": 7937, "feedback": "passed", "failure": {}, "dyn_profiled": false}, "rounds": [{"index": 0, "id": "native", "status": "baseline", "is_best": false, "tier": "L2", "parent": "—", "mode": "baseline", "thinking": false, "hypothesis": "", "diffs": [], "compact_cfg": "chunk_ce=512 recompute=18", "score": 1.0, "gain_pct": 0.0, "mfu_pct": 30.02, "frontier_mfu": 30.02, "step_ms": 1491.71, "p95_ms": 1502.37, "tokens_s": 5491.7, "peak_gib": 67.84, "reserved_gib": 86.97, "stage_ms": {"forward_ms": 253.755, "backward_ms": 1118.614, "clip_ms": 25.277, "optimizer_ms": 112.027}, "tokens_used": 0, "feedback": "baseline", "failure": {}, "dyn_profiled": false}, {"index": 1, "id": "r01", "status": "p95_warn", "is_best": false, "tier": "L2", "parent": "native", "mode": "warm", "thinking": false, "hypothesis": "启用全部融合算子（rms/add_rms/rope/fa2/swiglu/fused_gate_up）并开启 fast_clip，直接削减 Mul/Addcdiv/Lerp/Transpose 等非 GEMM 算子开销与 D2H 同步；fused_gate_up 消除 ChunkCat/SplitV 拷贝，预计计算占比提升、MFU 显著上升。", "diffs": ["attn:sdpa→fa2", "rms:False→True", "add_rms:False→True", "rope:False→True", "swiglu:False→True", "fused_gate_up:False→True", "fast_clip:False→True"], "compact_cfg": "rms=True attn=fa2 swiglu=True chunk_ce=512 recompute=18 rope=True add_rms=True fused_gate_up=True fast_clip=True", "score": 1.05459, "gain_pct": 5.46, "mfu_pct": 31.66, "frontier_mfu": 30.02, "step_ms": 1413.96, "p95_ms": 1584.9, "tokens_s": 5793.7, "peak_gib": 66.83, "reserved_gib": 81.55, "stage_ms": {"forward_ms": 223.022, "backward_ms": 1060.524, "clip_ms": 25.45, "optimizer_ms": 114.636}, "tokens_used": 1848, "feedback": "p95_regression", "failure": {}, "dyn_profiled": false}, {"index": 2, "id": "r02", "status": "improved", "is_best": true, "tier": "L2", "parent": "native", "mode": "diversify", "thinking": false, "hypothesis": "在 r01_inflight 基础上加入前反向三段预取深度 1 与梯度 SUM 规约，针对 41% 未重叠通信占比，通过预取与规约方式降低通信暴露；同时保留融合算子与 fast_clip 的收益。", "diffs": ["f=[1, 1, 1]", "b=[1, 1, 1]", "sum:False→True", "attn:sdpa→fa2", "rms:False→True", "add_rms:False→True", "rope:False→True", "swiglu:False→True", "fused_gate_up:False→True", "fast_clip:False→True"], "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] sum=True rms=True attn=fa2 swiglu=True chunk_ce=512 recompute=18 rope=True add_rms=True fused_gate_up=True fast_clip=True", "score": 1.47283, "gain_pct": 47.28, "mfu_pct": 44.22, "frontier_mfu": 44.22, "step_ms": 1012.43, "p95_ms": 1015.17, "tokens_s": 8091.4, "peak_gib": 66.83, "reserved_gib": 81.55, "stage_ms": {"forward_ms": 222.303, "backward_ms": 669.55, "clip_ms": 26.152, "optimizer_ms": 110.027}, "tokens_used": 1974, "feedback": "passed", "failure": {}, "dyn_profiled": true}, {"index": 3, "id": "r03", "status": "improved", "is_best": true, "tier": "L2", "parent": "r02", "mode": "explore", "thinking": false, "hypothesis": "计算占比 86.3% 且 MatMulV3 占 630ms，通信已基本被预取掩盖。将优化器从 dtensor 换为 npu_fused 可减少 ForeachCopy/Addcdiv 等逐元素开销（当前约 70ms），同时 ce_mode 切到原生双流 Triton CCE 免重算并省显存，为后续降低 recompute 留出余量。", "diffs": ["opt:dtensor→npu_fused", "ce_mode:chunk_512→cce"], "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] opt=npu_fused sum=True rms=True attn=fa2 swiglu=True ce_mode=cce recompute=18 rope=True add_rms=True fused_gate_up=True fast_clip=True", "score": 1.66985, "gain_pct": 66.98, "mfu_pct": 50.14, "frontier_mfu": 50.14, "step_ms": 892.98, "p95_ms": 914.64, "tokens_s": 9173.8, "peak_gib": 66.83, "reserved_gib": 80.38, "stage_ms": {"forward_ms": 219.505, "backward_ms": 616.386, "clip_ms": 31.127, "optimizer_ms": 62.045}, "tokens_used": 2578, "feedback": "passed", "failure": {}, "dyn_profiled": true}, {"index": 4, "id": "r04", "status": "improved", "is_best": true, "tier": "L2", "parent": "r03", "mode": "refine", "thinking": false, "hypothesis": "保留末 2 层完整权重可减少反向阶段末层的权重重取/重算与通信等待，利用当前约 80 GiB 显存余量换取更低的反向尾部气泡。", "diffs": ["retain:0→2"], "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True ce_mode=cce recompute=18 rope=True add_rms=True fused_gate_up=True fast_clip=True", "score": 1.67547, "gain_pct": 67.55, "mfu_pct": 50.31, "frontier_mfu": 50.31, "step_ms": 889.98, "p95_ms": 901.37, "tokens_s": 9204.7, "peak_gib": 66.83, "reserved_gib": 80.86, "stage_ms": {"forward_ms": 219.357, "backward_ms": 616.133, "clip_ms": 32.235, "optimizer_ms": 47.422}, "tokens_used": 2865, "feedback": "passed", "failure": {}, "dyn_profiled": false}, {"index": 5, "id": "r05", "status": "passed", "is_best": false, "tier": "L2", "parent": "r02", "mode": "refine", "thinking": false, "hypothesis": "将 retain 从 2 提到 4，保留末 4 层完整权重以消除更多反向末层的权重重取与重算，利用约 80 GiB 显存余量换取反向尾部更少通信等待与重算开销；与 r04 相比仅改 retain，风险低、可验证保留层数的边际收益。", "diffs": ["retain:0→4", "opt:dtensor→npu_fused", "ce_mode:chunk_512→cce"], "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=4 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True ce_mode=cce recompute=18 rope=True add_rms=True fused_gate_up=True fast_clip=True", "score": 1.66667, "gain_pct": 66.67, "mfu_pct": 50.04, "frontier_mfu": 50.31, "step_ms": 894.68, "p95_ms": 1068.56, "tokens_s": 9156.3, "peak_gib": 66.83, "reserved_gib": 81.59, "stage_ms": {"forward_ms": 219.999, "backward_ms": 609.719, "clip_ms": 28.05, "optimizer_ms": 45.806}, "tokens_used": 3131, "feedback": "passed", "failure": {}, "dyn_profiled": false}, {"index": 6, "id": "r06", "status": "improved", "is_best": true, "tier": "L2", "parent": "r04", "mode": "refine", "thinking": false, "hypothesis": "当前显存余量约 80 GiB，而计算占比 84.1%、MatMulV3 占 611ms，重算 18 层带来额外前向计算。将 recompute 从 18 降到 9 可减少约 9 层的重算开销，利用富余显存换取计算时间下降，同时保持 cce 免重算 CE 与融合算子不变。", "diffs": ["recompute:18→9"], "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True ce_mode=cce recompute=9 rope=True add_rms=True fused_gate_up=True fast_clip=True", "score": 1.68707, "gain_pct": 68.71, "mfu_pct": 50.66, "frontier_mfu": 50.66, "step_ms": 883.87, "p95_ms": 892.1, "tokens_s": 9268.4, "peak_gib": 66.83, "reserved_gib": 85.66, "stage_ms": {"forward_ms": 219.363, "backward_ms": 610.275, "clip_ms": 25.88, "optimizer_ms": 43.904}, "tokens_used": 3215, "feedback": "passed", "failure": {}, "dyn_profiled": false}, {"index": 7, "id": "r07", "status": "outlier", "is_best": false, "tier": "L2", "parent": "r02", "mode": "refine", "thinking": false, "hypothesis": "显存余量约 80 GiB 且计算占比 84.1%，关闭全部 36 层选择性重算可消除额外前向计算，直接降低 MatMulV3 与激活重算开销；保留末 2 层权重与 npu_fused 优化器维持反向尾部与逐元素开销优势。", "diffs": ["retain:0→2", "opt:dtensor→npu_fused", "ce_mode:chunk_512→cce", "recompute:18→0"], "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True ce_mode=cce rope=True add_rms=True fused_gate_up=True fast_clip=True", "score": 0.27705, "gain_pct": -72.3, "mfu_pct": 8.32, "frontier_mfu": 50.66, "step_ms": 5382.25, "p95_ms": 6368.98, "tokens_s": 1522.0, "peak_gib": 71.61, "reserved_gib": 89.32, "stage_ms": {"forward_ms": 2522.226, "backward_ms": 2311.538, "clip_ms": 27.979, "optimizer_ms": 44.71}, "tokens_used": 7043, "feedback": "p95_regression", "failure": {}, "dyn_profiled": false}, {"index": 8, "id": "r08", "status": "improved", "is_best": true, "tier": "L2", "parent": "r04", "mode": "refine", "thinking": false, "hypothesis": "ce_mode=cce_store 保留 logits 避免 CE 重算，可减少反向阶段与 CE 相关的额外计算；当前显存余量约 80 GiB 足以承受 logits 存储增量，配合 recompute=9 在计算与显存间取得更优平衡，针对 MatMulV3 主导的计算瓶颈。", "diffs": ["ce_mode:cce→cce_store", "recompute:18→9"], "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True ce_mode=cce_store recompute=9 rope=True add_rms=True fused_gate_up=True fast_clip=True", "score": 1.71266, "gain_pct": 71.27, "mfu_pct": 51.42, "frontier_mfu": 51.42, "step_ms": 870.66, "p95_ms": 876.47, "tokens_s": 9409.0, "peak_gib": 67.98, "reserved_gib": 86.81, "stage_ms": {"forward_ms": 220.32, "backward_ms": 598.21, "clip_ms": 27.366, "optimizer_ms": 46.08}, "tokens_used": 3744, "feedback": "passed", "failure": {}, "dyn_profiled": false}, {"index": 9, "id": "r09", "status": "oom", "is_best": false, "tier": "L2", "parent": "r03", "mode": "refine", "thinking": false, "hypothesis": "在 r08（cce_store + recompute=9）基础上进一步把重算降到 6 层：当前显存余量约 80 GiB，cce_store 已保留 logits 避免 CE 重算，再减少 3 层激活重算可降低 MatMulV3 前向重复计算，同时峰值显存仍在安全区间。", "diffs": ["retain:0→2", "ce_mode:cce→cce_store", "recompute:18→6"], "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True ce_mode=cce_store recompute=6 rope=True add_rms=True fused_gate_up=True fast_clip=True", "score": null, "gain_pct": null, "mfu_pct": null, "frontier_mfu": 51.42, "step_ms": null, "p95_ms": null, "tokens_s": null, "peak_gib": null, "reserved_gib": null, "stage_ms": {}, "tokens_used": 3802, "feedback": "runtime_error", "failure": {"kind": "runtime_error", "field": "worker died", "nearest_passing": "r08", "changed": ["recompute"]}, "dyn_profiled": false}, {"index": 10, "id": "r10", "status": "improved", "is_best": true, "tier": "L2", "parent": "r08", "mode": "refine", "thinking": false, "hypothesis": "在 r08 基础上将 retain 从 2 提到 4，保留末 4 层完整权重以减少反向阶段末层的权重重取与通信等待；当前显存余量约 80 GiB 足以承受额外 2 层权重常驻，且 retain=4 在 recompute=18 下已测过未失败，配合 recompute=9 与 cce_store 可进一步压缩反向尾部气泡。", "diffs": ["retain:2→4"], "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=4 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True ce_mode=cce_store recompute=9 rope=True add_rms=True fused_gate_up=True fast_clip=True", "score": 1.72313, "gain_pct": 72.31, "mfu_pct": 51.74, "frontier_mfu": 51.74, "step_ms": 865.37, "p95_ms": 874.78, "tokens_s": 9466.5, "peak_gib": 68.69, "reserved_gib": 87.53, "stage_ms": {"forward_ms": 220.373, "backward_ms": 591.627, "clip_ms": 24.408, "optimizer_ms": 47.055}, "tokens_used": 7937, "feedback": "passed", "failure": {}, "dyn_profiled": false}], "stats": {"total_rounds": 10, "passed": 7, "improved": 6, "failed_or_oom": 3, "total_tokens": 38137, "total_calls": 12, "total_rejected": 2}, "profiles": [{"round": "r02", "mfu_pct": 44.22, "computing": 86.3, "comm": 13.69, "free": 0.01, "top_ops": [{"op": "MatMulV3", "ms": 630.001}, {"op": "Add", "ms": 69.138}, {"op": "Mul", "ms": 50.454}, {"op": "ForeachCopy", "ms": 39.876}, {"op": "Transpose", "ms": 31.849}]}, {"round": "r03", "mfu_pct": 50.14, "computing": 84.1, "comm": 15.56, "free": 0.34, "top_ops": [{"op": "MatMulV3", "ms": 611.091}, {"op": "ApplyAdamW", "ms": 49.623}, {"op": "ForeachCopy", "ms": 39.569}, {"op": "Transpose", "ms": 30.945}, {"op": "Mul", "ms": 27.257}]}], "meta_evolution": [{"stage": 0, "workflow": {"version": 0, "stall_limit": 2, "escape_rounds": 2, "refine_rounds": 2, "ucb_beta_scale": 1.0, "risk_weight": 0.06, "portfolio_size": 2, "strong_thinking_on_escape": true, "prompt_strategy_hint": ""}, "telemetry": {"rounds": 5, "valid_rate": 0.8, "rejection_rate": 0.0, "dup_per_round": 0.0, "failure_rate": 0.0, "total_tokens": 12396, "base_mfu_pct": 30.015, "best_mfu_pct": 50.308, "mfu_gain_pct": 20.293, "best_speedup": 1.6755, "mfu_gain_per_10k_tokens": 16.371, "explore_wins": 2, "refine_wins": 1}, "next_workflow": {"version": 0, "stall_limit": 2, "escape_rounds": 2, "refine_rounds": 2, "ucb_beta_scale": 1.0, "risk_weight": 0.06, "portfolio_size": 2, "strong_thinking_on_escape": true, "prompt_strategy_hint": ""}, "mutations": []}, {"stage": 1, "workflow": {"version": 0, "stall_limit": 2, "escape_rounds": 2, "refine_rounds": 2, "ucb_beta_scale": 1.0, "risk_weight": 0.06, "portfolio_size": 2, "strong_thinking_on_escape": true, "prompt_strategy_hint": ""}, "telemetry": {"rounds": 5, "valid_rate": 0.6, "rejection_rate": 0.2857, "dup_per_round": 0.8, "failure_rate": 0.0, "total_tokens": 25741, "base_mfu_pct": 30.015, "best_mfu_pct": 51.739, "mfu_gain_pct": 21.724, "best_speedup": 1.7231, "mfu_gain_per_10k_tokens": 8.439, "explore_wins": 0, "refine_wins": 3}, "pareto_accepted": true, "pareto_decision": "promote_mfu_frontier(50.31->51.74)", "next_workflow": {"version": 1, "stall_limit": 2, "escape_rounds": 1, "refine_rounds": 3, "ucb_beta_scale": 0.977, "risk_weight": 0.06, "portfolio_size": 3, "strong_thinking_on_escape": true, "prompt_strategy_hint": "避免微调已饱和的预取深度，优先组合未测过的底层融合算子（rope/add_rms/ce_mode/fused_gate_up/fast_clip）与重计算层数。"}, "mutations": ["high_dup_or_reject(0.29) -> portfolio=3, beta_scale=1.15", "refine_dominant(3>0) -> refine=3, beta_scale=0.977"]}], "confirmation": {"seed": 8123, "confirmed": true, "forward_gain_pct": 70.981, "reverse_gain_pct": 76.719, "combined_gain_pct": 73.822, "base_step_ms": 1522.345, "cand_step_ms": 875.805, "base_tokens_s": 5381.43, "cand_tokens_s": 9354.53, "base_mfu_pct": 29.412, "cand_mfu_pct": 51.127, "base_p95_ms": 1804.524, "cand_p95_ms": 1135.261, "cand_peak_gib": 68.695, "cand_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=4 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True ce_mode=cce_store recompute=9 rope=True add_rms=True fused_gate_up=True fast_clip=True", "cand_tier": "L2", "cand_verdicts": {"tier": "L2", "audit": {"tier": "L2", "steps": 6, "ranks": 2, "max_rel": {"loss": 0.007938819172157371, "grad_norm": 0.030385489933732773, "before": 0.004131865461432144, "after": 0.005306571769370142, "grad": 1.3333333333333333, "m": 1.41250521105917, "v": 0.27409062815780794}, "max_abs": {"loss": 0.2514533996582031, "grad_norm": 0.35821473022807737, "before": 7.395446300506592e-05, "after": 7.624924182891846e-05, "grad": 0.000396728515625, "m": 6.222908268682659e-07, "v": 3.685743377168649e-11}}, "audit_state": {"tier": "L2", "stage": "audit_step6", "bit_exact": false, "ranks": [{"rank": 0, "isomorphic_global": true, "param_l2_rel": 4.2e-07, "exp_avg_l2_rel": 0.00102336, "exp_avg_sq_l2_rel": 4.598e-05, "param_cosine": 0.99999999, "exp_avg_cosine": 0.9997806}, {"rank": 1, "isomorphic_global": true, "param_l2_rel": 4.2e-07, "exp_avg_l2_rel": 0.00102336, "exp_avg_sq_l2_rel": 4.598e-05, "param_cosine": 0.99999999, "exp_avg_cosine": 0.9997806}]}, "final_state": {"tier": "L2", "stage": "final_step36", "bit_exact": false, "ranks": [{"rank": 0, "isomorphic_global": true, "param_l2_rel": 2.06e-06, "exp_avg_l2_rel": 0.0881741, "exp_avg_sq_l2_rel": 0.00402924, "param_cosine": 0.99999998, "exp_avg_cosine": 0.99325314}, {"rank": 1, "isomorphic_global": true, "param_l2_rel": 2.06e-06, "exp_avg_l2_rel": 0.0881741, "exp_avg_sq_l2_rel": 0.00402924, "param_cosine": 0.99999998, "exp_avg_cosine": 0.99325314}]}, "windows": {"tier": "L2", "max_window_loss_rel": 0.02041678, "max_window_norm_rel": 0.18387534}}}, "long_converge": {"seed": 8123, "steps": 200, "batch": 2, "seq": 2048, "data_meta": {"mode": "deterministic_word_hash_v1", "num_tokens": 1639200, "unique_tokens": 3915, "vocab_size": 151936, "sources_count": 42, "fingerprint": "d847821d5e66da0b9356c2bd6028891b49491dfc2aa7c1c99cabaea9d33da879", "seed": 8123}, "baseline": {"label": "baseline", "tier": "L2", "cfg": "chunk_ce=512 recompute=18", "program": {"attn": "sdpa", "swiglu": false, "chunk_ce": 512, "recompute": 18, "rope": false, "add_rms": false, "ce_mode": "chunk_512", "fused_gate_up": false, "fast_clip": false, "f": [0, 0, 0], "b": [0, 0, 0], "retain": 0, "opt": "dtensor", "chunks": 1, "sum": false, "rms": false}, "total_steps": 200, "sustained_step_ms": 1494.265, "sustained_tokens_s": 5482.3, "sustained_mfu_pct": 29.963, "peak_gib": 67.846, "checkpoints": [{"step": 1, "loss": 12.626944, "grad_norm": 22.50325, "block_median_ms": 8193.212, "peak_gib": 63.35}, {"step": 10, "loss": 7.740709, "grad_norm": 20.06142, "block_median_ms": 1501.279, "peak_gib": 67.846}, {"step": 20, "loss": 6.085801, "grad_norm": 7.57964, "block_median_ms": 1496.131, "peak_gib": 67.846}, {"step": 30, "loss": 6.051984, "grad_norm": 7.45662, "block_median_ms": 1494.844, "peak_gib": 67.846}, {"step": 40, "loss": 6.214475, "grad_norm": 6.96236, "block_median_ms": 1493.957, "peak_gib": 67.846}, {"step": 50, "loss": 5.785271, "grad_norm": 2.98632, "block_median_ms": 1492.845, "peak_gib": 67.846}, {"step": 60, "loss": 5.844998, "grad_norm": 2.70537, "block_median_ms": 1493.84, "peak_gib": 67.846}, {"step": 70, "loss": 5.379025, "grad_norm": 2.27031, "block_median_ms": 1492.344, "peak_gib": 67.846}, {"step": 80, "loss": 5.170666, "grad_norm": 10.35799, "block_median_ms": 1495.313, "peak_gib": 67.846}, {"step": 90, "loss": 4.640316, "grad_norm": 6.06724, "block_median_ms": 1493.979, "peak_gib": 67.846}, {"step": 100, "loss": 4.823639, "grad_norm": 2.84366, "block_median_ms": 1493.087, "peak_gib": 67.846}, {"step": 110, "loss": 4.016261, "grad_norm": 3.32188, "block_median_ms": 1493.373, "peak_gib": 67.846}, {"step": 120, "loss": 4.58231, "grad_norm": 2.77142, "block_median_ms": 1497.867, "peak_gib": 67.846}, {"step": 130, "loss": 4.151065, "grad_norm": 3.77282, "block_median_ms": 1498.834, "peak_gib": 67.846}, {"step": 140, "loss": 4.214171, "grad_norm": 2.88575, "block_median_ms": 1494.099, "peak_gib": 67.846}, {"step": 150, "loss": 3.853042, "grad_norm": 2.97374, "block_median_ms": 1497.365, "peak_gib": 67.846}, {"step": 160, "loss": 4.416809, "grad_norm": 3.62121, "block_median_ms": 1494.428, "peak_gib": 67.846}, {"step": 170, "loss": 3.975433, "grad_norm": 2.47989, "block_median_ms": 1494.251, "peak_gib": 67.846}, {"step": 180, "loss": 4.367163, "grad_norm": 3.29668, "block_median_ms": 1495.321, "peak_gib": 67.846}, {"step": 190, "loss": 3.494601, "grad_norm": 2.85028, "block_median_ms": 1495.938, "peak_gib": 67.846}, {"step": 200, "loss": 3.455999, "grad_norm": 2.42347, "block_median_ms": 1495.195, "peak_gib": 67.846}], "final_fingerprint": {"steps": [200], "param_l2": 1338.905389990226, "exp_avg_l2": 0.10516991481309743, "exp_avg_sq_l2": 0.011696054278966727, "proj_param": [8.09361557, -7.92068261, 9.0102488, -7.89106394, 8.97821194, -7.84080361, 8.92355235, -11.95425676, 8.02626746, -8.06251043, 11.94155424, -9.84006581, 7.97645755, -8.98650288, 8.21934358, -7.95564853, 8.00035786, -8.99146418, 7.75941801, -9.93834691, 11.94771812, -8.00620689, 7.94447027, -11.95161028, 8.95512955, -8.01867549, 9.01642009, -8.9712799, 7.98750369, -7.97560423, 7.86185485, -7.88175947, 11.09273322, -10.95842967, 7.99728706, -8.94252913, 12.06138339, -8.00933461, 8.01623893, -8.96944324, 8.86835345, -7.88814642, 9.06615833, -7.91224415, 7.94829467, -11.84437477, 9.87020286, -8.03391454, 10.08248208, -11.84775837, 7.88441603, -8.06258982, 9.05413361, -9.09459676, 8.06126264, -9.03064805, 8.11317928, -7.90934375, 11.91307974, -8.95677814, 8.03785702, -10.9042337, 11.00498145, -8.16526326], "proj_exp_avg": [-3.982e-05, 1.433e-05, -2.578e-05, 4.38e-06, -1.992e-05, 8.2e-06, -3.253e-05, 3.659e-05, -2.074e-05, 3.035e-05, 6.161e-05, 3.145e-05, -6.012e-05, 4.138e-05, -5.241e-05, 1.907e-05, -1.06e-06, -6.851e-05, -4.397e-05, 9.696e-05, -5.818e-05, 1.531e-05, -2.761e-05, 3.6e-06, -1.519e-05, 9.404e-05, -2.695e-05, 1.47e-06, -1.849e-05, -9e-08, 2.3e-07, 2.423e-05, -6.595e-05, 4.391e-05, -3.415e-05, 0.00037332, -7.93e-06, 2.025e-05, -3.257e-05, 6.762e-05, 0.00011395, 5.16e-06, -0.00030375, 2.14e-06, -1.568e-05, 5.872e-05, -9.698e-05, 4.061e-05, -0.00039324, 2.33e-06, -5.261e-05, 3.035e-05, -1.995e-05, -8.133e-05, -3.23e-06, 0.00038612, -2.64e-06, 3.7e-05, -2.874e-05, 4.228e-05, -1.987e-05, 4.13e-05, -7.43e-06, 4.357e-05], "global_param_l2": 1893.524615473037, "global_exp_avg_l2": 0.14077851836095817, "global_exp_avg_sq_l2": 0.01216829091110042, "global_proj_param": [-0.90759594, -0.8423905, 3.15129818, -1.97107621, 4.69317072, -3.89736045, -4.01921629, -2.01116874, 1.01138568, 2.16358767, -4.82540508, -4.0294114, -1.01128845, 2.98823866, 1.88608527, 1.82474347, -1.86141387, 3.01900648, -1.19758308, 4.84325474, -4.91888576, -3.96878693, -3.95431548, -0.00413344, 4.95368342, -3.07674697, 0.95187961, -10.21459796, 2.16116765, 1.11400389, -0.01200443, -1.19443963, 0.06847287, -5.21757143, 0.9745487, 3.97425721, 2.93382078, -6.01890019, 0.94632419, -6.97731948, -6.00671739, 7.14744947, 8.21696075, -0.88658818, 0.1652026, -0.03787184, -8.79636384, 0.71410818, -3.11643659, 2.86094412, 8.95599079, -4.85755022, 0.05148664, -2.09316032, 2.90153319, -1.94163953, 2.65154268, 2.98665653, -1.92382286, 3.93318611, 1.97768184, -8.90298732, -4.95894653, 1.08004294], "global_proj_exp_avg": [5.81e-06, -5.8e-06, -7.809e-05, 1.811e-05, 1.656e-05, -9.124e-05, 7.61e-06, 1.46e-06, -2.359e-05, -1.976e-05, 2.109e-05, -0.00015323, -1.63e-05, -8.12e-06, -6.233e-05, -2.058e-05, -0.00032315, -2.476e-05, -8.601e-05, -3.49e-06, 0.00024494, 1.63e-06, -1.075e-05, 0.00011919, -1.637e-05, 0.00036293, 5.108e-05, 3.19e-06, -7.066e-05, -1.647e-05, -7.78e-06, 2.911e-05, -6.047e-05, 2.54e-06, 0.0002674, -0.00011494, -3.727e-05, 1.35e-06, -7.74e-06, 7.669e-05, 9.255e-05, 4.797e-05, -3.434e-05, 3.1e-05, -3.4e-06, -0.00022339, 9.475e-05, -3.22e-06, 2.567e-05, 1.68e-06, 4.999e-05, -0.00044787, -9.512e-05, -0.00037101, 2.893e-05, -3.71e-06, 2.18e-06, 3.442e-05, -3.799e-05, 6.52e-05, -4.384e-05, 0.00042644, 9.744e-05, -8.61e-06]}}, "candidate": {"label": "candidate", "tier": "L2", "cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=4 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True ce_mode=cce_store recompute=9 rope=True add_rms=True fused_gate_up=True fast_clip=True", "program": {"attn": "fa2", "swiglu": true, "chunk_ce": 0, "recompute": 9, "rope": true, "add_rms": true, "ce_mode": "cce_store", "fused_gate_up": true, "fast_clip": true, "f": [1, 1, 1], "b": [1, 1, 1], "retain": 4, "sum": true, "opt": "npu_fused", "chunks": 1, "rms": true}, "total_steps": 200, "sustained_step_ms": 866.254, "sustained_tokens_s": 9456.81, "sustained_mfu_pct": 51.686, "peak_gib": 68.701, "checkpoints": [{"step": 1, "loss": 12.627616, "grad_norm": 22.49506, "block_median_ms": 6850.464, "peak_gib": 63.354}, {"step": 10, "loss": 7.566616, "grad_norm": 19.43228, "block_median_ms": 865.706, "peak_gib": 68.701}, {"step": 20, "loss": 6.117339, "grad_norm": 7.99775, "block_median_ms": 865.395, "peak_gib": 68.701}, {"step": 30, "loss": 5.997499, "grad_norm": 7.68792, "block_median_ms": 865.238, "peak_gib": 68.701}, {"step": 40, "loss": 6.237161, "grad_norm": 2.96074, "block_median_ms": 865.341, "peak_gib": 68.701}, {"step": 50, "loss": 5.905376, "grad_norm": 4.06952, "block_median_ms": 865.274, "peak_gib": 68.701}, {"step": 60, "loss": 5.997352, "grad_norm": 4.16069, "block_median_ms": 865.261, "peak_gib": 68.701}, {"step": 70, "loss": 5.43876, "grad_norm": 3.64878, "block_median_ms": 865.769, "peak_gib": 68.701}, {"step": 80, "loss": 5.265038, "grad_norm": 9.0546, "block_median_ms": 864.902, "peak_gib": 68.701}, {"step": 90, "loss": 4.731221, "grad_norm": 10.62586, "block_median_ms": 865.748, "peak_gib": 68.701}, {"step": 100, "loss": 4.977205, "grad_norm": 4.00427, "block_median_ms": 865.897, "peak_gib": 68.701}, {"step": 110, "loss": 4.113039, "grad_norm": 3.95669, "block_median_ms": 865.758, "peak_gib": 68.701}, {"step": 120, "loss": 4.658142, "grad_norm": 2.83112, "block_median_ms": 866.054, "peak_gib": 68.701}, {"step": 130, "loss": 4.238095, "grad_norm": 3.05862, "block_median_ms": 866.312, "peak_gib": 68.701}, {"step": 140, "loss": 4.217152, "grad_norm": 2.96695, "block_median_ms": 867.548, "peak_gib": 68.701}, {"step": 150, "loss": 3.87455, "grad_norm": 2.11874, "block_median_ms": 868.229, "peak_gib": 68.701}, {"step": 160, "loss": 4.450696, "grad_norm": 2.93741, "block_median_ms": 869.794, "peak_gib": 68.701}, {"step": 170, "loss": 4.015009, "grad_norm": 2.61164, "block_median_ms": 870.613, "peak_gib": 68.701}, {"step": 180, "loss": 4.460215, "grad_norm": 3.37532, "block_median_ms": 869.503, "peak_gib": 68.701}, {"step": 190, "loss": 3.587065, "grad_norm": 2.17936, "block_median_ms": 869.27, "peak_gib": 68.701}, {"step": 200, "loss": 3.466471, "grad_norm": 2.70302, "block_median_ms": 871.072, "peak_gib": 68.701}], "final_fingerprint": {"steps": [200], "param_l2": 1339.4101555322932, "exp_avg_l2": 0.08266823199171475, "exp_avg_sq_l2": 0.008875523809039589, "proj_param": [8.07012392, -7.8856694, 8.82961287, -9.96498728, 8.97033361, -8.95084534, 9.85737434, -8.01348265, 7.86495963, -9.87175247, 10.03449578, -9.02547147, 9.91159426, -7.98935069, 8.00259053, -9.05909609, 10.02613687, -10.06670925, 9.96553871, -8.90905998, 7.98874249, -7.88579755, 9.95325173, -8.89013263, 10.00187144, -9.99480138, 8.12290388, -7.8378183, 9.03755956, -9.07214537, 8.88263871, -10.95251422, 9.10834464, -7.99374572, 7.94859735, -10.02449143, 7.95910465, -9.96162195, 9.98796365, -8.02615894, 8.02265913, -8.77874484, 8.96338193, -8.97601847, 11.06621269, -8.86985598, 7.99438587, -8.98042701, 10.00851137, -7.98994884, 9.98126586, -9.01495481, 8.12159915, -8.98301065, 9.99847157, -8.9473333, 8.91813914, -9.94118219, 8.01675974, -7.99703834, 9.94598895, -9.9749239, 8.07377353, -9.90429932], "proj_exp_avg": [-2.584e-05, 2.077e-05, -6.37e-06, 3.208e-05, -0.00026337, 1.233e-05, -4.06e-05, 3.99e-06, -1.327e-05, 6.168e-05, -6.4e-06, 1.115e-05, -1.799e-05, 8.85e-06, -7.76e-06, 9.819e-05, -2.733e-05, -1.222e-05, -1.02e-05, 1.037e-05, -1.479e-05, 3.158e-05, -0.0001005, 5.94e-06, -5.91e-06, 1.064e-05, -3.73e-05, 0.00011723, -6.046e-05, 8.13e-06, -4.53e-06, 1.213e-05, -1.717e-05, 2.203e-05, -9.953e-05, 0.00025552, -6e-06, 0.0001245, -5.78e-06, 3.314e-05, -3.322e-05, 2.81e-06, -8.13e-05, 5.203e-05, -2.175e-05, 0.0001036, -1.682e-05, 8.2e-07, -0.00039255, 0.00011378, -9.096e-05, 2.276e-05, -3.165e-05, -9.62e-06, -9.08e-06, 0.00049292, -6.819e-05, -1.141e-05, -3.647e-05, 1.105e-05, -6.75e-06, 0.00021428, -5.435e-05, 6.226e-05], "global_param_l2": 1893.3889948689784, "global_exp_avg_l2": 0.12291338535248147, "global_exp_avg_sq_l2": 0.009938043171479276, "global_proj_param": [-0.90070611, -0.82018572, 3.12933227, -1.99811968, 4.70537522, -3.8806991, -4.02374649, -2.01759414, 1.0213495, 2.16553733, -4.79022215, -4.01365576, -1.01125025, 2.97809742, 1.88414911, 1.82161673, -1.86829359, 3.02238608, -1.21683779, 4.85630024, -4.90830124, -3.96986057, -3.93191023, -0.02255714, 4.94774132, -3.09717736, 0.95211145, -10.23832397, 2.1508316, 1.10078834, -0.00719146, -1.19854999, 0.08698248, -5.21254002, 0.98980298, 3.98107195, 2.93489913, -6.02140025, 0.93001189, -6.96523125, -6.01208605, 7.13982531, 8.22317188, -0.88347198, 0.16381124, -0.03958275, -8.79555175, 0.71586483, -3.12574961, 2.87130132, 8.95264877, -4.86495659, 0.03884796, -2.09588764, 2.89277874, -1.95448249, 2.64022138, 2.98503613, -1.94794184, 3.93902943, 1.98580277, -8.88464386, -4.95556772, 1.0876828], "global_proj_exp_avg": [4.34e-06, -7.92e-06, -1.18e-06, 1.01e-05, 3.793e-05, -0.00018196, 2.55e-06, 6.69e-06, 1.028e-05, -2.046e-05, 8.6e-07, -6.054e-05, -9.177e-05, -1.81e-06, -7.77e-06, -4.707e-05, -0.00013301, -5.903e-05, -5.759e-05, 6.72e-06, 0.00023366, 4.07e-06, -1.687e-05, 5.465e-05, -1.925e-05, 0.00025392, 9.426e-05, 1.945e-05, -8.258e-05, -4.109e-05, 0.00012083, 1.184e-05, -5.568e-05, 2.76e-06, 2.5e-05, -0.00039869, -3.34e-05, 2.5e-06, -8.25e-06, 8.85e-05, 9.438e-05, 8.826e-05, -7.971e-05, -3.685e-05, 4.946e-05, -0.00023486, 0.00024095, -1.214e-05, 2.367e-05, -3e-08, 3.636e-05, -0.00040666, -0.00022978, -0.00039234, 0.00011364, -3.635e-05, 8.81e-06, 3.898e-05, -2.89e-05, 0.00013439, -0.0001189, 0.00049379, 0.0001009, -3.613e-05]}}, "alignment": {"speedup_pct": 72.497, "mean_loss_rel_diff": 0.014491, "max_loss_rel_diff": 0.031836, "base_final_loss": 3.455999, "cand_final_loss": 3.466471, "step_final_param_cosine": 0.99999518, "step_final_exp_avg_cosine": 0.86060726, "step_final_param_l2_rel": 7.162e-05}}}, {"id": "c2_b2_corpus", "path": "evidence/v2/e2e_deepseek/c2_b2_corpus", "config": {"rounds": 6, "batch": 2, "grad_accum": 1, "seq": 2048, "dataset": "corpus", "model": "volcengine/deepseek-v4.1-flash", "mem_limit_gib": 91.75, "allow_l2": true}, "base": {"index": 0, "id": "native", "status": "baseline", "is_best": false, "tier": "L2", "parent": "—", "mode": "baseline", "thinking": false, "hypothesis": "", "diffs": [], "compact_cfg": "chunk_ce=512 recompute=18", "score": 1.0, "gain_pct": 0.0, "mfu_pct": 29.7, "frontier_mfu": 29.7, "step_ms": 1507.74, "p95_ms": 1557.56, "tokens_s": 5433.3, "peak_gib": 67.84, "reserved_gib": null, "stage_ms": {"forward_ms": 252.105, "backward_ms": 1121.326, "clip_ms": 28.719, "optimizer_ms": 128.859}, "tokens_used": 0, "feedback": "baseline", "failure": {}, "dyn_profiled": false}, "winner": {"index": 6, "id": "r06", "status": "improved", "is_best": true, "tier": "L2", "parent": "r03", "mode": "escape", "thinking": false, "hypothesis": "r03 的 recompute=18 带来额外前向重算开销（Computing 521ms 中 MatMulV3 占 229ms）。在 retain=2、chunk_ce=512 的稳定数值路径下将重计算降到 9 层，可减少约 9 层的重复前向计算，若显存仍能容纳（r03 峰值 66.83GiB 接近上限，需观察是否溢出），可提升 MFU；这是对重计算开销与显存权衡的直接探测。", "diffs": ["recompute:18→9"], "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True chunk_ce=512 recompute=9", "score": 1.57992, "gain_pct": 57.99, "mfu_pct": 47.19, "frontier_mfu": 47.19, "step_ms": 948.87, "p95_ms": 952.15, "tokens_s": 8633.5, "peak_gib": 67.87, "reserved_gib": null, "stage_ms": {"forward_ms": 231.737, "backward_ms": 663.175, "clip_ms": 29.995, "optimizer_ms": 48.337}, "tokens_used": 2830, "feedback": "passed", "failure": {}, "dyn_profiled": false}, "rounds": [{"index": 0, "id": "native", "status": "baseline", "is_best": false, "tier": "L2", "parent": "—", "mode": "baseline", "thinking": false, "hypothesis": "", "diffs": [], "compact_cfg": "chunk_ce=512 recompute=18", "score": 1.0, "gain_pct": 0.0, "mfu_pct": 29.7, "frontier_mfu": 29.7, "step_ms": 1507.74, "p95_ms": 1557.56, "tokens_s": 5433.3, "peak_gib": 67.84, "reserved_gib": null, "stage_ms": {"forward_ms": 252.105, "backward_ms": 1121.326, "clip_ms": 28.719, "optimizer_ms": 128.859}, "tokens_used": 0, "feedback": "baseline", "failure": {}, "dyn_profiled": false}, {"index": 1, "id": "r01", "status": "improved", "is_best": true, "tier": "L2", "parent": "native", "mode": "warm", "thinking": false, "hypothesis": "仅引入浅层三段预取 f/b=[1,1,1]，保持其余与 native 完全一致，单独验证调度预取能否把 40.99% 的未重叠通信与计算重叠起来（scoped_priors 提示 +23.4% 增益，且不触发数值失败）。", "diffs": ["f=[1, 1, 1]", "b=[1, 1, 1]"], "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] chunk_ce=512 recompute=18", "score": 1.37598, "gain_pct": 37.6, "mfu_pct": 41.09, "frontier_mfu": 41.09, "step_ms": 1089.51, "p95_ms": 1130.55, "tokens_s": 7519.0, "peak_gib": 67.84, "reserved_gib": null, "stage_ms": {"forward_ms": 251.746, "backward_ms": 717.794, "clip_ms": 26.511, "optimizer_ms": 106.396}, "tokens_used": 1576, "feedback": "passed", "failure": {}, "dyn_profiled": false}, {"index": 2, "id": "r02", "status": "improved", "is_best": true, "tier": "L2", "parent": "r01", "mode": "diversify", "thinking": false, "hypothesis": "将梯度规约改为 SUM（sum=true）可让 FSDP 用单次 SUM 规约替代 reduce-scatter 的拆分/拼接路径，减少 ChunkCat(24ms)/SplitV(22.6ms) 等通信前后处理算子开销，从而降低未重叠通信占比。", "diffs": ["sum:False→True"], "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] sum=True chunk_ce=512 recompute=18", "score": 1.38123, "gain_pct": 38.12, "mfu_pct": 41.25, "frontier_mfu": 41.25, "step_ms": 1085.37, "p95_ms": 1089.06, "tokens_s": 7547.7, "peak_gib": 67.84, "reserved_gib": null, "stage_ms": {"forward_ms": 252.483, "backward_ms": 716.019, "clip_ms": 25.758, "optimizer_ms": 106.304}, "tokens_used": 1850, "feedback": "passed", "failure": {}, "dyn_profiled": false}, {"index": 3, "id": "r03", "status": "improved", "is_best": true, "tier": "L2", "parent": "r01", "mode": "explore", "thinking": false, "hypothesis": "组合高杠杆项：npu_fused 优化器替代 dtensor 的 ForeachCopy(33ms)+Addcdiv(28ms) 路径，fa2 用 npu_fusion_attention 替换 sdpa 降低注意力算子开销，retain=2 保留末两层完整权重以减少反向末段 all-gather 等待；rms/swiglu 融合进一步压缩逐元素算子，整体针对 Computing 与未重叠通信双瓶颈。", "diffs": ["retain:0→2", "sum:False→True", "opt:dtensor→npu_fused", "attn:sdpa→fa2", "rms:False→True", "swiglu:False→True"], "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True chunk_ce=512 recompute=18", "score": 1.56723, "gain_pct": 56.72, "mfu_pct": 46.81, "frontier_mfu": 46.81, "step_ms": 956.55, "p95_ms": 970.24, "tokens_s": 8564.1, "peak_gib": 66.83, "reserved_gib": null, "stage_ms": {"forward_ms": 231.967, "backward_ms": 667.655, "clip_ms": 24.469, "optimizer_ms": 51.089}, "tokens_used": 2211, "feedback": "passed", "failure": {}, "dyn_profiled": false}, {"index": 4, "id": "r04", "status": "failed", "is_best": false, "tier": "L2", "parent": "r03", "mode": "refine", "thinking": false, "hypothesis": "chunk_ce 从 512 提升到 1024 可减少分块线性交叉熵的块数与调度开销（ChunkCat/SplitV 相关），同时仍省掉大部分 FP32 logits 显存；在 parent 66.8GiB 基础上显存增量可控，预期降低计算侧 58.49% 中的非 MatMul 开销。", "diffs": ["ce_mode:chunk_512→chunk_1024"], "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True chunk_ce=1024 recompute=18", "score": null, "gain_pct": null, "mfu_pct": null, "frontier_mfu": 46.81, "step_ms": null, "p95_ms": null, "tokens_s": null, "peak_gib": null, "reserved_gib": null, "stage_ms": {}, "tokens_used": 7360, "feedback": "verify_failed", "failure": {"kind": "numeric_failure", "field": "other", "nearest_passing": "native", "changed": ["sum", "retain", "opt", "rms", "schedule"]}, "dyn_profiled": false}, {"index": 5, "id": "r05", "status": "passed", "is_best": false, "tier": "L2", "parent": "r01", "mode": "refine", "thinking": false, "hypothesis": "r03 峰值 66.83GiB 仍偏高；将选择性重计算从 18 层提高到 27 层可释放更多激活显存，为更深预取/更大 retain 留出空间，同时保持 chunk_ce=512 与 r03 的稳定数值路径不变。", "diffs": ["retain:0→2", "sum:False→True", "opt:dtensor→npu_fused", "attn:sdpa→fa2", "rms:False→True", "swiglu:False→True", "recompute:18→27"], "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True chunk_ce=512 recompute=27", "score": 1.55722, "gain_pct": 55.72, "mfu_pct": 46.51, "frontier_mfu": 46.81, "step_ms": 962.7, "p95_ms": 979.67, "tokens_s": 8509.4, "peak_gib": 66.83, "reserved_gib": null, "stage_ms": {"forward_ms": 231.408, "backward_ms": 674.653, "clip_ms": 25.307, "optimizer_ms": 51.506}, "tokens_used": 2653, "feedback": "passed", "failure": {}, "dyn_profiled": false}, {"index": 6, "id": "r06", "status": "improved", "is_best": true, "tier": "L2", "parent": "r03", "mode": "escape", "thinking": false, "hypothesis": "r03 的 recompute=18 带来额外前向重算开销（Computing 521ms 中 MatMulV3 占 229ms）。在 retain=2、chunk_ce=512 的稳定数值路径下将重计算降到 9 层，可减少约 9 层的重复前向计算，若显存仍能容纳（r03 峰值 66.83GiB 接近上限，需观察是否溢出），可提升 MFU；这是对重计算开销与显存权衡的直接探测。", "diffs": ["recompute:18→9"], "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True chunk_ce=512 recompute=9", "score": 1.57992, "gain_pct": 57.99, "mfu_pct": 47.19, "frontier_mfu": 47.19, "step_ms": 948.87, "p95_ms": 952.15, "tokens_s": 8633.5, "peak_gib": 67.87, "reserved_gib": null, "stage_ms": {"forward_ms": 231.737, "backward_ms": 663.175, "clip_ms": 29.995, "optimizer_ms": 48.337}, "tokens_used": 2830, "feedback": "passed", "failure": {}, "dyn_profiled": false}], "stats": {"total_rounds": 6, "passed": 5, "improved": 4, "failed_or_oom": 1, "total_tokens": 18480, "total_calls": 8, "total_rejected": 2}, "profiles": [], "meta_evolution": [], "confirmation": {"seed": 8123, "confirmed": true, "forward_gain_pct": 56.28, "reverse_gain_pct": 57.084, "combined_gain_pct": 56.681, "base_step_ms": 1492.577, "cand_step_ms": 952.621, "base_tokens_s": 5488.49, "cand_tokens_s": 8599.46, "base_mfu_pct": 29.998, "cand_mfu_pct": 47.0, "base_p95_ms": 1502.153, "cand_p95_ms": 977.834, "cand_peak_gib": 67.874, "cand_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True chunk_ce=512 recompute=9", "cand_tier": "L2", "final_state_verdict": {"tier": "L2", "stage": "final_step36", "bit_exact": false, "ranks": [{"rank": 0, "param_l2_rel": 1.409e-05, "exp_avg_l2_rel": 0.41475262, "exp_avg_sq_l2_rel": 0.14861342, "param_cosine": 1.0, "exp_avg_cosine": 0.92750128}, {"rank": 1, "param_l2_rel": 1.382e-05, "exp_avg_l2_rel": 0.04923434, "exp_avg_sq_l2_rel": 0.22417166, "param_cosine": 1.0, "exp_avg_cosine": 0.98796701}]}}, "long_converge": null}, {"id": "c1_b1_corpus", "path": "evidence/v2/e2e_deepseek/c1_b1_corpus", "config": {"rounds": 6, "batch": 1, "grad_accum": 1, "seq": 2048, "dataset": "corpus", "model": "volcengine/deepseek-v4.1-flash", "mem_limit_gib": 91.75, "allow_l2": true}, "base": {"index": 0, "id": "native", "status": "baseline", "is_best": false, "tier": "L1", "parent": "—", "mode": "baseline", "thinking": false, "hypothesis": "", "diffs": [], "compact_cfg": "native", "score": 1.0, "gain_pct": 0.0, "mfu_pct": 20.08, "frontier_mfu": 20.08, "step_ms": 1114.89, "p95_ms": 1122.96, "tokens_s": 3673.9, "peak_gib": 67.25, "reserved_gib": null, "stage_ms": {"forward_ms": 211.657, "backward_ms": 779.879, "clip_ms": 41.028, "optimizer_ms": 121.309}, "tokens_used": 0, "feedback": "baseline", "failure": {}, "dyn_profiled": false}, "winner": {"index": 6, "id": "r06", "status": "improved", "is_best": true, "tier": "L1", "parent": "native", "mode": "escape", "thinking": false, "hypothesis": "仅引入浅层三段预取 (f/b=[1,1,1])，保持其余全部与 native 一致，单独验证调度预取能否在不触发数值失败的前提下把 40.99% 的未重叠通信与计算重叠起来；此前所有失败配置都同时改了 rms/opt/sum，无法判断预取本身是否安全。", "diffs": ["f=[1, 1, 1]", "b=[1, 1, 1]"], "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1]", "score": 1.23395, "gain_pct": 23.39, "mfu_pct": 24.8, "frontier_mfu": 24.8, "step_ms": 902.54, "p95_ms": 904.16, "tokens_s": 4538.3, "peak_gib": 67.25, "reserved_gib": null, "stage_ms": {"forward_ms": 210.466, "backward_ms": 571.232, "clip_ms": 27.311, "optimizer_ms": 106.507}, "tokens_used": 2159, "feedback": "passed", "failure": {}, "dyn_profiled": false}, "rounds": [{"index": 0, "id": "native", "status": "baseline", "is_best": false, "tier": "L1", "parent": "—", "mode": "baseline", "thinking": false, "hypothesis": "", "diffs": [], "compact_cfg": "native", "score": 1.0, "gain_pct": 0.0, "mfu_pct": 20.08, "frontier_mfu": 20.08, "step_ms": 1114.89, "p95_ms": 1122.96, "tokens_s": 3673.9, "peak_gib": 67.25, "reserved_gib": null, "stage_ms": {"forward_ms": 211.657, "backward_ms": 779.879, "clip_ms": 41.028, "optimizer_ms": 121.309}, "tokens_used": 0, "feedback": "baseline", "failure": {}, "dyn_profiled": false}, {"index": 1, "id": "r01", "status": "failed", "is_best": false, "tier": "L2", "parent": "native", "mode": "warm", "thinking": false, "hypothesis": "40.99% 未重叠通信是首要瓶颈：把前向/反向三段预取深度提到 2 并 retain=2 保留末层权重，可让 all-gather/reduce-scatter 与计算重叠；sum=true 用 SUM 规约替代默认规约降低通信量。同时启用 npu_rms_norm/npu_swiglu/npu_fusion_attention 融合算子与 npu_fused 优化器，直接压缩 Mul(51ms)、ForeachCopy(33ms)、Addcdiv(28ms)、Lerp(22ms) 等逐元素开销；chunk_ce=512 省掉 FP32 logits 显存，为预取缓冲腾出空间。", "diffs": ["f=[2, 2, 2]", "b=[2, 2, 2]", "retain:0→2", "sum:False→True", "opt:dtensor→npu_fused", "attn:sdpa→fa2", "rms:False→True", "swiglu:False→True", "ce_mode:eager→chunk_512"], "compact_cfg": "f=[2, 2, 2] b=[2, 2, 2] retain=2 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True chunk_ce=512", "score": null, "gain_pct": null, "mfu_pct": null, "frontier_mfu": 20.08, "step_ms": null, "p95_ms": null, "tokens_s": null, "peak_gib": null, "reserved_gib": null, "stage_ms": {}, "tokens_used": 1588, "feedback": "verify_failed", "failure": {"kind": "numeric_failure", "field": "other", "nearest_passing": "native", "changed": ["sum", "retain", "opt", "rms", "schedule"]}, "dyn_profiled": false}, {"index": 2, "id": "r02", "status": "failed", "is_best": false, "tier": "L2", "parent": "native", "mode": "diversify", "thinking": false, "hypothesis": "retain=4 保留更多末层完整权重以减少反向阶段重复 all-gather 次数，同时 chunk_ce 从 512 放宽到 1024 降低分块 CE 的 kernel 启动与 ChunkCat/SplitV 开销（当前合计约 46ms），在显存允许下换取更低通信与调度开销。", "diffs": ["f=[2, 2, 2]", "b=[2, 2, 2]", "retain:0→4", "sum:False→True", "opt:dtensor→npu_fused", "attn:sdpa→fa2", "rms:False→True", "swiglu:False→True", "ce_mode:eager→chunk_1024"], "compact_cfg": "f=[2, 2, 2] b=[2, 2, 2] retain=4 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True chunk_ce=1024", "score": null, "gain_pct": null, "mfu_pct": null, "frontier_mfu": 20.08, "step_ms": null, "p95_ms": null, "tokens_s": null, "peak_gib": null, "reserved_gib": null, "stage_ms": {}, "tokens_used": 1628, "feedback": "verify_failed", "failure": {"kind": "numeric_failure", "field": "other", "nearest_passing": "native", "changed": ["sum", "retain", "opt", "rms", "schedule"]}, "dyn_profiled": false}, {"index": 3, "id": "r03", "status": "failed", "is_best": false, "tier": "L2", "parent": "native", "mode": "explore", "thinking": false, "hypothesis": "更深预取（3/3/3）进一步掩盖通信，配合 chunk_ce=1024 与 9 层选择性重计算释放显存，允许更深流水；仍不改 sum/retain/opt 以规避数值失败。", "diffs": ["f=[3, 3, 3]", "b=[3, 3, 3]", "attn:sdpa→fa2", "rms:False→True", "swiglu:False→True", "ce_mode:eager→chunk_1024", "recompute:0→9"], "compact_cfg": "f=[3, 3, 3] b=[3, 3, 3] rms=True attn=fa2 swiglu=True chunk_ce=1024 recompute=9", "score": null, "gain_pct": null, "mfu_pct": null, "frontier_mfu": 20.08, "step_ms": null, "p95_ms": null, "tokens_s": null, "peak_gib": null, "reserved_gib": null, "stage_ms": {}, "tokens_used": 1833, "feedback": "verify_failed", "failure": {"kind": "numeric_failure", "field": "other", "nearest_passing": "native", "changed": ["rms", "schedule"]}, "dyn_profiled": false}, {"index": 4, "id": "r04", "status": "failed", "is_best": false, "tier": "L2", "parent": "native", "mode": "refine", "thinking": false, "hypothesis": "用 foreach 优化器替代 dtensor 以减少 ForeachCopy/Addcdiv 等优化器开销，配合 chunk_ce=1024 与 9 层选择性重计算释放显存，允许更深的预取调度；sum 保持 false 以规避数值失败。", "diffs": ["f=[2, 2, 2]", "b=[2, 2, 2]", "opt:dtensor→foreach", "attn:sdpa→fa2", "rms:False→True", "swiglu:False→True", "ce_mode:eager→chunk_1024", "recompute:0→9"], "compact_cfg": "f=[2, 2, 2] b=[2, 2, 2] opt=foreach rms=True attn=fa2 swiglu=True chunk_ce=1024 recompute=9", "score": null, "gain_pct": null, "mfu_pct": null, "frontier_mfu": 20.08, "step_ms": null, "p95_ms": null, "tokens_s": null, "peak_gib": null, "reserved_gib": null, "stage_ms": {}, "tokens_used": 2085, "feedback": "verify_failed", "failure": {"kind": "numeric_failure", "field": "other", "nearest_passing": "native", "changed": ["opt", "rms", "schedule"]}, "dyn_profiled": false}, {"index": 5, "id": "r05", "status": "passed", "is_best": false, "tier": "L2", "parent": "native", "mode": "escape", "thinking": false, "hypothesis": "仅启用 chunk_ce=512 分块线性交叉熵，保持其余与 native 一致；可省掉约 1.16GiB/micro-batch 的 FP32 logits 显存并降低 logits 相关计算，且不触碰此前失败的 sum/retain/opt/rms/schedule 组合，用于验证 chunk_ce 单独是否数值安全。", "diffs": ["ce_mode:eager→chunk_512"], "compact_cfg": "chunk_ce=512", "score": 0.97059, "gain_pct": -2.94, "mfu_pct": 19.51, "frontier_mfu": 20.08, "step_ms": 1147.43, "p95_ms": 1175.4, "tokens_s": 3569.7, "peak_gib": 67.27, "reserved_gib": null, "stage_ms": {"forward_ms": 211.31, "backward_ms": 812.188, "clip_ms": 24.491, "optimizer_ms": 106.822}, "tokens_used": 2236, "feedback": "passed", "failure": {}, "dyn_profiled": false}, {"index": 6, "id": "r06", "status": "improved", "is_best": true, "tier": "L1", "parent": "native", "mode": "escape", "thinking": false, "hypothesis": "仅引入浅层三段预取 (f/b=[1,1,1])，保持其余全部与 native 一致，单独验证调度预取能否在不触发数值失败的前提下把 40.99% 的未重叠通信与计算重叠起来；此前所有失败配置都同时改了 rms/opt/sum，无法判断预取本身是否安全。", "diffs": ["f=[1, 1, 1]", "b=[1, 1, 1]"], "compact_cfg": "f=[1, 1, 1] b=[1, 1, 1]", "score": 1.23395, "gain_pct": 23.39, "mfu_pct": 24.8, "frontier_mfu": 24.8, "step_ms": 902.54, "p95_ms": 904.16, "tokens_s": 4538.3, "peak_gib": 67.25, "reserved_gib": null, "stage_ms": {"forward_ms": 210.466, "backward_ms": 571.232, "clip_ms": 27.311, "optimizer_ms": 106.507}, "tokens_used": 2159, "feedback": "passed", "failure": {}, "dyn_profiled": false}], "stats": {"total_rounds": 6, "passed": 2, "improved": 1, "failed_or_oom": 4, "total_tokens": 11529, "total_calls": 6, "total_rejected": 0}, "profiles": [], "meta_evolution": [], "confirmation": {"seed": 8123, "confirmed": true, "forward_gain_pct": 26.515, "reverse_gain_pct": 22.944, "combined_gain_pct": 24.729, "base_step_ms": 1129.102, "cand_step_ms": 905.245, "base_tokens_s": 3628.39, "cand_tokens_s": 4524.74, "base_mfu_pct": 19.831, "cand_mfu_pct": 24.73, "base_p95_ms": 1189.576, "cand_p95_ms": 917.119, "cand_peak_gib": 67.25, "cand_cfg": "f=[1, 1, 1] b=[1, 1, 1]", "cand_tier": "L1"}, "long_converge": null}]};
 const $ = id => document.getElementById(id);
-const ratio = v => Number.isFinite(v) ? v.toFixed(3) + '×' : '—';
-const pct = v => Number.isFinite(v) ? (v >= 1 ? '+' : '') + ((v - 1) * 100).toFixed(2) + '%' : '—';
-const statusText = {baseline:'起点',scout:'初测通过',verified:'复验通过',inconclusive:'差异不显著',rejected:'未通过',reused:'修复·复用'};
-const opText = {Improve:'改进',Debug:'修复',Crossover:'合并',Independent:'独立提案'};
-let lastUpdate = '', current = null;
-const selectedRun = new URLSearchParams(location.search).get('run');
-function element(tag, text, cls) { const el = document.createElement(tag); if (text !== undefined) el.textContent = text; if (cls) el.className = cls; return el; }
-function table(head, rows) { const t = element('table'), tr = t.createTHead().insertRow(), body = t.createTBody(); head.forEach(k => tr.append(element('th', k))); rows.forEach(r => { const x = body.insertRow(); r.forEach(c => x.append(element('td', c))); }); return t; }
-function renderPairs(id, rows, tokens) {
-  const box = $(id); box.replaceChildren();
-  if (!rows.length) { box.append(element('span', '尚无记录', 'note')); return; }
-  box.append(table(['顺序','基准耗时(s)','候选耗时(s)','候选速度(tok/s)','速度比'], rows.map(r => [r.order, r.b_seconds.toFixed(3), r.c_seconds.toFixed(3), Math.round(tokens / r.c_seconds), ratio(r.steady)])));
+const tip = $('tip');
+let S = { idx: 0, tab: 'overview', metric: 'mfu', flt: 'all', openId: null };
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const fmt = (v, d=2) => Number.isFinite(v) ? Number(v).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}) : '—';
+function showTip(ev, html) {
+  tip.innerHTML = html; tip.style.display = 'block';
+  tip.style.left = Math.max(8, Math.min(window.innerWidth - 310, ev.clientX + 12)) + 'px';
+  tip.style.top = Math.max(8, Math.min(window.innerHeight - 110, ev.clientY + 12)) + 'px';
 }
-function plot(nodes, rounds) {
-  const svg = $('plot'); svg.replaceChildren();
-  const shape = (tag, attrs, text) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); if (text) el.textContent = text; svg.append(el); return el; };
-  const vals = nodes.flatMap(n => [n.scout, n.formal?.score]).filter(Number.isFinite); if (!vals.length) return;
-  const low = Math.min(.97, ...vals) * .985, high = Math.max(1.03, ...vals) * 1.015;
-  const x = i => 58 + i * 505 / Math.max(rounds, 1), y = v => 190 - (v - low) * 165 / (high - low);
-  for (const v of [low, 1, high]) { shape('line', {x1: 48, x2: 581, y1: y(v), y2: y(v), stroke: '#a8bcbf', 'stroke-dasharray': v === 1 ? '5 4' : '1 4'}); shape('text', {x: 3, y: y(v) + 4, fill: '#506775', 'font-size': 12}, v.toFixed(2) + '×'); }
-  let best = 1, trail = [];
-  nodes.forEach((n, i) => {
-    if (rounds <= 14 || i === 0 || i % 2 === 0 || i === rounds) shape('text', {x: x(i), y: 218, 'text-anchor': 'middle', fill: '#506775', 'font-size': 12}, n.id);
-    if (i) trail.push([x(i), y(best)]);
-    if (Number.isFinite(n.scout)) { best = Math.max(best, n.scout); shape('circle', {cx: x(i), cy: y(n.scout), r: 5, fill: '#315eab'}); }
-    if (n.formal && ['verified', 'inconclusive'].includes(n.status)) { const cx = x(i), cy = y(n.formal.score); shape('polygon', {points: `${cx},${cy - 8} ${cx + 8},${cy} ${cx},${cy + 8} ${cx - 8},${cy}`, fill: '#007467'}); }
-    trail.push([x(i), y(best)]);
+const hideTip = () => { tip.style.display = 'none'; };
+const cur = () => DATA.campaigns[S.idx];
+
+function switchTab(name) {
+  S.tab = name;
+  document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'tab-' + name));
+}
+
+function initUI() {
+  const sel = $('campPick');
+  sel.innerHTML = DATA.campaigns.map((c, i) => {
+    const mfu = c.winner && c.winner.mfu_pct != null ? `${fmt(c.winner.mfu_pct,2)}% MFU` : '';
+    return `<option value="${i}">${esc(c.id)} · ${c.stats.total_rounds}轮 · ${mfu}</option>`;
+  }).join('');
+  sel.onchange = () => { S.idx = Number(sel.value); S.openId = null; S.flt = 'all'; render(); };
+
+  document.querySelectorAll('.nav button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+  $('metricSeg').querySelectorAll('button').forEach(b => b.onclick = () => {
+    S.metric = b.dataset.m;
+    $('metricSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    renderLineChart(cur());
   });
-  if (trail.length > 1) shape('polyline', {points: trail.map(p => p.join(',')).join(' '), fill: 'none', stroke: '#59686b', 'stroke-width': 1.6, 'stroke-dasharray': '4 3'});
+  $('roundFlt').querySelectorAll('button').forEach(b => b.onclick = () => {
+    S.flt = b.dataset.f;
+    $('roundFlt').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    renderTable(cur());
+  });
 }
-function describe(n, stage) {
-  const r = n.recipe || {}; const parts = [];
-  if (r.hooks) { const own = n.changed_hooks ? new Set(n.changed_hooks) : null; Object.keys(r.hooks).forEach(k => parts.push(own && !own.has(k) ? '继承父代：' + k : '写代码：' + k)); if (r.claim) parts.push('AI 声明：' + r.claim); }
-  else { const d = stage?.plan_defaults || {}; Object.keys(r).forEach(k => { if (k !== 'ce' && r[k] !== d[k]) parts.push(`${k}=${r[k]}`); }); if (r.ce && r.ce !== d.ce) parts.push('交叉熵改写'); }
-  return parts.join('，') || (n.operation === 'Debug' ? '修复失败的方案' : '未生成方案');
+
+function renderKPIs(c) {
+  const b = c.base, w = c.winner, conf = c.confirmation;
+  const mfuAdd = (w.mfu_pct != null && b.mfu_pct != null) ? (w.mfu_pct - b.mfu_pct) : null;
+  const msPct = (w.step_ms != null && b.step_ms) ? ((w.step_ms / b.step_ms - 1) * 100) : null;
+  const holdTxt = conf ? (conf.confirmed ? `复测通过 (+${fmt(conf.combined_gain_pct,2)}%)` : '复测未通过') : '未执行独立复测';
+  const holdCls = conf && conf.confirmed ? 'delta' : 'delta warn';
+
+  $('kpiRow').innerHTML = `
+    <div class="kpi">
+      <div class="kpi-lbl">最优 MFU（${esc(w.id)}）</div>
+      <div class="kpi-val">${fmt(w.mfu_pct,2)}<small>%</small></div>
+      <div class="kpi-sub">基线 ${fmt(b.mfu_pct,2)}% <span class="delta">${mfuAdd!=null?(mfuAdd>=0?'+':'')+fmt(mfuAdd,2)+' pp':'—'}</span></div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">稳态步时</div>
+      <div class="kpi-val">${fmt(w.step_ms,2)}<small>ms</small></div>
+      <div class="kpi-sub">基线 ${fmt(b.step_ms,2)} ms <span class="delta">${msPct!=null?fmt(msPct,1)+'%':'—'}</span></div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">双卡吞吐</div>
+      <div class="kpi-val">${fmt(w.tokens_s,0)}<small>tok/s</small></div>
+      <div class="kpi-sub">基线 ${fmt(b.tokens_s,0)} <span class="delta">${w.gain_pct!=null?'+'+fmt(w.gain_pct,2)+'%':'—'}</span></div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">峰值显存与验收状态</div>
+      <div class="kpi-val">${fmt(w.peak_gib,2)}<small>/ ${fmt(c.config.mem_limit_gib,1)} GiB</small></div>
+      <div class="kpi-sub"><span class="${holdCls}" style="margin-left:0">${esc(holdTxt)}</span></div>
+    </div>`;
 }
-function display(s) {
-  current = s;
-  const stage = s.stage, nodes = s.nodes, all = nodes.filter(n => n.status !== 'baseline');
-  const recent = stage ? all.slice(stage.start_round) : all;
-  const verified = recent.filter(n => n.status === 'verified').sort((a, b) => b.formal.score - a.formal.score)[0];
-  const finalist = verified || recent.find(n => n.formal);
-  const anchorFormal = stage ? null : (all.find(n => n.status === 'verified')?.formal || null);
-  const incumbentScore = stage ? 1.0 : (finalist?.formal?.score ?? 1.0);
-  const totalSpeed = stage ? ((all.find(n => n.status === 'verified')?.formal?.score) ?? 1.0) : incumbentScore;
-  const busy = !s.phase.startsWith('已完成');
-  $('dot').className = 'dot' + (busy ? ' busy' : '');
-  $('phase').textContent = s.phase + '　·　更新于 ' + s.updated.replace('T', ' ');
-  $('model').textContent = 'Qwen3-' + (s.model_size || '0.6B');
-  const bestOverall = all.filter(n => n.status === 'verified').sort((a, b) => b.formal.score - a.formal.score)[0];
-  $('best').textContent = bestOverall ? bestOverall.id : (stage ? (stage.anchor || '起点') : '原版');
-  $('winner').textContent = verified ? `${verified.id} 是当前保留的最优方案` : (stage ? `${stage.anchor} 仍是当前最优，尚无方案超过它` : '尚无方案超过原版');
-  $('speed').textContent = bestOverall ? pct(bestOverall.formal.score) : '0.00%';
-  $('speedd').textContent = bestOverall ? `综合加速 ${ratio(bestOverall.formal.score)}（稳态 ${ratio(bestOverall.formal.steady)}，含启动 ${ratio(bestOverall.formal.e2e)}）` : '还没有通过复验的提速';
-  $('rounds').textContent = `${all.length} 个方案`;
-  const timed = recent.filter(n => Number.isFinite(n.scout)).length;
-  $('device').textContent = `${s.device || ''} · ${s.nparams ? (s.nparams / 1e6).toFixed(0) + 'M 参数 · ' : ''}本阶段 ${timed} 个完成测速`;
-  // scope
-  if (stage?.contract === 'T03') {
-    $('scope').textContent = 'AI 可以直接写实现代码（下面这些函数），但不能改模型结构、数据顺序、批量、精度、学习率、更新次数和损失/优化器的数学定义。';
-    $('hooks').replaceChildren(table(['可以写的函数', '作用'], Object.entries(stage.hooks || {}).map(([k, v]) => [k, v])));
-  } else if (stage?.contract === 'T02') {
-    $('scope').textContent = 'AI 可以调整下面这些开关，但不能改模型结构、数据顺序、批量、精度、学习率、更新次数和损失/优化器的数学定义。';
-    $('hooks').replaceChildren(table(['开关', '可选值'], Object.entries(stage.plan_defaults || {}).map(([k, v]) => [k, String(v)])));
-  } else $('scope').textContent = '候选只能修改交叉熵写法、激活重计算和优化器实现。';
-  // rows
-  const rows = $('rows'); rows.replaceChildren(); const nd = $('nodes'); nd.replaceChildren();
-  for (const n of [...recent].reverse()) {
-    const tr = rows.insertRow();
-    const what = n.hypothesis || (n.status === 'rejected' && n.feedback ? `（未生成有效方案）${n.feedback}` : n.feedback || '—');
-    tr.append(element('td', n.id, 'num'), element('td', opText[n.operation] || '—', 'num'), element('td', n.parent || '—', 'num'), element('td', what.length > 120 ? what.slice(0, 118) + '…' : what));
-    tr.append(element('td', ratio(n.scout), 'num'), element('td', ratio(n.formal?.score), 'num'));
-    const c = element('td'); c.append(element('span', statusText[n.status] || n.status, 'pill ' + n.status)); tr.append(c);
-    tr.style.cursor = 'pointer'; tr.title = '点击查看详情';
-    const d = element('details'); d.dataset.id = n.id; d.hidden = true;
-    const sum = element('summary', `${n.id} 详情`); d.append(sum);
-    d.append(element('p', `AI 想做什么：${n.hypothesis || '—'}`));
-    if (n.recipe?.claim) d.append(element('p', `AI 声明为什么不改变训练数学：${n.recipe.claim}`));
-    d.append(element('p', `实际改动：${describe(n, stage)}`));
-    d.append(element('p', `结果：${n.feedback || '—'}`));
-    if (n.numerical_drift_ulp) d.append(element('p', `数值偏离：loss ${n.numerical_drift_ulp.loss} ULP，梯度范数 ${n.numerical_drift_ulp.grad_norm} ULP（0 表示和原版逐位相同）`));
-    if (n.source_review) d.append(element('p', `独立审核意见（仅供参考）：${n.source_review.verdict} — ${n.source_review.notes || ''}`));
-    if (n.model) d.append(element('p', `模型：${n.model} · 消耗 ${n.api_tokens} tokens${n.tool_calls ? ' · 源码调查 ' + n.tool_calls + ' 次' : ''}`, 'note'));
-    if (n.recipe) d.append(element('pre', JSON.stringify(n.recipe, null, 2)));
-    if (stage?.briefs?.[n.id]) d.append(element('pre', '发给 AI 的内容：\n' + JSON.stringify(stage.briefs[n.id], null, 2)));
-    nd.append(d); tr.addEventListener('click', () => { d.hidden = !d.hidden; });
+
+function renderLineChart(c) {
+  const rows = c.rounds;
+  const m = S.metric;
+  const higherBetter = m !== 'ms';
+  const getVal = r => m === 'mfu' ? r.mfu_pct : (m === 'tok' ? r.tokens_s : r.step_ms);
+  const unit = m === 'mfu' ? '%' : (m === 'tok' ? ' tok/s' : ' ms');
+
+  const W = 980, H = 310, pL = 62, pR = 26, pT = 26, pB = 38;
+  const pW = W - pL - pR, pH = H - pT - pB;
+
+  const clean = rows.filter(r => !['oom','failed','outlier'].includes(r.status)).map(getVal).filter(Number.isFinite);
+  let yMin = Math.min(...clean), yMax = Math.max(...clean);
+  const span = Math.max(m === 'mfu' ? 8 : 100, yMax - yMin);
+  yMin = Math.max(0, yMin - span * 0.14);
+  yMax = yMax + span * 0.14;
+
+  const xP = i => pL + (rows.length <= 1 ? pW / 2 : (i / (rows.length - 1)) * pW);
+  const yP = v => pT + pH - ((v - yMin) / Math.max(1e-6, yMax - yMin)) * pH;
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}">`;
+  for (let k = 0; k <= 4; k++) {
+    const v = yMin + (k / 4) * (yMax - yMin), y = yP(v);
+    svg += `<line x1="${pL}" x2="${W-pR}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#e2e8f0"/>`;
+    svg += `<text x="${pL-10}" y="${(y+4).toFixed(1)}" text-anchor="end" font-size="11.5" fill="#64748b" font-family="var(--mono)">${m==='mfu'?v.toFixed(0)+'%':v.toFixed(0)}</text>`;
   }
-  plot(stage ? [{id: stage.anchor, scout: 1}, ...recent] : nodes, stage ? s.rounds - stage.start_round : s.rounds);
-  const measured = (s.steps - s.warmup) * s.batch * s.seq;
-  renderPairs('pairs', finalist?.pairs || [], measured); renderPairs('aa', s.aa || [], measured);
-  $('noise').textContent = Number.isFinite(s.noise) ? `本轮判定门槛：速度比必须超过 ${ratio(1 + s.noise)}（测速自然波动最大 ${(s.noise * 100).toFixed(2)}%）。` : '';
-  // profile
-  const p = stage?.profile; $('profile-note').textContent = p ? `对当前最优单独采样，按显卡计算时间统计（不是整步时间占比）。` : '本实验没有性能采样。';
-  $('hotspots').replaceChildren(); if (p) $('hotspots').append(table(['操作', '累计毫秒', '占比'], p.top_ops.map(x => [x.op, x.ms, x.pct + '%'])));
-  // controls
-  const v = s.verification; $('controls').textContent = v ? `已通过独立验收：数值逐步重算、留出数据、重启续训${v.gpu_negative_control ? '；故意写错的方案被正确拒绝' : ''}。` : (s.phase.startsWith('已完成') ? '等待验收脚本复核。' : '实验进行中，结束后自动验收。');
-  $('ablation').textContent = (stage?.baseline_direct ? `最优方案相对最初原版：${ratio(stage.baseline_direct.score)}（四对直接测量，稳态 ${ratio(stage.baseline_direct.steady)}）。` : '') + (v?.parent_comparison ? ` 相对它的直接父代：${ratio(v.parent_comparison.aggregate.score)}（这一代改动本身的贡献）。` : '');
-  $('budget').textContent = v?.budget_comparison ? `前 5 轮选出的方案 vs 全部轮数选出的方案：${ratio(v.budget_comparison.direct?.score ?? 1)}。` : (stage?.control_direct ? `演化搜索 vs 独立提案（相同预算）：${stage.control_direct.basis}，${ratio(stage.control_direct.score)}。` : '');
-  const pl = stage?.plateau; $('plateau').textContent = pl ? (pl.suggested ? `已连续 ${pl.streak} 轮没有超过当前最优。当前可改范围内可能已接近上限，建议扩大范围而不是继续加轮数。` : `连续 ${pl.streak} 轮未超过当前最优。`) : '';
-  // extend box
-  const paused = stage && s.phase.startsWith('已中断');
-  $('extend-box').hidden = Boolean($('snapshot')) || (!paused && (!v || !s.phase.startsWith('已完成')));
-  if (paused) { $('additional').value = s.rounds - stage.start_round; $('controls-count').value = stage.comparison_rounds; }
-  $('extend').textContent = paused ? '恢复中断的实验' : '开始新一轮';
-  $('extend-info').textContent = paused ? '沿用原预算，从断点继续。' : `保留现有 ${all.length} 个方案的记录，在此基础上让 AI 继续尝试新的实现。需要占用本机显卡和模型 API。`;
-  $('provenance').textContent = JSON.stringify({实验: s.id, 契约: stage?.contract || 'T01', 版本: stage?.contract_version, 任务: s.task, 模型: s.model_size, 数据集哈希: s.dataset_sha256?.slice(0, 16), 评测镜像: s.evaluator?.id?.slice(0, 19), 容差: stage?.tolerance}, null, 2);
+
+  // Raw valid measurement line (shows real per-round trajectory)
+  const rawPts = [];
+  rows.forEach((r, i) => {
+    const v = getVal(r);
+    if (Number.isFinite(v) && !['oom','failed','outlier'].includes(r.status)) {
+      rawPts.push(`${xP(i).toFixed(1)},${yP(v).toFixed(1)}`);
+    }
+  });
+  if (rawPts.length > 1) {
+    svg += `<polyline points="${rawPts.join(' ')}" fill="none" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="4 3"/>`;
+  }
+
+  // Cumulative best-so-far frontier line
+  let best = getVal(c.base);
+  const fPts = rows.map((r, i) => {
+    const v = getVal(r);
+    if (Number.isFinite(v) && ['baseline','improved','passed'].includes(r.status)) {
+      best = higherBetter ? Math.max(best, v) : Math.min(best, v);
+    }
+    return [xP(i), yP(best)];
+  });
+  if (fPts.length > 1) {
+    const poly = fPts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+    svg += `<defs><linearGradient id="fg" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#c8102e" stop-opacity=".12"/><stop offset="100%" stop-color="#c8102e" stop-opacity="0"/></linearGradient></defs>`;
+    svg += `<polygon points="${pL},${pT+pH} ${poly} ${fPts[fPts.length-1][0].toFixed(1)},${pT+pH}" fill="url(#fg)"/>`;
+    svg += `<polyline points="${poly}" fill="none" stroke="#c8102e" stroke-width="2.6" stroke-linejoin="round"/>`;
+  }
+
+  // Adaptive X-label stride so 10, 20, or 50+ rounds never overlap
+  const stride = rows.length > 35 ? 5 : rows.length > 18 ? 2 : 1;
+
+  rows.forEach((r, i) => {
+    const cx = xP(i);
+    const v = getVal(r);
+    const isIssue = ['oom','failed','outlier'].includes(r.status);
+    const cy = isIssue ? (pT + pH - 8) : yP(v ?? yMin);
+
+    if (i === 0 || i === rows.length - 1 || i % stride === 0) {
+      svg += `<text x="${cx.toFixed(1)}" y="${H-12}" text-anchor="middle" font-size="11.5" fill="#64748b" font-family="var(--mono)">${esc(r.id==='native'?'base':r.id)}</text>`;
+    }
+
+    if (isIssue) {
+      svg += `<polygon points="${cx},${cy-6} ${cx+6},${cy+5} ${cx-6},${cy+5}" fill="#d97706" stroke="#fff" stroke-width="1.5"/>`;
+    } else if (r.status === 'improved') {
+      svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="6" fill="#c8102e" stroke="#fff" stroke-width="2"/>`;
+      // Label winner + major steps cleanly
+      if (r.id === c.winner.id || rows.length <= 15) {
+        const lbl = m === 'mfu' ? fmt(v, 1) + '%' : fmt(v, 0);
+        svg += `<text x="${cx.toFixed(1)}" y="${(cy-11).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="#c8102e" font-family="var(--mono)">${lbl}</text>`;
+      }
+    } else if (r.status === 'baseline') {
+      svg += `<rect x="${(cx-4.5).toFixed(1)}" y="${(cy-4.5).toFixed(1)}" width="9" height="9" rx="2" fill="#334155" stroke="#fff" stroke-width="1.6"/>`;
+    } else {
+      svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.5" fill="#64748b" stroke="#fff" stroke-width="1.6"/>`;
+    }
+    svg += `<circle class="pt" data-rid="${esc(r.id)}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="13" fill="transparent" style="cursor:pointer"/>`;
+  });
+  svg += `</svg>`;
+  $('lineChart').innerHTML = svg;
+
+  $('lineChart').querySelectorAll('.pt').forEach(el => {
+    const r = rows.find(x => x.id === el.dataset.rid);
+    el.onmousemove = ev => {
+      const v = getVal(r);
+      const valLine = Number.isFinite(v) ? `${fmt(v, m==='mfu'?2:(m==='ms'?1:0))}${unit}` : r.status.toUpperCase();
+      const diffLine = r.diffs.length ? r.diffs.slice(0, 4).join(', ') : '基线';
+      showTip(ev, `<b>${esc(r.id)}</b> (${esc(r.status)})<br>${esc(valLine)} · 显存 ${fmt(r.peak_gib,1)} GiB<br>${esc(diffLine)}`);
+    };
+    el.onmouseleave = hideTip;
+    el.onclick = () => { S.openId = r.id; S.flt = 'all'; switchTab('rounds'); renderTable(c); };
+  });
 }
-async function refresh() {
-  try {
-    const r = await fetch('./data.json' + (selectedRun ? '?run=' + encodeURIComponent(selectedRun) : ''), {cache: 'no-store'}); if (!r.ok) throw new Error(r.status);
-    const s = await r.json(); const rev = s.updated + '/' + Boolean(s.verification); if (rev !== lastUpdate) { lastUpdate = rev; display(s); } $('error').textContent = '';
-    if (s.phase === '已完成' && s.verification) { setTimeout(refresh, 60000); return; }
-  } catch { $('error').textContent = '暂时读不到实验数据。离线查看请打开导出的 report.html。'; }
-  setTimeout(refresh, 8000);
+
+function renderFacts(c) {
+  const st = c.stats;
+  $('factGrid').innerHTML = `
+    <div class="fact"><span>有效通过 / 总轮次</span><strong>${st.passed} / ${st.total_rounds}</strong></div>
+    <div class="fact"><span>刷新最优次数</span><strong>${st.improved} 次</strong></div>
+    <div class="fact"><span>未通过 / OOM 轮次</span><strong>${st.failed_or_oom} 次</strong></div>
+    <div class="fact"><span>API 调用与 Token</span><strong>${fmt(st.total_tokens,0)} tok (${st.total_calls} 次)</strong></div>`;
+  $('bestCfg').textContent = `最优配置（${c.winner.id}）：${c.winner.compact_cfg}`;
 }
-$('extend').addEventListener('click', async () => {
-  if (!current) return;
-  const add = Number($('additional').value), control_rounds = Number($('controls-count').value);
-  if (!Number.isInteger(add) || add < 1 || add > 30 || !Number.isInteger(control_rounds) || control_rounds < 1 || control_rounds > 10) { $('submit-status').textContent = '请检查数字范围'; return; }
-  $('extend').disabled = true;
-  try {
-    const r = await fetch('/continue', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Pretrain-Action': 'continue'}, body: JSON.stringify({source: current.phase.startsWith('已中断') ? current.stage.source : current.id, add, control_rounds})});
-    const result = await r.json(); $('submit-status').textContent = r.ok ? result.message : result.error; if (r.ok) location.assign(result.url);
-  } catch { $('submit-status').textContent = '请求未完成，请查看当前实验状态。'; } finally { $('extend').disabled = false; }
-});
-const snapshot = $('snapshot');
-if (snapshot) display(JSON.parse(snapshot.textContent));
-else {
-  refresh();
-  fetch('./history.json', {cache: 'no-store'}).then(r => r.ok ? r.json() : []).then(list => {
-    if (list.length) $('history').append(document.createTextNode('已归档：'));
-    list.sort((a, b) => (a.id < b.id ? 1 : -1)).forEach(row => { const a = element('a', `Qwen3-${row.model_size || '0.6B'} · ${row.id}（${row.valid}/${row.rounds} 个有效）`); a.href = '/?run=' + encodeURIComponent(row.id); a.style.marginRight = '14px'; $('history').append(a); });
-  }).catch(() => {});
+
+function renderTable(c) {
+  const statusMap = {
+    baseline: ['基线', 'st-base'],
+    improved: ['最优推进', 'st-imp'],
+    passed: ['通过', 'st-ok'],
+    p95_warn: ['P95 波动', 'st-warn'],
+    outlier: ['时延异常', 'st-warn'],
+    oom: ['OOM', 'st-warn'],
+    failed: ['校验未通过', 'st-warn'],
+  };
+  const rows = c.rounds.filter(r => {
+    if (S.flt === 'improved') return r.status === 'improved' || r.status === 'baseline';
+    if (S.flt === 'passed') return ['baseline','improved','passed'].includes(r.status);
+    if (S.flt === 'issue') return ['oom','failed','outlier','p95_warn'].includes(r.status);
+    return true;
+  });
+
+  let html = `<table><thead><tr>
+    <th>轮次</th><th>父代</th><th>相对父代配置变更</th>
+    <th class="num">MFU</th><th class="num">步时 (ms)</th><th class="num">吞吐 (tok/s)</th><th class="num">显存 (GiB)</th><th>状态</th>
+  </tr></thead><tbody>`;
+
+  rows.forEach(r => {
+    const [stLbl, stCls] = statusMap[r.status] || [r.status, 'st-base'];
+    const isOpen = S.openId === r.id;
+    const diffHtml = r.diffs.length
+      ? r.diffs.map(d => `<span class="diff-tag">${esc(d)}</span>`).join('')
+      : '<span style="color:var(--faint)">—</span>';
+    const memTxt = r.peak_gib != null ? (r.reserved_gib ? `${fmt(r.peak_gib,1)} / ${fmt(r.reserved_gib,1)}` : fmt(r.peak_gib,1)) : '—';
+
+    html += `<tr class="data-row ${isOpen?'open':''}" data-rid="${esc(r.id)}">
+      <td style="font-family:var(--mono);font-weight:750">${esc(r.id)}${r.dyn_profiled?' *':''}</td>
+      <td style="font-family:var(--mono);color:var(--muted)">${esc(r.parent)}</td>
+      <td>${diffHtml}</td>
+      <td class="num"><b>${r.mfu_pct!=null?fmt(r.mfu_pct,2)+'%':'—'}</b></td>
+      <td class="num">${fmt(r.step_ms,1)}</td>
+      <td class="num">${fmt(r.tokens_s,0)}</td>
+      <td class="num">${memTxt}</td>
+      <td><span class="st ${stCls}">${stLbl}</span></td>
+    </tr>`;
+
+    if (isOpen) {
+      const sm = r.stage_ms || {};
+      const stageStr = Object.keys(sm).length
+        ? `前向 ${fmt(sm.forward_ms,1)}ms · 反向 ${fmt(sm.backward_ms,1)}ms · 裁剪 ${fmt(sm.clip_ms,1)}ms · 优化器 ${fmt(sm.optimizer_ms,1)}ms`
+        : '无阶段拆分数据';
+      const failStr = (r.failure && Object.keys(r.failure).length)
+        ? `<div><b>失败信息：</b>${esc(JSON.stringify(r.failure))}</div>` : '';
+      html += `<tr class="detail-row"><td colspan="8">
+        <div><b>提案说明：</b>${esc(r.hypothesis || '—')}</div>
+        <div style="margin-top:6px"><b>阶段耗时：</b>${esc(stageStr)} · <b>Token：</b>${fmt(r.tokens_used,0)} · <b>模式：</b>${esc(r.mode)}${r.thinking?' (深度思考)':''}</div>
+        ${failStr}
+        <div style="margin-top:6px;font-family:var(--mono);font-size:12px"><b>完整配置：</b>${esc(r.compact_cfg)}</div>
+      </td></tr>`;
+    }
+  });
+  html += `</tbody></table>`;
+  $('roundTable').innerHTML = html;
+
+  $('roundTable').querySelectorAll('tr.data-row').forEach(tr => tr.onclick = () => {
+    S.openId = (S.openId === tr.dataset.rid) ? null : tr.dataset.rid;
+    renderTable(c);
+  });
 }
-</script></body></html>
+
+function renderProfiler(c) {
+  const ps = c.profiles || [];
+  if (!ps.length) { $('profCard').style.display = 'none'; return; }
+  $('profCard').style.display = 'block';
+  $('profBars').innerHTML = ps.map(p => `
+    <div class="pbar-row">
+      <div class="pbar-top">
+        <span>采样轮次：${esc(p.round)}（MFU ${fmt(p.mfu_pct,2)}%）</span>
+        <span style="color:var(--muted);font-weight:500">计算 ${fmt(p.computing,1)}% · 未掩盖通信 ${fmt(p.comm,1)}% · 空闲 ${fmt(p.free,1)}%</span>
+      </div>
+      <div class="pbar">
+        <div class="pseg" style="width:${p.computing}%;background:#2563eb">${p.computing>14?fmt(p.computing,1)+'%':''}</div>
+        <div class="pseg" style="width:${p.comm}%;background:#c8102e">${p.comm>10?fmt(p.comm,1)+'%':''}</div>
+        <div class="pseg" style="width:${Math.max(0.5,p.free)}%;background:#cbd5e1"></div>
+      </div>
+    </div>`).join('');
+}
+
+function renderVerify(c) {
+  const conf = c.confirmation, lc = c.long_converge;
+
+  if (conf) {
+    const rank0 = (((conf.cand_verdicts || {}).final_state || {}).ranks || [])[0];
+    const alignRow = rank0
+      ? `<tr><td>全量参数对齐 (Step 36)</td><td class="num">—</td><td class="num">cos=${Number(rank0.param_cosine).toFixed(8)}</td><td class="num">L2_rel=${Number(rank0.param_l2_rel).toExponential(2)}</td></tr>`
+      : '';
+    $('holdoutCard').innerHTML = `
+      <div class="card-head">
+        <div>
+          <h2>独立种子 AB/BA 复测（Seed ${esc(conf.seed)}）</h2>
+          <p class="sub">对称交叉顺序 Base1 → Cand1 → Cand2 → Base2 · 验收结论：<b>${conf.confirmed ? '通过' : '未通过'}</b></p>
+        </div>
+      </div>
+      <div class="v-grid">
+        <div class="v-box"><span>综合提速</span><strong style="color:var(--green)">+${fmt(conf.combined_gain_pct,2)}%</strong><em>正序 +${fmt(conf.forward_gain_pct,2)}% / 反序 +${fmt(conf.reverse_gain_pct,2)}%</em></div>
+        <div class="v-box"><span>复测 MFU</span><strong>${fmt(conf.cand_mfu_pct,2)}%</strong><em>基线 ${fmt(conf.base_mfu_pct,2)}%</em></div>
+        <div class="v-box"><span>复测步时</span><strong>${fmt(conf.cand_step_ms,2)} ms</strong><em>基线 ${fmt(conf.base_step_ms,2)} ms</em></div>
+        <div class="v-box"><span>P95 与峰值显存</span><strong>${fmt(conf.cand_p95_ms,1)} ms</strong><em>基线 P95 ${fmt(conf.base_p95_ms,1)} ms · ${fmt(conf.cand_peak_gib,2)} GiB</em></div>
+      </div>
+      <table><thead><tr><th>指标</th><th class="num">基线</th><th class="num">最优候选</th><th class="num">变化 / 校验</th></tr></thead><tbody>
+        <tr><td>稳态步时 (ms)</td><td class="num">${fmt(conf.base_step_ms,2)}</td><td class="num">${fmt(conf.cand_step_ms,2)}</td><td class="num">${fmt((conf.cand_step_ms/conf.base_step_ms-1)*100,2)}%</td></tr>
+        <tr><td>双卡吞吐 (tok/s)</td><td class="num">${fmt(conf.base_tokens_s,1)}</td><td class="num">${fmt(conf.cand_tokens_s,1)}</td><td class="num">+${fmt(conf.combined_gain_pct,2)}%</td></tr>
+        <tr><td>MFU (%)</td><td class="num">${fmt(conf.base_mfu_pct,2)}%</td><td class="num">${fmt(conf.cand_mfu_pct,2)}%</td><td class="num">+${fmt(conf.cand_mfu_pct-conf.base_mfu_pct,2)} pp</td></tr>
+        ${alignRow}
+      </tbody></table>`;
+  } else {
+    $('holdoutCard').innerHTML = `<h2>独立种子 AB/BA 复测</h2><div class="empty">该实验目录未包含 confirmation.json</div>`;
+  }
+
+  if (lc && lc.baseline && lc.candidate) {
+    const bCks = lc.baseline.checkpoints || [], cCks = lc.candidate.checkpoints || [], al = lc.alignment || {};
+    const W = 980, H = 260, pL = 56, pR = 24, pT = 22, pB = 34;
+    const pW = W - pL - pR, pH = H - pT - pB;
+    const vals = [...bCks, ...cCks].map(x => x.loss);
+    const yMin = Math.max(0, Math.min(...vals) - 0.5), yMax = Math.max(...vals) + 0.5;
+    const maxS = Math.max(1, ...bCks.map(x => x.step));
+    const xP = s => pL + (s / maxS) * pW, yP = v => pT + pH - ((v - yMin) / Math.max(1e-6, yMax - yMin)) * pH;
+
+    let svg = `<svg viewBox="0 0 ${W} ${H}">`;
+    for (let k = 0; k <= 4; k++) {
+      const v = yMin + (k / 4) * (yMax - yMin), y = yP(v);
+      svg += `<line x1="${pL}" x2="${W-pR}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#e2e8f0"/>`;
+      svg += `<text x="${pL-10}" y="${(y+4).toFixed(1)}" text-anchor="end" font-size="11.5" fill="#64748b" font-family="var(--mono)">${v.toFixed(1)}</text>`;
+    }
+    for (let s = 0; s <= maxS; s += Math.max(20, Math.round(maxS / 5))) {
+      const st = s === 0 ? 1 : s;
+      svg += `<text x="${xP(st).toFixed(1)}" y="${H-10}" text-anchor="middle" font-size="11.5" fill="#64748b" font-family="var(--mono)">step ${st}</text>`;
+    }
+    svg += `<polyline points="${bCks.map(x=>`${xP(x.step).toFixed(1)},${yP(x.loss).toFixed(1)}`).join(' ')}" fill="none" stroke="#64748b" stroke-width="2.4" stroke-dasharray="6 4"/>`;
+    svg += `<polyline points="${cCks.map(x=>`${xP(x.step).toFixed(1)},${yP(x.loss).toFixed(1)}`).join(' ')}" fill="none" stroke="#c8102e" stroke-width="2.4"/>`;
+    cCks.forEach((cc, i) => {
+      svg += `<circle class="lpt" data-i="${i}" cx="${xP(cc.step).toFixed(1)}" cy="${yP(cc.loss).toFixed(1)}" r="10" fill="transparent" style="cursor:pointer"/>`;
+    });
+    svg += `</svg>`;
+
+    $('convergeCard').innerHTML = `
+      <div class="card-head">
+        <div>
+          <h2>长程收敛对齐（${lc.steps} 步 · Seed ${lc.seed}）</h2>
+          <p class="sub">灰虚线：基线（${fmt(lc.baseline.sustained_step_ms,1)} ms / ${fmt(lc.baseline.sustained_mfu_pct,2)}% MFU）· 红实线：最优候选（${fmt(lc.candidate.sustained_step_ms,1)} ms / ${fmt(lc.candidate.sustained_mfu_pct,2)}% MFU）</p>
+        </div>
+      </div>
+      <div class="v-grid">
+        <div class="v-box"><span>持续提速</span><strong style="color:var(--green)">+${fmt(al.speedup_pct,2)}%</strong><em>${lc.steps} 步稳态中位数</em></div>
+        <div class="v-box"><span>平均 Loss 相对误差</span><strong>${fmt((al.mean_loss_rel_diff||0)*100,3)}%</strong><em>最大 ${fmt((al.max_loss_rel_diff||0)*100,3)}%</em></div>
+        <div class="v-box"><span>终步参数余弦</span><strong>${Number(al.step_final_param_cosine).toFixed(7)}</strong><em>Step ${lc.steps} 全量参数</em></div>
+        <div class="v-box"><span>终步参数 L2 相对误差</span><strong>${Number(al.step_final_param_l2_rel).toExponential(2)}</strong><em>终步 Loss ${fmt(al.base_final_loss,3)} vs ${fmt(al.cand_final_loss,3)}</em></div>
+      </div>
+      <div class="svg-box">${svg}</div>`;
+    $('convergeCard').querySelectorAll('.lpt').forEach(el => {
+      const i = Number(el.dataset.i), bc = bCks[i], cc = cCks[i];
+      const rel = Math.abs(cc.loss - bc.loss) / Math.max(Math.abs(bc.loss), 1e-12) * 100;
+      el.onmousemove = ev => showTip(ev, `<b>Step ${cc.step}</b><br>Base: ${bc.loss.toFixed(5)} (${bc.block_median_ms}ms)<br>Cand: ${cc.loss.toFixed(5)} (${cc.block_median_ms}ms)<br>Rel Diff: ${rel.toFixed(3)}%`);
+      el.onmouseleave = hideTip;
+    });
+  } else {
+    $('convergeCard').innerHTML = `<h2>长程收敛对齐</h2><div class="empty">该实验目录未包含 long_converge.json</div>`;
+  }
+}
+
+function render() {
+  const c = cur();
+  if (!c) return;
+  $('title').textContent = `RSI 迭代验收报告 · ${c.id}`;
+  $('metaLine').textContent = `Batch=${c.config.batch} · GradAccum=${c.config.grad_accum} · Seq=${c.config.seq} · 数据=${c.config.dataset} · 总轮次=${c.stats.total_rounds} · 模型=${c.config.model}`;
+  renderKPIs(c);
+  renderLineChart(c);
+  renderFacts(c);
+  renderTable(c);
+  renderProfiler(c);
+  renderVerify(c);
+}
+
+initUI();
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+{
+  "id": "r10",
+  "program": {
+    "attn": "fa2",
+    "swiglu": true,
+    "chunk_ce": 0,
+    "recompute": 9,
+    "rope": true,
+    "add_rms": true,
+    "ce_mode": "cce_store",
+    "fused_gate_up": true,
+    "fast_clip": true,
+    "f": [
+      1,
+      1,
+      1
+    ],
+    "b": [
+      1,
+      1,
+      1
+    ],
+    "retain": 4,
+    "sum": true,
+    "opt": "npu_fused",
+    "chunks": 1,
+    "rms": true
+  }
+}

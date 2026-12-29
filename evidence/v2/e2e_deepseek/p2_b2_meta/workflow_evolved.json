@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "stall_limit": 2,
+  "escape_rounds": 1,
+  "refine_rounds": 3,
+  "ucb_beta_scale": 0.977,
+  "risk_weight": 0.06,
+  "portfolio_size": 3,
+  "strong_thinking_on_escape": true,
+  "prompt_strategy_hint": "避免微调已饱和的预取深度，优先组合未测过的底层融合算子（rope/add_rms/ce_mode/fused_gate_up/fast_clip）与重计算层数。"
+}

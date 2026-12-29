@@ -1,0 +1,99 @@
+{
+  "seed": 8123,
+  "confirmed": true,
+  "forward_gain_pct": 70.981,
+  "reverse_gain_pct": 76.719,
+  "combined_gain_pct": 73.822,
+  "base_step_ms": 1522.345,
+  "cand_step_ms": 875.805,
+  "base_tokens_s": 5381.43,
+  "cand_tokens_s": 9354.53,
+  "base_mfu_pct": 29.412,
+  "cand_mfu_pct": 51.127,
+  "base_p95_ms": 1804.524,
+  "cand_p95_ms": 1135.261,
+  "cand_peak_gib": 68.695,
+  "cand_cfg": "f=[1, 1, 1] b=[1, 1, 1] retain=4 opt=npu_fused sum=True rms=True attn=fa2 swiglu=True ce_mode=cce_store recompute=9 rope=True add_rms=True fused_gate_up=True fast_clip=True",
+  "cand_tier": "L2",
+  "cand_verdicts": {
+    "tier": "L2",
+    "audit": {
+      "tier": "L2",
+      "steps": 6,
+      "ranks": 2,
+      "max_rel": {
+        "loss": 0.007938819172157371,
+        "grad_norm": 0.030385489933732773,
+        "before": 0.004131865461432144,
+        "after": 0.005306571769370142,
+        "grad": 1.3333333333333333,
+        "m": 1.41250521105917,
+        "v": 0.27409062815780794
+      },
+      "max_abs": {
+        "loss": 0.2514533996582031,
+        "grad_norm": 0.35821473022807737,
+        "before": 7.395446300506592e-05,
+        "after": 7.624924182891846e-05,
+        "grad": 0.000396728515625,
+        "m": 6.222908268682659e-07,
+        "v": 3.685743377168649e-11
+      }
+    },
+    "audit_state": {
+      "tier": "L2",
+      "stage": "audit_step6",
+      "bit_exact": false,
+      "ranks": [
+        {
+          "rank": 0,
+          "isomorphic_global": true,
+          "param_l2_rel": 4.2e-07,
+          "exp_avg_l2_rel": 0.00102336,
+          "exp_avg_sq_l2_rel": 4.598e-05,
+          "param_cosine": 0.99999999,
+          "exp_avg_cosine": 0.9997806
+        },
+        {
+          "rank": 1,
+          "isomorphic_global": true,
+          "param_l2_rel": 4.2e-07,
+          "exp_avg_l2_rel": 0.00102336,
+          "exp_avg_sq_l2_rel": 4.598e-05,
+          "param_cosine": 0.99999999,
+          "exp_avg_cosine": 0.9997806
+        }
+      ]
+    },
+    "final_state": {
+      "tier": "L2",
+      "stage": "final_step36",
+      "bit_exact": false,
+      "ranks": [
+        {
+          "rank": 0,
+          "isomorphic_global": true,
+          "param_l2_rel": 2.06e-06,
+          "exp_avg_l2_rel": 0.0881741,
+          "exp_avg_sq_l2_rel": 0.00402924,
+          "param_cosine": 0.99999998,
+          "exp_avg_cosine": 0.99325314
+        },
+        {
+          "rank": 1,
+          "isomorphic_global": true,
+          "param_l2_rel": 2.06e-06,
+          "exp_avg_l2_rel": 0.0881741,
+          "exp_avg_sq_l2_rel": 0.00402924,
+          "param_cosine": 0.99999998,
+          "exp_avg_cosine": 0.99325314
+        }
+      ]
+    },
+    "windows": {
+      "tier": "L2",
+      "max_window_loss_rel": 0.02041678,
+      "max_window_norm_rel": 0.18387534
+    }
+  }
+}

@@ -95,22 +95,77 @@
 
 ---
 
+## 五（续）、Phase 2 系统能力扩宽与闭环自演化实机验证（2026-12-29，51.7% MFU）
+
+在 Phase 1 基础上继续在 `ascend-rsi-v2` 分支完成了底层算子扩宽、动态 Profiler 闭环、深度思考分级路由、受控 AST 补丁沙箱、外层工作流元演化及静态数据驱动验收报告（仅限双卡 Ascend 950DT + Qwen3-8B）：
+
+### 1. Phase 2 新增框架能力
+- **底层高杠杆算子接口**（`rsi_v2/ops_npu.py` + `rsi_v2/space.py` + `rsi_v2/worker.py`）：
+  - `rope`：`torch_npu.npu_rotary_mul` 融合旋转位置编码（正反向复用缓存 `-sin`）；
+  - `add_rms`：`torch_npu.npu_add_rms_norm` 融合 Attention 残差加与 `post_attention_layernorm`；
+  - `ce_mode`：新增原生双流 Triton Cut Cross-Entropy（`"cce"` 免保存 logits / `"cce_store"` 缓存 logits 消除反向重算），零 `cann_ops_transformer` 权限依赖；
+  - `fused_gate_up`：在 FSDP2 封装前物理合并 `gate_proj` 与 `up_proj` 为 `gate_up_proj`，单次大 GEMM 直接接 `npu_swiglu` 消除每步 `torch.cat` 拷贝；配合 `gates.py` 跨卡全局同构指纹映射（`isomorphic_global=True`），合并与未合并权重布局全量 8.19B 参数校验完全同构；
+  - `fast_clip`：稳态训练步零 D2H `.item()` 同步的批量梯度裁剪；
+  - `recompute` 细粒度扩展至 `(0, 3, 6, 9, 12, 18, 27, 36)`，同步上报 `reserved_gib` 分配器预留水位。
+- **RSI 框架闭环升级**：
+  - **动态 Profiler 闭环**（`rsi_v2/dyn_profile.py`）：跨越 MFU 台阶后自动在热 worker 上补抓 5 步（2 warmup + 3 active）双卡 Level1 Trace，34 秒内完成解析、计算瓶颈迁移差值并自动清理原始 trace，实时更新下一轮 Prompt；
+  - **深度思考分级 + 受控 AST 补丁**（`rsi_v2/llm.py` + `rsi_v2/code_patch.py`）：常规轮次走 `volcengine/deepseek-v4.1-flash`（`thinking=disabled`），停滞/逃逸/重试自动切换深度思考模式（`thinking=enabled`）并开放白名单 AST `mlp_patch`；
+  - **外层工作流元演化**（`rsi_v2/meta_evolve.py`）：基于阶段遥测 $\Psi_t$ 自动演化工作流配置 $W_t \to W_{t+1}$，按单调 Pareto 准则晋升或回退并记录 `workflow_ledger.jsonl`；
+  - **纯静态 JSON 解析验收报告**（`rsi_v2/report_v2.py`）：零手工文案，自动解析单场或批量 `campaign_v2.json` / `confirmation.json` / `long_converge.json` 生成 `report.html` 与 `evidence/v2/index.html`。
+
+### 2. Campaign 3（Phase 2 `p2_b2_meta`：`batch=2` 真实语料，10 轮 / 2 阶段外层元演化）
+完整证据归档于 `evidence/v2/e2e_deepseek/p2_b2_meta/`：
+- **纯 `volcengine/deepseek-v4.1-flash` 自主演化轨迹**（10 轮共 12 次 API 调用、38,137 token、零预置优解）：
+  - 基线（`chunk_ce=512, recompute=18`）：`1,491.71 ms`（`30.02% MFU`，`67.84 / 86.97 GiB`）
+  - `r01`：`1,413.96 ms`（`31.66% MFU`）— 启用 `fa2 + rms + add_rms + rope + swiglu + fused_gate_up + fast_clip`
+  - `r02`：`1,012.43 ms`（`44.22% MFU`）— 叠加 `f/b=[1,1,1] + sum=True` → **触发动态 Profiler #1**（回报 `Computing 86.3% (+27.8pp)`、`Unoverlapped Comm 13.7% (-27.3pp)`）
+  - `r03`：**`892.98 ms`（`50.14% MFU`，首次突破 50%）** — 结合动态画像自主叠加 `ce_mode=cce + opt=npu_fused` → **触发动态 Profiler #2**（回报 `Unoverlapped Comm` 反弹 `+1.87pp` 至 `15.56%`）
+  - `r04`：**`889.98 ms`（`50.31% MFU`）** — 针对通信反弹加上 `retain=2`
+  - `r06`：**`883.87 ms`（`50.66% MFU`）** — 下探 `recompute=9`（`66.83 / 85.66 GiB`）
+  - `r08`：**`870.66 ms`（`51.42% MFU`）** — 切换 `ce_mode=cce_store` 缓存 logits 消除反向重算（`67.98 / 86.81 GiB`）
+  - `r09`：探测 `cce_store + recompute=6` 触及 `91.75 GiB` 显存墙 OOM，`ResidentWorkerManager` 自动拉起新 worker 恢复
+  - `r10`：**`865.37 ms`（`51.74% MFU`，`9,467 tok/s`，`+72.31%`）** — 保持 `recompute=9` 并将 `retain` 增至 `4`（`68.70 / 87.54 GiB`）；外层元演化触发 Pareto 晋升（`50.31% → 51.74%`）
+- **独立种子 `8123` AB/BA Holdout 复测（正式通过，`confirmation.json`）**：
+
+| 指标 | 基线（`batch=2`） | DeepSeek `r10` 方案 | 变化 / 校验 |
+| --- | ---: | ---: | --- |
+| 稳态步时 | 1,522.35 ms | **875.81 ms** | **-42.47%** |
+| 双卡吞吐 | 5,381.4 tok/s | **9,354.5 tok/s** | **+73.82%**（正序 +70.98% / 反序 +76.72%） |
+| MFU | 29.41% | **51.13%** | **+21.72 pp**（相对原生 `batch=1` 20.12% 提升 **2.54×**） |
+| P95 步时 / 峰值显存 | 1,804.5 ms / 67.84 GiB | **1,135.3 ms / 68.70 GiB** | P95 降 37.1%，显存安全 |
+| 全量 8.19B 参数同构校验（Step 36） | — | `param_cosine = 0.99999998`，`param_l2_rel = 2.06e-6` | **PASS（L2 同构）** |
+
+- **200 步真实语料长程收敛对齐（`seed=8123`，`long_converge.md` / `long_converge.json`）**：
+  - 连续 200 步稳态中位数：`1,494.27 ms`（`29.96% MFU`）→ **`866.25 ms`（`51.69% MFU`，`9,456.8 tok/s`，持续提速 `+72.50%`）**，峰值显存全程稳定 `68.70 GiB` 无泄漏；
+  - Loss 轨迹高度重合：全 200 步平均相对误差 **`1.45%`**（最大 `3.18%`），第 200 步终值 **`3.45600` vs `3.46647`**（差 `0.30%`）；
+  - 第 200 步全量 8.19B 参数全局同构对齐：**`param_cosine = 0.99999518`**，**`param_l2_rel = 7.16e-5`**。
+
+---
+
 ## 六、运行与离线验证命令
 
 ### 本地离线单元测试（无需 NPU 或密钥）
 ```bash
-OPENRSI_ROOT=../OpenRSI python3 -B -m unittest test_rsi_v2 test_infra8 test_fast_ab test_adaptive_ab test_profile_pair
+OPENRSI_ROOT=../OpenRSI python3 -B -m unittest test_rsi_v2 test_infra8 test_fast_ab test_adaptive_ab test_profile_pair test_cold_ab test_long_ab
 ```
 
-### 在 `a5411` 上提交纯 DeepSeek 自主演化（带换种子 8123 AB/BA 独立复测）
+### 生成纯静态数据驱动验收报告
 ```bash
-npu-run submit 2 --minutes 28 -- bash -lc '
-  cd ~/ascend_rsi/rsi_v2 && source ascend/a5411.sh
+# 单场实验验收报告
+python3 -m rsi_v2.report_v2 --campaign evidence/v2/e2e_deepseek/p2_b2_meta
+# 扫描目录下全部实验并生成多场次切换页面
+python3 -m rsi_v2.report_v2 --scan evidence/v2 --out evidence/v2/index.html --sync-site
+```
+
+### 在 `a5411` 上提交纯 DeepSeek 自主演化（带动态 Profiler、两阶段元演化与换种子 8123 复测）
+```bash
+npu-run submit 2 --minutes 25 -- bash -lc '
+  cd ~/ascend_rsi/rsi_v2 && source ascend/env.sh
   python3 -B -m rsi_v2.run_v2 \
     --out /data/h30085347/rsi_v2_runs/my_run \
     --initial runs/evo-init/7123.pt \
     --holdout-initial runs/evo-init/8123.pt \
-    --rounds 6 --batch 2 --grad-accum 1 --windows 2 --dataset corpus \
+    --rounds 10 --meta-stages 2 --batch 2 --grad-accum 1 --windows 2 --dataset corpus \
     --profile-dir /data/h30085347/rsi_v2_trace/out_d20/candidate \
     --bank /data/h30085347/rsi_v2_runs/bank.jsonl \
     --fast-model volcengine/deepseek-v4.1-flash
