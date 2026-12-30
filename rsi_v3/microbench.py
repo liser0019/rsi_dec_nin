@@ -299,7 +299,10 @@ def run_kernel_microbench(
         if scope == "loss":
             fn = getattr(cand, "lm_head_loss", None)
             if not callable(fn):
-                return {"ok": True, "skipped": True, "reason": "no top-level lm_head_loss defined"}
+                raise ValueError(
+                    "scope=loss requires defining top-level `lm_head_loss(hidden_states, weight, targets) -> scalar_loss` "
+                    "for 5s microbench verification (do not hide loss logic only inside compute_loss)"
+                )
 
             # Realistic BF16 shape: 512 tokens x 4096 hidden x 16384 vocab (fits in <0.5s)
             gen = torch.Generator(device="cpu").manual_seed(1024)

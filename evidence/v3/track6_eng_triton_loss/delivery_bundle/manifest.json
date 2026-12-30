@@ -1,0 +1,84 @@
+{
+  "version": "rsi-v3-delivery-bundle-1",
+  "source_campaign": "rsi-v3-code-evolution-2",
+  "winner_node": {
+    "id": "r03",
+    "mfu_pct": 50.429,
+    "step_ms": 887.857,
+    "tokens_s": 9226.71,
+    "peak_gib": 70.046,
+    "triton_kernels": [
+      "_adamw_1d_kernel",
+      "_adamw_1d_multi_kernel"
+    ],
+    "rationale": "前两轮 lm_head_loss 微基准失败源于 Triton 在线 logsumexp 的 -inf rescale 与 3D 输入/反向梯度形状处理。本轮改为数值稳健的纯 PyTorch 分块 Cut Cross-Entropy：按词表块计算 BF16 logits→FP32 在线 logsumexp（用 where 屏蔽首块 -inf），反向以 FP32 dlogits 精确回传 dhidden/dweight，彻底避免全量 FP32 logits 峰值与 grad_checkpoint 重算，同时保留已通过验证的 Triton AdamW 核。"
+  },
+  "environment": {
+    "device": "Ascend950DT_9582",
+    "cann": "9.2.1",
+    "torch": "2.10.0+cpu",
+    "torch_npu": "2.10.0.post7",
+    "triton": "3.6.0",
+    "transformers": "5.19.0",
+    "cube_cores": 32,
+    "memory_gib": 91.75,
+    "peak_tflops_per_card": 432.0,
+    "env_fingerprint": "715b8d402623fbb1"
+  },
+  "config": {
+    "rounds": 4,
+    "meta_stages": 2,
+    "world_size": 2,
+    "batch": 2,
+    "grad_accum": 1,
+    "seq": 2048,
+    "dataset": "corpus",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "thinking": false,
+    "scope": "loss",
+    "probe": true,
+    "microbench": true,
+    "async_prefetch": true,
+    "seed_code": "/data/h30085347/rsi_v3_runs/track4_kernel_triton/candidates/r08.py",
+    "memory_limit_gib": 91.75
+  },
+  "cost_accounting": {
+    "world_size": 2,
+    "npu_card_hours_total": 0.1501,
+    "npu_card_hours_productive": 0.133,
+    "npu_card_hours_failed": 0.0,
+    "productive_npu_share_pct": 88.59,
+    "npu_eval_s_total": 239.43,
+    "npu_profile_s": 30.84,
+    "llm_wall_s_total": 86.13,
+    "async_overlap_saved_s": 6.68,
+    "tokens_total": 82356,
+    "tokens_failed": 65196,
+    "microbench_catches": 2,
+    "probe_catches": 0,
+    "sandbox_rejects": 0,
+    "resumed_sessions": 1,
+    "card_hours_per_1pp_mfu": 1.43,
+    "tokens_per_1pp_mfu": 784343
+  },
+  "verifications": {
+    "holdout_confirmed": false,
+    "long_converge_passed": false,
+    "checkpoint_gate_passed": false,
+    "canonical_hf_strict_load": false
+  },
+  "artifacts": {
+    "optimization.patch": {
+      "sha256": "8826a128710eb3a5e7fc018b84907f2428e0c9b467ca24ba09f60b384ce112ca",
+      "bytes": 24282
+    },
+    "ascend_rsi_plugin.py": {
+      "sha256": "d9825ea308600eb529bca563a5da05538625e4e3ad856be339dd681bd76e9c67",
+      "bytes": 24318
+    },
+    "reproduce.sh": {
+      "sha256": "efa1c9003831524cdd578948a540e432b98f9e70fad8ebf20f5852839dbf2403",
+      "bytes": 651
+    }
+  }
+}

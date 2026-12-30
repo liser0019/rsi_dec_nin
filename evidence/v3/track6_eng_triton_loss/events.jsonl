@@ -1,0 +1,18 @@
+{"eval_wall_s": 91.34, "event": "node_eval", "mfu_pct": 50.324, "node_id": "seed", "op_type": "seed", "status": "baseline", "step_ms": 889.71, "tokens_used": 0, "ts": 1798621092.441}
+{"event": "dyn_profile", "round": "seed", "ts": 1798621123.278, "wall_s": 30.84}
+{"event": "llm_call", "tokens": 8833, "ts": 1798621132.472, "wall_s": 9.167}
+{"event": "llm_call", "tokens": 7625, "ts": 1798621145.767, "wall_s": 8.243}
+{"event": "llm_call", "tokens": 7442, "ts": 1798621155.824, "wall_s": 7.616}
+{"event": "llm_call", "tokens": 7363, "ts": 1798621165.312, "wall_s": 7.044}
+{"eval_wall_s": 0.0, "event": "node_eval", "node_id": "r01", "op_type": "scoped_loss", "status": "microbench_failed", "tokens_used": 31263, "ts": 1798621166.968}
+{"event": "llm_call", "tokens": 9220, "ts": 1798621177.419, "wall_s": 10.443}
+{"event": "llm_call", "tokens": 8286, "ts": 1798621188.486, "wall_s": 9.627}
+{"event": "llm_call", "tokens": 8375, "ts": 1798621199.324, "wall_s": 9.38}
+{"event": "llm_call", "tokens": 8052, "ts": 1798621209.692, "wall_s": 8.925}
+{"eval_wall_s": 0.0, "event": "node_eval", "node_id": "r02", "op_type": "scoped_loss", "status": "microbench_failed", "tokens_used": 33933, "ts": 1798621214.557}
+{"event": "campaign_resumed", "restored_nodes": 3, "start_round": 3, "ts": 1798621234.454}
+{"event": "llm_call", "tokens": 8901, "ts": 1798621243.461, "wall_s": 9.0}
+{"event": "llm_call", "tokens": 8259, "ts": 1798621293.221, "wall_s": 6.681}
+{"eval_wall_s": 89.46, "event": "node_eval", "mfu_pct": 50.429, "node_id": "r03", "op_type": "scoped_loss", "status": "passed", "step_ms": 887.857, "tokens_used": 8901, "ts": 1798621376.017}
+{"event": "async_overlap", "round": 4, "saved_s": 6.68, "ts": 1798621376.021}
+{"eval_wall_s": 58.63, "event": "node_eval", "mfu_pct": 50.382, "node_id": "r04", "op_type": "scoped_loss", "status": "passed", "step_ms": 888.681, "tokens_used": 8259, "ts": 1798621436.692}

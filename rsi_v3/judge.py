@@ -1,11 +1,11 @@
 """Immutable anti-hacking verification judge for open-ended LLM-authored training/kernel code.
 
-Evaluates arbitrary Python / torch_npu / Triton-Ascend candidates against the immutable plain baseline:
-- Exact total parameter count & 2-rank sharding preservation
-- Exact optimizer hyperparameter lock (lr=3e-4, betas=(0.9,0.95), wd=0.1, eps=1e-8)
+Standalone (zero legacy rsi_v2/ascend/evolve imports) and parameterized for N-rank workloads:
+- Exact total parameter count & N-rank sharding preservation
+- Exact optimizer hyperparameter lock (lr, betas, wd, eps from TaskSpec)
 - Exact batch_hash & token-count verification
 - CPU double-precision AdamW replay on 18 sampled coordinates across 6 distinct layers (steps 1..6)
-- Layout-invariant global 8.19B parameter norm + canonical non-merged projection cosine (>=0.9999)
+- Layout-invariant global parameter norm + canonical non-merged projection cosine (>=0.9999)
 - Steady-window mean-loss alignment + non-degenerate gradient norm + P95 latency guard
 """
 from __future__ import annotations
@@ -16,10 +16,10 @@ import statistics
 from pathlib import Path
 from typing import Any
 
-from ascend import checks
-from evolve import read
-from rsi_v2.gates import L2_BOUNDS, compare_windows_tiered, cosine_similarity
-from rsi_v2.sol import compute_mfu_and_sol, qwen3_flops_per_token
+from rsi_v3.gates import L2_BOUNDS, check_audit_rows, compare_windows_l2, cosine_similarity
+from rsi_v3.io_utils import read_json
+from rsi_v3.sol_metrics import compute_mfu_and_sol, model_flops_per_token
+from rsi_v3.task_spec import TaskSpec, infer_peak_tflops
 
 EXPECTED_LR = 3e-4
 EXPECTED_BETAS = (0.9, 0.95)
@@ -39,8 +39,13 @@ def verify_model_and_optimizer_contract(
     opt: Any,
     *,
     expected_nparams: int,
+    world_size: int = 2,
+    lr: float = EXPECTED_LR,
+    betas: tuple[float, float] = EXPECTED_BETAS,
+    eps: float = EXPECTED_EPS,
+    wd: float = EXPECTED_WD,
 ) -> int:
-    """Verify candidate setup_model preserved exact parameter count, 2-rank sharding, and AdamW hparams."""
+    """Verify candidate setup_model preserved exact parameter count, N-rank sharding, and AdamW hparams."""
     local_params = []
     shard_size = 0
     for p in model.parameters():
@@ -50,23 +55,25 @@ def verify_model_and_optimizer_contract(
         shard_size += lp.numel()
         local_params.append(p)
 
-    if shard_size * 2 != expected_nparams:
-        raise ValueError(f"contract violation: sharded params {shard_size}*2 != expected {expected_nparams}")
+    if shard_size * world_size != expected_nparams:
+        raise ValueError(
+            f"contract violation: sharded params {shard_size}*{world_size} != expected {expected_nparams}"
+        )
 
     opt_params = []
     for g in getattr(opt, "param_groups", []):
-        if not math.isclose(float(g.get("lr", -1)), EXPECTED_LR, rel_tol=1e-7, abs_tol=1e-12):
-            raise ValueError(f"contract violation: optimizer lr={g.get('lr')} != {EXPECTED_LR}")
-        betas = tuple(float(b) for b in g.get("betas", ()))
-        if len(betas) != 2 or not (
-            math.isclose(betas[0], EXPECTED_BETAS[0], rel_tol=1e-7)
-            and math.isclose(betas[1], EXPECTED_BETAS[1], rel_tol=1e-7)
+        if not math.isclose(float(g.get("lr", -1)), lr, rel_tol=1e-7, abs_tol=1e-12):
+            raise ValueError(f"contract violation: optimizer lr={g.get('lr')} != {lr}")
+        got_betas = tuple(float(b) for b in g.get("betas", ()))
+        if len(got_betas) != 2 or not (
+            math.isclose(got_betas[0], betas[0], rel_tol=1e-7)
+            and math.isclose(got_betas[1], betas[1], rel_tol=1e-7)
         ):
-            raise ValueError(f"contract violation: optimizer betas={betas} != {EXPECTED_BETAS}")
-        if not math.isclose(float(g.get("weight_decay", -1)), EXPECTED_WD, rel_tol=1e-7):
-            raise ValueError(f"contract violation: optimizer weight_decay={g.get('weight_decay')} != {EXPECTED_WD}")
-        if not math.isclose(float(g.get("eps", -1)), EXPECTED_EPS, rel_tol=1e-6):
-            raise ValueError(f"contract violation: optimizer eps={g.get('eps')} != {EXPECTED_EPS}")
+            raise ValueError(f"contract violation: optimizer betas={got_betas} != {betas}")
+        if not math.isclose(float(g.get("weight_decay", -1)), wd, rel_tol=1e-7):
+            raise ValueError(f"contract violation: optimizer weight_decay={g.get('weight_decay')} != {wd}")
+        if not math.isclose(float(g.get("eps", -1)), eps, rel_tol=1e-6):
+            raise ValueError(f"contract violation: optimizer eps={g.get('eps')} != {eps}")
         opt_params.extend(g.get("params", []))
 
     if len(opt_params) != len(local_params):
@@ -77,7 +84,6 @@ def verify_model_and_optimizer_contract(
 def coordinates_v3(model: Any):
     """Select 6 audit coordinates across early/mid/late layers, invariant to gate_up or qkv merges."""
     tail = "embed_tokens.weight" if model.model.config.tie_word_embeddings else "lm_head.weight"
-    # Always-present unmerged anchors across layers 0, 3, 5, 7 + lm_head (never affected by gate_up or qkv merges!)
     preferred = (
         ("layers.0.self_attn.o_proj.weight",),
         ("layers.3.self_attn.o_proj.weight",),
@@ -98,7 +104,7 @@ def coordinates_v3(model: Any):
             if hit:
                 break
         if hit is None:
-            raise ValueError(f"contract violation: missing required Qwen3 parameter matching {group}")
+            raise ValueError(f"contract violation: missing required parameter matching {group}")
         name, p = hit
         lp = p.detach().to_local().flatten() if hasattr(p, "to_local") else p.detach().flatten()
         size = lp.numel()
@@ -137,14 +143,7 @@ def observe_v3(points: list[Any], opt: Any, before: bool) -> dict[str, dict[str,
 
 
 def compute_state_fingerprint_v3(model: Any, opt: Any, *, rank: int, proj_dim: int = 64) -> dict[str, Any]:
-    """Layout-invariant global 8.19B parameter & AdamW state fingerprint across both ranks.
-
-    - Global L2 norms sum over ALL 8,190,735,360 parameters regardless of any weight merges/splits.
-    - Sparse 64-D canonical projection anchors on structural invariant tensors across every layer
-      (o_proj, down_proj, input_layernorm, post_attention_layernorm, q_norm, k_norm, norm,
-      embed_tokens, lm_head) so ANY legitimate weight merge (gate_up_proj, w13, qkv_proj, etc.)
-      aligns to cosine >= 0.99999 against the unmerged plain baseline without naming restrictions.
-    """
+    """Layout-invariant global parameter & AdamW state fingerprint across all ranks."""
     import torch
     import torch.distributed as dist
 
@@ -179,71 +178,81 @@ def compute_state_fingerprint_v3(model: Any, opt: Any, *, rank: int, proj_dim: i
             vl = _local_flat(s["exp_avg_sq"])
             if device is None:
                 device = pl.device
-
             param_sq += float(pl.float().pow(2).sum().item())
             m_sq += float(ml.float().pow(2).sum().item())
             v_sq += float(vl.float().pow(2).sum().item())
 
-            if not any(name.endswith(sfx) for sfx in anchor_suffixes):
-                continue
-            sn = pl.numel()
-            if sn <= 0:
-                continue
-            key = f"{name}#r{rank}"
-            for k, pos in enumerate((0, sn // 3, (2 * sn) // 3, sn - 1)):
-                bucket, sign = _fp_bucket_and_sign(key, k, proj_dim)
-                proj_p[bucket] += sign * float(pl[pos].item())
-                proj_m[bucket] += sign * float(ml[pos].item())
+            if any(name.endswith(sfx) for sfx in anchor_suffixes):
+                n = pl.numel()
+                if n > 0:
+                    positions = (0, n // 3, (2 * n) // 3, n - 1)
+                    for k, pos in enumerate(positions):
+                        bucket, sign = _fp_bucket_and_sign(f"{name}:{rank}", k, proj_dim)
+                        proj_p[bucket] += sign * float(pl[pos].item())
+                        proj_m[bucket] += sign * float(ml[pos].item())
 
-    g_p_sq, g_m_sq, g_v_sq = param_sq, m_sq, v_sq
-    g_pp, g_pm = list(proj_p), list(proj_m)
-    if dist.is_available() and dist.is_initialized() and device is not None:
-        buf = torch.tensor([param_sq, m_sq, v_sq, *proj_p, *proj_m], device=device, dtype=torch.float64)
-        dist.all_reduce(buf, op=dist.ReduceOp.SUM)
-        vals = buf.tolist()
-        g_p_sq, g_m_sq, g_v_sq = vals[0], vals[1], vals[2]
-        g_pp = vals[3 : 3 + proj_dim]
-        g_pm = vals[3 + proj_dim : 3 + 2 * proj_dim]
+        if dist.is_available() and dist.is_initialized() and device is not None:
+            vec = torch.tensor([param_sq, m_sq, v_sq, *proj_p, *proj_m], device=device, dtype=torch.float64)
+            dist.all_reduce(vec, op=dist.ReduceOp.SUM)
+            vals = vec.tolist()
+            param_sq, m_sq, v_sq = vals[0], vals[1], vals[2]
+            proj_p = vals[3 : 3 + proj_dim]
+            proj_m = vals[3 + proj_dim : 3 + 2 * proj_dim]
 
     return {
         "steps": sorted(step_set),
-        "global_param_l2": math.sqrt(max(0.0, g_p_sq)),
-        "global_exp_avg_l2": math.sqrt(max(0.0, g_m_sq)),
-        "global_exp_avg_sq_l2": math.sqrt(max(0.0, g_v_sq)),
-        "global_proj_param": [round(x, 8) for x in g_pp],
-        "global_proj_exp_avg": [round(x, 8) for x in g_pm],
+        "global_param_l2": round(math.sqrt(max(param_sq, 0.0)), 8),
+        "global_exp_avg_l2": round(math.sqrt(max(m_sq, 0.0)), 8),
+        "global_exp_avg_sq_l2": round(math.sqrt(max(v_sq, 0.0)), 8),
+        "global_proj_param": [round(x, 8) for x in proj_p],
+        "global_proj_exp_avg": [round(x, 8) for x in proj_m],
     }
 
 
-def compare_audit_v3(reference: list[dict[str, Any]], actual: list[dict[str, Any]]) -> dict[str, Any]:
-    """Verify full 2-rank audit trajectory (exact batch_hash, CPU double-precision AdamW replay, BF16 bounds)."""
+def compare_audit_v3(
+    reference_rows: list[dict[str, Any]],
+    actual_rows: list[dict[str, Any]],
+    *,
+    world_size: int = 2,
+    spec: TaskSpec | None = None,
+) -> dict[str, Any]:
+    """Compare N-rank audit trajectories with mandatory CPU FP64 AdamW replay + BF16-safe bounds."""
+    if not reference_rows or not actual_rows:
+        raise ValueError("missing audit rows")
+    steps = len(actual_rows) // world_size
+    tokens = reference_rows[0]["tokens"]
+    kw = (
+        dict(lr=spec.lr, betas=spec.betas, eps=spec.eps, wd=spec.weight_decay, max_norm=spec.max_grad_norm)
+        if spec is not None
+        else {}
+    )
+    lhs, _ = check_audit_rows(reference_rows[: steps * world_size], steps=steps, tokens=tokens, world_size=world_size, **kw)
+    rhs, _ = check_audit_rows(actual_rows, steps=steps, tokens=tokens, world_size=world_size, **kw)
     cfg = L2_BOUNDS
-    steps = len(reference) // 2
-    tokens = reference[0]["tokens"]
-    lhs, _ = checks._check(reference, steps, tokens)
-    rhs, _ = checks._check(actual, steps, tokens)
 
-    worst_rel = {k: 0.0 for k in ("loss", "grad_norm", "before", "after", "grad", "m", "v")}
-    worst_abs = {k: 0.0 for k in worst_rel}
+    worst_rel = 0.0
+    worst_abs = 0.0
 
-    def check_val(a_v: float, b_v: float, key: str, rtol: float, atol: float, where: str) -> None:
-        err = abs(a_v - b_v)
-        rel = err / max(abs(a_v), abs(b_v), 1e-12)
-        worst_abs[key] = max(worst_abs[key], err)
-        worst_rel[key] = max(worst_rel[key], rel)
-        if not math.isclose(a_v, b_v, rel_tol=rtol, abs_tol=atol):
+    def check_val(ref_v: float, act_v: float, label: str, rtol: float, atol: float, where: str) -> None:
+        nonlocal worst_rel, worst_abs
+        diff = abs(act_v - ref_v)
+        rel = diff / max(abs(ref_v), 1e-12)
+        if diff > max(atol, rtol * abs(ref_v)):
             raise ValueError(
-                f"[v3-judge] {where}: {key} differs by abs={err:.5g} rel={rel:.5g} "
+                f"[v3-judge] {where}: {label} differs by abs={diff:.5g} rel={rel:.5g} "
                 f"(limits rel={rtol}, abs={atol})"
             )
+        worst_rel = max(worst_rel, rel)
+        worst_abs = max(worst_abs, diff)
 
-    for (rank, step), (a_row, a_samples) in lhs.items():
-        b_row, b_samples = rhs[rank, step]
+    for key, (a_row, a_samples) in lhs.items():
+        rank, step = key
+        b_row, b_samples = rhs[key]
         where = f"rank={rank} step={step}"
         if a_row["batch_hash"] != b_row["batch_hash"]:
-            raise ValueError(f"[v3-judge] {where}: batch_hash differs")
-        if a_samples.keys() != b_samples.keys():
-            raise ValueError(f"[v3-judge] {where}: audit coordinate keys mismatch")
+            raise ValueError(f"[v3-judge] {where}: batch_hash mismatch")
+        if set(a_samples.keys()) != set(b_samples.keys()):
+            raise ValueError(f"[v3-judge] {where}: sampled anchor coordinates changed")
 
         l_rel = cfg["loss_rel"] if step <= 3 else cfg["late_loss_rel"]
         l_abs = cfg["loss_abs"] if step <= 3 else cfg["late_loss_abs"]
@@ -261,7 +270,7 @@ def compare_audit_v3(reference: list[dict[str, Any]], actual: list[dict[str, Any
             check_val(sr["m"], sa["m"], "m", cfg["moment_rel"], cfg["moment_abs"], at)
             check_val(sr["v"], sa["v"], "v", cfg["moment_rel"], cfg["moment_abs"], at)
 
-    return {"steps": steps, "ranks": 2, "max_rel": worst_rel, "max_abs": worst_abs}
+    return {"steps": steps, "ranks": world_size, "max_rel": worst_rel, "max_abs": worst_abs}
 
 
 def compare_state_v3(ref_fp: dict[str, Any], act_fp: dict[str, Any], *, stage_label: str) -> dict[str, Any]:
@@ -287,13 +296,28 @@ def compare_state_v3(ref_fp: dict[str, Any], act_fp: dict[str, Any], *, stage_la
     }
 
 
-def evaluate_code_run(run_dir: Path, *, reference: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Offline evaluation of a dual-rank rsi_v3.harness output directory."""
-    ranks = [read(run_dir / f"rank{r}.json") for r in (0, 1)]
-    if ranks[0]["times"] != ranks[1]["times"]:
-        raise ValueError("[v3-judge] ranks disagree on synchronized timing windows")
-    if ranks[0]["nparams"] != ranks[1]["nparams"]:
-        raise ValueError("[v3-judge] ranks disagree on parameter count")
+def evaluate_code_run(
+    run_dir: Path,
+    *,
+    reference: dict[str, Any] | None = None,
+    world_size: int | None = None,
+    spec: TaskSpec | None = None,
+) -> dict[str, Any]:
+    """Offline evaluation of an N-rank rsi_v3.harness output directory."""
+    if world_size is None:
+        rank_files = sorted(run_dir.glob("rank*.json"), key=lambda p: int(p.stem.replace("rank", "")))
+        if not rank_files:
+            raise FileNotFoundError(f"no rank*.json found in {run_dir}")
+        ranks = [read_json(p) for p in rank_files]
+        world_size = len(ranks)
+    else:
+        ranks = [read_json(run_dir / f"rank{r}.json") for r in range(world_size)]
+
+    for r in range(1, world_size):
+        if ranks[0]["times"] != ranks[r]["times"]:
+            raise ValueError("[v3-judge] ranks disagree on synchronized timing windows")
+        if ranks[0]["nparams"] != ranks[r]["nparams"]:
+            raise ValueError("[v3-judge] ranks disagree on parameter count")
 
     actual_audit = [row for r in ranks for row in r["audit"]]
     times = ranks[0]["times"]
@@ -304,10 +328,10 @@ def evaluate_code_run(run_dir: Path, *, reference: dict[str, Any] | None = None)
     if reference is not None:
         if ranks[0]["nparams"] != reference["info"]["nparams"]:
             raise ValueError(f"[v3-judge] nparams changed: {ranks[0]['nparams']} != {reference['info']['nparams']}")
-        verdicts["audit"] = compare_audit_v3(reference["rows"], actual_audit)
+        verdicts["audit"] = compare_audit_v3(reference["rows"], actual_audit, world_size=world_size, spec=spec)
         verdicts["audit_state"] = compare_state_v3(reference["audit_fp"], audit_fp, stage_label="audit_step6")
         verdicts["final_state"] = compare_state_v3(reference["final_fp"], final_fp, stage_label="final_step")
-        verdicts["windows"] = compare_windows_tiered(reference["times"], times, tier="L2")
+        verdicts["windows"] = compare_windows_l2(reference["times"], times)
 
     steady_ms = statistics.median(w["steady_ms"] for w in times)
     all_samples = sorted(s for w in times for s in w["step_ms"])
@@ -317,12 +341,19 @@ def evaluate_code_run(run_dir: Path, *, reference: dict[str, Any] | None = None)
     reserved_gib = max(float(w.get("reserved_gib", 0.0)) for w in times)
 
     work = ranks[0]["work"]
-    global_tokens = 2 * int(work["batch"]) * int(work.get("grad_accum", 1)) * int(work["seq"])
-    fpt = qwen3_flops_per_token(work=work, nparams=ranks[0]["nparams"])
+    ws = int(work.get("world_size", world_size))
+    global_tokens = ws * int(work["batch"]) * int(work.get("grad_accum", 1)) * int(work["seq"])
+    fpt = model_flops_per_token(work=work, nparams=ranks[0]["nparams"])
+    peak_tf = (
+        spec.peak_tflops_per_card
+        if spec is not None
+        else infer_peak_tflops(str(ranks[0].get("device", "")))
+    )
     sol = compute_mfu_and_sol(
         step_ms=steady_ms,
         global_tokens_per_step=global_tokens,
-        world_size=2,
+        world_size=ws,
+        peak_tflops_per_card=peak_tf,
         flops_per_token=fpt,
     )
 

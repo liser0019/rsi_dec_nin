@@ -53,12 +53,19 @@ class CodeNode:
     error: dict[str, Any] = field(default_factory=dict)
     tokens_used: int = 0
     elapsed_s: float = 0.0
+    eval_wall_s: float = 0.0
+    stage: int = 0
     thinking_enabled: bool = True
     meta_version: int = 0
     dyn_profiled: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> "CodeNode":
+        valid = {k: raw[k] for k in cls.__dataclass_fields__ if k in raw}
+        return cls(**valid)
 
 
 class CodeArchive:
@@ -80,11 +87,49 @@ class CodeArchive:
     def has_code(self, code: str) -> bool:
         return code_sha256(code) in self._seen_shas
 
+    def has_sha(self, sha: str) -> bool:
+        return sha in self._seen_shas
+
     def passing_nodes(self) -> list[CodeNode]:
         return [
             n for n in self.nodes
             if n.score is not None and n.status in ("baseline", "improved", "passed")
         ]
+
+    def valid_nodes(self) -> list[CodeNode]:
+        return self.passing_nodes()
+
+    def sample_parent(self, rng: random.Random) -> CodeNode:
+        _, parents = self.select_parents(crossover_prob=0.0, seed=rng.randint(0, 10**9))
+        return parents[0]
+
+    def sample_crossover_pair(self, rng: random.Random) -> tuple[CodeNode, CodeNode]:
+        _, parents = self.select_parents(crossover_prob=1.0, seed=rng.randint(0, 10**9))
+        if len(parents) >= 2:
+            return parents[0], parents[1]
+        p = parents[0]
+        return p, p
+
+    def compact_history(self, max_rows: int = 12) -> str:
+        lines: list[str] = []
+        for n in self.nodes[-max_rows:]:
+            if n.status in ("baseline", "improved", "passed"):
+                tk = n.ast_meta.get("triton_kernels", [])
+                lines.append(
+                    f"- {n.id} ({n.op_type}, {n.status}): {n.mfu_pct}% MFU, {n.step_ms}ms, "
+                    f"peak={n.peak_gib}GiB, triton={tk} | {n.rationale[:90]}"
+                )
+            else:
+                msg = str((n.error or {}).get("message", ""))[:100]
+                lines.append(f"- {n.id} ({n.op_type}, {n.status}): ERR={msg} | {n.rationale[:70]}")
+        return "\n".join(lines) if lines else "（尚无历史节点）"
+
+    @classmethod
+    def from_list(cls, rows: list[dict[str, Any]]) -> "CodeArchive":
+        arc = cls()
+        for r in rows:
+            arc.add(CodeNode.from_dict(r))
+        return arc
 
     def best_node(self) -> CodeNode:
         passing = self.passing_nodes()

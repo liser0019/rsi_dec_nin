@@ -1,4 +1,8 @@
 {
+  "version": "rsi-v3-memory-2",
+  "env_fingerprints": {
+    "Ascend950DT_9582|cann9.2.1|torch2.10": "715b8d402623fbb1"
+  },
   "platform_lessons": {
     "Ascend950DT_9582|cann9.2.1|torch2.10": [
       {
@@ -18,12 +22,15 @@
         "symptom": "contract violation: missing gradient on model.model.layers.7.post_attention_layernorm.weight"
       },
       {
-        "hits": 7,
+        "hits": 11,
         "kind": "verify_failed",
         "resolution": "根因是 _FusedAddRMSNorm 反向把 grad_summed 直接加到 dx 上，但该 autograd.Function 返回的 summed 同时被用作下一段残差（residual + mlp_out 路径），导致残差梯度被重复计入、梯度范数偏差 21%。修复为：summed 只作为残差载体返回（不参与求导，用 detach 语义），反向仅对 x 与 residual 各返回一次 dx，并保留原 gate/up 分离权重（DTensor 安全）与其余融合优化。",
         "sig": "verify_failed:[v#-judge] rank=# step=#: grad_norm differs by abs=# rel=# (limits rel=#, abs=#)",
         "source": "track1_scratch:r04",
-        "symptom": "[v3-judge] rank=0 step=1: grad_norm differs by abs=5.4138 rel=0.21468 (limits rel=0.05, abs=0.05)"
+        "symptom": "[v3-judge] rank=0 step=1: grad_norm differs by abs=5.4138 rel=0.21468 (limits rel=0.05, abs=0.05)",
+        "last_verified_at": 1798619108.7,
+        "needs_reverify": false,
+        "env_fingerprint": "715b8d402623fbb1"
       },
       {
         "hits": 3,
@@ -34,12 +41,15 @@
         "symptom": "rank=0 step=2 model.model.layers.0.self_attn.o_proj.weight[0]: AdamW after error 4.9621e-05 > 4.3119e-09"
       },
       {
-        "hits": 2,
+        "hits": 4,
         "kind": "verify_failed",
         "resolution": "根因是 _patch_layer_residual 中把 post_attention_layernorm 的输入误写成 attn_out（漏掉了 residual 相加），导致每层残差流断裂、loss 与参考实现偏差 6%。修复为：先做 residual+attn_out 的加法，再对和做 RMSNorm（等价于原 Qwen3 语义），并保留 gate_up_proj 物理合并、融合 RoPE/SwiGLU/AdamW 等全部优化。",
         "sig": "verify_failed:[v#-judge] rank=# step=#: loss differs by abs=# rel=# (limits rel=#, abs=#)",
         "source": "track2_from_r09:r02->r02_fix1",
-        "symptom": "[v3-judge] rank=0 step=5: loss differs by abs=1.4818 rel=0.061289 (limits rel=0.05, abs=0.05)"
+        "symptom": "[v3-judge] rank=0 step=5: loss differs by abs=1.4818 rel=0.061289 (limits rel=0.05, abs=0.05)",
+        "last_verified_at": 1798619108.7,
+        "needs_reverify": false,
+        "env_fingerprint": "715b8d402623fbb1"
       },
       {
         "hits": 2,
@@ -80,17 +90,30 @@
         "sig": "probe_failed:[probe] missing gradient on anchor parameter model.model.layers.#.self_attn.o_proj.",
         "source": "track5_ga2_16k:r01->r01_fix1",
         "symptom": "[probe] missing gradient on anchor parameter model.model.layers.0.self_attn.o_proj.weight"
+      },
+      {
+        "sig": "verify_failed:[errno #] no such file or directory: '/data/h#/rsi_v#_runs/track#_eng_triton_loss/",
+        "kind": "verify_failed",
+        "symptom": "[Errno 2] No such file or directory: '/data/h30085347/rsi_v3_runs/track6_eng_triton_loss/r03/rank0.json'",
+        "resolution": "",
+        "source": "track6_eng_triton_loss:r03",
+        "hits": 4,
+        "created_at": 1798619108.7,
+        "last_verified_at": 1798619108.7,
+        "success_count": 0,
+        "fail_count": 0,
+        "needs_reverify": false,
+        "env_fingerprint": "715b8d402623fbb1"
       }
     ]
   },
-  "version": "rsi-v3-memory-1",
   "workload_buckets": {
     "Ascend950DT_9582|cann9.2.1|qwen3-8b|b2_ga1_s2048": {
       "best_mfu_pct": 50.445,
       "best_step_ms": 887.567,
       "peak_gib": 70.046,
       "reserved_gib": 89.594,
-      "runs": 4,
+      "runs": 10,
       "source": "track4_kernel_triton:r08",
       "strategy": {
         "crossover_prob": 0.2,
@@ -103,7 +126,8 @@
       "triton_kernels": [
         "_adamw_1d_kernel",
         "_adamw_1d_multi_kernel"
-      ]
+      ],
+      "last_verified_at": 1798621445.1
     },
     "Ascend950DT_9582|cann9.2.1|qwen3-8b|b2_ga2_s2048": {
       "best_mfu_pct": 46.325,

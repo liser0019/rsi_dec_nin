@@ -270,7 +270,7 @@ def compute_loss(model, x, y):
             self.assertIsNone(q_other["same_workload_frontier"])
 
         card = build_platform_api_card(batch=1, grad_accum=2, seq=4096)
-        self.assertIn("batch=1, grad_accum=2, seq=4096 (每步双卡 16,384 tokens)", card)
+        self.assertIn("batch=1, grad_accum=2, seq=4096 (每步全局 16,384 tokens)", card)
         self.assertIn("禁止在反向中途提前执行", card)
 
     def test_probe_exception_classification_and_long_converge_report(self):
@@ -298,6 +298,227 @@ def compute_loss(model, x, y):
             self.assertIsNotNone(parsed["long_converge"])
             html = render_v3_html([parsed])
             self.assertIn("真实语料长程收敛复核", html)
+
+    def test_rsi_v3_zero_legacy_imports(self):
+        import ast
+
+        v3_root = Path(__file__).resolve().parent / "rsi_v3"
+        legacy = {"rsi_v2", "ascend", "evolve"}
+        violations = []
+        for p in sorted(v3_root.rglob("*.py")):
+            tree = ast.parse(p.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for a in node.names:
+                        if a.name.split(".")[0] in legacy:
+                            violations.append((p.name, a.name))
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    if node.module.split(".")[0] in legacy:
+                        violations.append((p.name, node.module))
+        self.assertEqual(violations, [])
+
+    def test_task_spec_yaml_and_doctor_noise_calibration(self):
+        from rsi_v3.gates import calibrate_cluster_noise
+        from rsi_v3.task_spec import detect_environment, load_task_spec
+
+        yaml_path = Path(__file__).resolve().parent / "rsi_v3" / "tasks" / "qwen3_8b_2npu.yaml"
+        spec = load_task_spec(yaml_path)
+        self.assertEqual(spec.name, "qwen3_8b_2npu")
+        self.assertEqual(spec.layers, 36)
+        self.assertIsInstance(spec.lr, float)
+        self.assertAlmostEqual(spec.lr, 3e-4)
+        self.assertAlmostEqual(spec.eps, 1e-8)
+        self.assertEqual(spec.global_tokens_per_step, 8192)
+
+        env = detect_environment(device_hint="Ascend950DT_9582", torch_hint="2.10.0")
+        self.assertEqual(env["peak_tflops_per_card"], 432.0)
+        self.assertEqual(len(env["env_fingerprint"]), 16)
+
+        quiet = calibrate_cluster_noise([888.0, 888.2, 887.9, 888.1, 888.3, 888.0])
+        noisy = calibrate_cluster_noise([850.0, 910.0, 870.0, 930.0, 860.0, 920.0])
+        self.assertLess(quiet["adaptive_gain_floor_pct"], noisy["adaptive_gain_floor_pct"])
+        self.assertGreaterEqual(quiet["adaptive_gain_floor_pct"], 0.15)
+        self.assertLessEqual(noisy["adaptive_gain_floor_pct"], 2.0)
+
+    def test_crash_safe_ledger_cost_accounting_and_resume(self):
+        from rsi_v3.ledger import CampaignLedger, load_campaign_checkpoint, save_campaign_checkpoint
+
+        with tempfile.TemporaryDirectory() as td:
+            od = Path(td)
+            led = CampaignLedger(od, world_size=2)
+            led.record_event("node_eval", {"node_id": "seed", "op_type": "seed", "status": "baseline", "eval_wall_s": 60.0, "tokens_used": 0})
+            led.record_event("node_eval", {"node_id": "r01", "op_type": "mutate", "status": "probe_failed", "eval_wall_s": 5.0, "tokens_used": 12000})
+            led.record_event("node_eval", {"node_id": "r01_fix1", "op_type": "repair", "status": "improved", "eval_wall_s": 55.0, "tokens_used": 10000})
+            led.record_event("async_overlap", {"round": 2, "saved_s": 14.5})
+            led.record_event("llm_call", {"wall_s": 22.0, "tokens": 22000})
+
+            cost = led.cost_summary(base_mfu_pct=30.0, best_mfu_pct=50.0)
+            self.assertEqual(cost["probe_catches"], 1)
+            self.assertAlmostEqual(cost["async_overlap_saved_s"], 14.5)
+            self.assertGreater(cost["productive_npu_share_pct"], 90.0)
+            self.assertIsNotNone(cost["card_hours_per_1pp_mfu"])
+
+            # Simulate crash & reload from JSONL + checkpoint
+            save_campaign_checkpoint(od, {"nodes": [{"id": "seed", "parent_ids": [], "op_type": "seed", "code_file": "candidates/seed.py", "code_sha256": "abc", "ast_meta": {}, "status": "baseline", "score": 1.0, "mfu_pct": 30.0}]})
+            ckpt = load_campaign_checkpoint(od)
+            self.assertIsNotNone(ckpt)
+            arc = CodeArchive.from_list(ckpt["nodes"])
+            self.assertEqual(arc.best_node().id, "seed")
+            led2 = CampaignLedger(od, world_size=2)
+            rows = led2.load_existing()
+            self.assertEqual(len(rows), 5)
+            self.assertEqual(led2.stats["resumed_sessions"], 1)
+            self.assertAlmostEqual(led2.stats["async_overlap_saved_s"], 14.5)
+
+    def test_drift_aware_experience_memory_decay_and_eviction(self):
+        with tempfile.TemporaryDirectory() as td:
+            mpath = Path(td) / "exp_drift.json"
+            mem = ExperienceMemory(mpath, ttl_days=10.0)
+            pk = platform_bucket_key(device="Ascend950DT", cann="9.2.1", torch_ver="2.10")
+            wk = workload_bucket_key(device="Ascend950DT", cann="9.2.1", model="qwen3-8b", batch=2, grad_accum=1, seq=2048)
+
+            # Initialize env fingerprint & add two lessons
+            d0 = mem.check_drift(pk, current_env_fp="fp_v1")
+            self.assertFalse(d0["drifted"])
+            mem.add_platform_lesson(pk, kind="runtime_error", symptom="old stale bug", resolution="old fix", source="s1", now_ts=1_000.0)
+            mem.add_platform_lesson(pk, kind="runtime_error", symptom="fresh verified bug", resolution="good fix", source="s2", now_ts=1_000_000.0)
+
+            # Simulate silent environment drift (same bucket string, different env_fingerprint!)
+            d1 = mem.check_drift(pk, current_env_fp="fp_v2")
+            self.assertTrue(d1["drifted"])
+            self.assertEqual(d1["flagged_lessons"], 2)
+
+            # Prune at t = 1_000_000 + 100s -> old lesson (age > 10 days) is evicted, fresh kept!
+            pruned = mem.prune_stale_lessons(pk, now_ts=1_000_100.0)
+            self.assertEqual(pruned, 1)
+            q = mem.query(pk, wk, now_ts=1_000_100.0)
+            self.assertEqual(len(q["platform_lessons"]), 1)
+            self.assertTrue(q["platform_lessons"][0]["needs_reverify"])
+
+            # Repeated failures also evict a bad lesson
+            sig = q["platform_lessons"][0]["sig"]
+            for _ in range(4):
+                mem.record_lesson_outcome(pk, sig, succeeded=False, now_ts=1_000_200.0)
+            self.assertEqual(mem.prune_stale_lessons(pk, now_ts=1_000_300.0), 1)
+
+    def test_canonical_hf_unmerge_and_delivery_bundle_export(self):
+        from rsi_v3.checkpoint_gate import map_canonical_moments_to_candidate, unmerge_to_canonical_hf_state_dict
+        from rsi_v3.exporter import export_delivery_bundle
+
+        class _FakeTensor:
+            def __init__(self, rows):
+                self._rows = list(rows)
+                self.shape = (len(self._rows), len(self._rows[0]))
+            def __getitem__(self, sl):
+                return _FakeTensor(self._rows[sl])
+            def contiguous(self):
+                return self
+
+        def _fake_cat(tensors, dim=0):
+            rows = []
+            for t in tensors:
+                rows.extend(t._rows)
+            return _FakeTensor(rows)
+
+        # Tiny Qwen3 shape: num_heads=4, num_kv_heads=2, head_dim=2 -> q=8, k=4, v=4 (qkv=16), gate_up=12
+        merged_sd = {
+            "model.model.layers.0.self_attn.qkv_proj.weight": _FakeTensor([[i] for i in range(16)]),
+            "model.model.layers.0.mlp.gate_up_proj.weight": _FakeTensor([[100 + i] for i in range(12)]),
+            "model.model.norm.weight": _FakeTensor([[1.0]]),
+        }
+        canon, rules = unmerge_to_canonical_hf_state_dict(merged_sd, num_heads=4, num_kv_heads=2, head_dim=2)
+        self.assertEqual(set(rules), {"qkv_proj->q_proj+k_proj+v_proj", "gate_up_proj->gate_proj+up_proj"})
+        self.assertEqual(canon["model.layers.0.self_attn.q_proj.weight"].shape, (8, 1))
+        self.assertEqual(canon["model.layers.0.self_attn.k_proj.weight"].shape, (4, 1))
+        self.assertEqual(canon["model.layers.0.self_attn.v_proj.weight"].shape, (4, 1))
+        self.assertEqual(canon["model.layers.0.mlp.gate_proj.weight"].shape, (6, 1))
+        self.assertEqual(canon["model.layers.0.mlp.up_proj.weight"].shape, (6, 1))
+
+        remapped = map_canonical_moments_to_candidate(canon, list(merged_sd.keys()), concat_fn=_fake_cat)
+        self.assertEqual(remapped["model.model.layers.0.self_attn.qkv_proj.weight"]._rows, merged_sd["model.model.layers.0.self_attn.qkv_proj.weight"]._rows)
+        self.assertEqual(remapped["model.model.layers.0.mlp.gate_up_proj.weight"]._rows, merged_sd["model.model.layers.0.mlp.gate_up_proj.weight"]._rows)
+
+        # Test delivery bundle export & checkpoint_gate report rendering
+        with tempfile.TemporaryDirectory() as td:
+            base_p = Path(td) / "base.py"
+            best_p = Path(td) / "best.py"
+            base_p.write_text("def setup_model(): return 1\n", encoding="utf-8")
+            best_p.write_text("def setup_model(): return 2\n", encoding="utf-8")
+            camp = {
+                "version": "rsi-v3-code-evolution-2",
+                "config": {"world_size": 2, "batch": 2, "grad_accum": 1, "seq": 2048, "dataset": "corpus"},
+                "cost_accounting": {"npu_card_hours_total": 0.5, "productive_npu_share_pct": 80.0, "async_overlap_saved_s": 25.0},
+                "doctor": {"adaptive_gain_floor_pct": 0.25},
+                "nodes": [{"id": "r01", "status": "improved", "score": 1.6, "mfu_pct": 50.5, "step_ms": 885.0, "tokens_s": 9250.0, "peak_gib": 70.0, "ast_meta": {"triton_kernels": ["_k"]}, "rationale": "ok"}],
+            }
+            cg = {"code": "best.py", "save_step": 4, "resume_step": 5, "canonical_hf_strict_load": True, "unmerge_rules": rules, "ref_next_loss": 8.0, "resumed_next_loss": 8.0, "loss_rel_diff": 0.0, "ref_next_grad_norm": 5.0, "resumed_next_grad_norm": 5.0, "grad_norm_rel_diff": 0.0, "post_resume_param_cosine": 1.0, "post_resume_param_l2_rel": 0.0, "passed": True}
+            bdir = export_delivery_bundle(out_dir=Path(td) / "bundle", base_code=base_p, best_code=best_p, campaign=camp, checkpoint_gate=cg)
+            self.assertTrue((bdir / "optimization.patch").is_file())
+            self.assertTrue((bdir / "ascend_rsi_plugin.py").is_file())
+            self.assertTrue((bdir / "reproduce.sh").is_file())
+            manifest = json.loads((bdir / "manifest.json").read_text(encoding="utf-8"))
+            self.assertTrue(manifest["verifications"]["checkpoint_gate_passed"])
+            self.assertIn("export_canonical_hf_state_dict", (bdir / "ascend_rsi_plugin.py").read_text(encoding="utf-8"))
+
+            cdir = Path(td) / "camp_cg"
+            (cdir / "candidates").mkdir(parents=True)
+            (cdir / "candidates/r01.py").write_text("def setup_model(): return 2\n", encoding="utf-8")
+            camp["nodes"][0]["code_file"] = "candidates/r01.py"
+            (cdir / "campaign_v3.json").write_text(json.dumps(camp), encoding="utf-8")
+            (cdir / "checkpoint_gate.json").write_text(json.dumps(cg), encoding="utf-8")
+            parsed = parse_v3_dir(cdir)
+            html = render_v3_html([parsed])
+            self.assertIn("Checkpoint 保存恢复与 HF 权重兼容门禁", html)
+            self.assertIn("异步重叠节省", html)
+
+    def test_orchestrator_scoped_synthesis_and_dead_end_ban(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from rsi_v3.orchestrator import RSIv3Orchestrator
+        from rsi_v3.task_spec import TaskSpec
+
+        with tempfile.TemporaryDirectory() as td:
+            args = SimpleNamespace(
+                out=Path(td), rounds=3, meta_stages=1, max_repairs=1, scope="loss",
+                microbench=True, max_mb_repairs=2, probe=True, async_prefetch=True,
+                profile_baseline=False, profile_dir=None, trace_tmp_dir=None, max_dyn_profiles=1,
+                max_wall_minutes=0.0, memory_file=None, resume=False, holdout_initial=None,
+                export_bundle=None, corpus=None, task=None, dyn_profile=False,
+                seed_code=Path("rsi_v3/seeds/plain_baseline.py"), initial=Path("init.pt"),
+                model="volcengine/deepseek-v4.1-flash", thinking=False,
+            )
+            orch = RSIv3Orchestrator(args, TaskSpec())
+            parent_src = Path("rsi_v3/seeds/plain_baseline.py").read_text(encoding="utf-8")
+            pnode = CodeNode(
+                id="seed", parent_ids=[], op_type="seed", code_file="candidates/seed.py",
+                code_sha256=code_sha256(parent_src), ast_meta={}, status="baseline",
+                score=1.0, step_ms=1500.0, mfu_pct=30.0, peak_gib=68.0, reserved_gib=85.0,
+            )
+            orch.archive.add(pnode)
+            fake_reply = json.dumps({
+                "rationale": "triton loss test",
+                "code": (
+                    "import triton\nimport triton.language as tl\n"
+                    "@triton.jit\ndef _t_loss(p): pass\n"
+                    "def lm_head_loss(h, w, y): return (h.sum() + w.sum() + y.sum())\n"
+                    "def compute_loss(model, x, y): return model(input_ids=x).logits\n"
+                ),
+            })
+            with patch("rsi_v3.orchestrator.chat_completion", return_value=(fake_reply, {"total_tokens": 123})):
+                prop = orch._synthesize_candidate(
+                    round_idx=1, r_scope="loss", parent=pnode, parent_code=parent_src, op_type="scoped_loss",
+                )
+            self.assertIsNotNone(prop)
+            self.assertIn("def _t_loss(", prop["full_code"])
+            self.assertIn("def setup_model(", prop["full_code"])
+
+            # Verify dead-end ban activates after 2 consecutive identical failures
+            orch._record_failure_pattern("probe_failed", "q_norm cosine -0.16 on layer 32")
+            self.assertEqual(len(orch.banned_patterns), 0)
+            orch._record_failure_pattern("probe_failed", "q_norm cosine -0.48 on layer 19")
+            self.assertEqual(len(orch.banned_patterns), 1)
+            orch._reset_failure_streak()
+            self.assertEqual(orch._consec_fail_count, 0)
 
 
 if __name__ == "__main__":

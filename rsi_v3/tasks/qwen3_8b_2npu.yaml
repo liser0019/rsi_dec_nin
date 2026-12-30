@@ -1,0 +1,46 @@
+# Declarative Task Contract for Ascend RSI v3 (Qwen3-8B on 2x Ascend 950DT)
+name: qwen3_8b_2npu
+
+model:
+  model_name: qwen3-8b
+  model_family: qwen3
+  layers: 36
+  hidden_size: 4096
+  intermediate_size: 12288
+  vocab_size: 151936
+  heads: 32
+  kv_heads: 8
+  head_dim: 128
+  tied: false
+  attention: sdpa
+  max_position_embeddings: 40960
+  rope_theta: 1000000.0
+  rms_norm_eps: 1e-6
+
+workload:
+  world_size: 2
+  batch: 2
+  grad_accum: 1
+  seq: 2048
+  seed: 7123
+  holdout_seed: 8123
+  windows: 1
+  steps: 11
+  warmup: 3
+  dataset: corpus
+
+optimizer:
+  lr: 3e-4
+  beta1: 0.9
+  beta2: 0.95
+  eps: 1e-8
+  weight_decay: 0.1
+  max_grad_norm: 1.0
+
+hardware:
+  peak_tflops_per_card: 432.0
+
+paths:
+  seed_code: rsi_v3/seeds/plain_baseline.py
+  initial_checkpoint: runs/evo-init/7123.pt
+  holdout_checkpoint: runs/evo-init/8123.pt

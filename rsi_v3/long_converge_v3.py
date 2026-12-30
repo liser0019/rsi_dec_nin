@@ -17,13 +17,13 @@ import time
 from pathlib import Path
 from typing import Any
 
-from ascend.worker import model_config
-from evolve import read, write
-from rsi_v2.sol import compute_mfu_and_sol, qwen3_flops_per_token
-from rsi_v2.worker import build_batches, make_workload
+from rsi_v3.gates import cosine_similarity
+from rsi_v3.io_utils import read_json as read, write_json as write
 from rsi_v3.judge import compute_state_fingerprint_v3, verify_model_and_optimizer_contract
 from rsi_v3.sandbox import load_candidate_module
-from rsi_v2.gates import cosine_similarity
+from rsi_v3.sol_metrics import compute_mfu_and_sol, model_flops_per_token as qwen3_flops_per_token
+from rsi_v3.task_spec import TaskSpec, build_hf_model_config
+from rsi_v3.workload import build_batches
 
 
 def _run_long_arm(
@@ -293,7 +293,8 @@ def main() -> None:
         dist.all_reduce(_p)
         torch.accelerator.synchronize()
 
-        work = make_workload(
+        spec = TaskSpec(
+            world_size=int(os.environ.get("WORLD_SIZE", "2")),
             batch=args.batch,
             grad_accum=args.grad_accum,
             seq=args.seq,
@@ -302,8 +303,9 @@ def main() -> None:
             warmup=args.warmup,
             dataset=args.dataset,
         )
+        work = spec.to_work_dict()
         set_seed(args.seed, set_deterministic=True)
-        cfg_model = model_config(work, large=True)
+        cfg_model = build_hf_model_config(work)
         initial = torch.load(args.initial, weights_only=True, mmap=True, map_location="cpu")
         initial_weights = initial["weights"]
         batches, data_meta = build_batches(work, length=args.steps + 2, rank=rank, device=device, corpus_path=args.corpus)

@@ -1,0 +1,107 @@
+{
+  "step_trace_ms": {
+    "Computing": 720.872,
+    "Communication": 709.944,
+    "Communication(Not Overlapped)": 162.727,
+    "Free": 1.934
+  },
+  "wall_shares_pct": {
+    "computing_pct": 81.41,
+    "unoverlapped_comm_pct": 18.38,
+    "free_host_bubble_pct": 0.22
+  },
+  "top_ops_ms": [
+    {
+      "op": "MatMulV3",
+      "ms": 668.039
+    },
+    {
+      "op": "ApplyAdamW",
+      "ms": 48.973
+    },
+    {
+      "op": "ForeachCopy",
+      "ms": 41.703
+    },
+    {
+      "op": "Add",
+      "ms": 40.158
+    },
+    {
+      "op": "Transpose",
+      "ms": 28.042
+    },
+    {
+      "op": "FlashAttentionScoreGrad",
+      "ms": 27.84
+    },
+    {
+      "op": "ChunkCat",
+      "ms": 24.499
+    },
+    {
+      "op": "SplitV",
+      "ms": 24.102
+    },
+    {
+      "op": "Muls",
+      "ms": 16.896
+    },
+    {
+      "op": "Mul",
+      "ms": 14.007
+    }
+  ],
+  "top_non_matmul_ops_ms": [
+    {
+      "op": "ApplyAdamW",
+      "ms": 48.973
+    },
+    {
+      "op": "ForeachCopy",
+      "ms": 41.703
+    },
+    {
+      "op": "Add",
+      "ms": 40.158
+    },
+    {
+      "op": "Transpose",
+      "ms": 28.042
+    },
+    {
+      "op": "FlashAttentionScoreGrad",
+      "ms": 27.84
+    },
+    {
+      "op": "ChunkCat",
+      "ms": 24.499
+    },
+    {
+      "op": "SplitV",
+      "ms": 24.102
+    },
+    {
+      "op": "Muls",
+      "ms": 16.896
+    },
+    {
+      "op": "Mul",
+      "ms": 14.007
+    },
+    {
+      "op": "FlashAttentionScore",
+      "ms": 12.046
+    }
+  ],
+  "comm_ops_ms": [
+    {
+      "op": "HcclLaunchAicpuKernel",
+      "ms": 5.695
+    }
+  ],
+  "captured_at_round": "seed",
+  "captured_score": 1.0,
+  "captured_mfu_pct": 50.324,
+  "trigger_reason": "baseline_seed_profile"
+}

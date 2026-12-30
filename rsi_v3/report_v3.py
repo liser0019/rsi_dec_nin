@@ -57,6 +57,7 @@ def parse_v3_dir(camp_dir: Path) -> dict[str, Any] | None:
 
     confirm = camp.get("holdout_confirmation") or _read_json(camp_dir / "confirmation.json")
     long_conv = _read_json(camp_dir / "long_converge.json")
+    ckpt_gate = camp.get("checkpoint_gate") or _read_json(camp_dir / "checkpoint_gate.json")
 
     cands = [n for n in nodes if n.get("status") != "baseline"]
     repairs = [n for n in cands if n.get("op_type") == "repair"]
@@ -102,6 +103,9 @@ def parse_v3_dir(camp_dir: Path) -> dict[str, Any] | None:
         "meta_evolution": camp.get("meta_evolution") or [],
         "confirmation": confirm,
         "long_converge": long_conv,
+        "checkpoint_gate": ckpt_gate,
+        "cost_accounting": camp.get("cost_accounting") or {},
+        "doctor": camp.get("doctor") or {},
     }
 
 
@@ -266,6 +270,7 @@ tr.detail-row td{background:var(--soft);padding:16px}
   <section class="view" id="tab-verify">
     <div class="card" id="holdoutCard"></div>
     <div class="card" id="longCard" style="display:none"></div>
+    <div class="card" id="ckptCard" style="display:none"></div>
     <div class="card">
       <div class="card-head">
         <div>
@@ -403,13 +408,16 @@ function renderChart(c) {
 }
 
 function renderFacts(c) {
-  const s = c.stats;
+  const s = c.stats, cost = c.cost_accounting || {}, doc = c.doctor || {};
+  const extra = cost.npu_card_hours_total != null ? `
+    <div class="fact"><span>NPU 消耗（有效占比）</span><strong>${fmt(cost.npu_card_hours_total,3)} 卡·时 (${fmt(cost.productive_npu_share_pct,0)}%)</strong></div>
+    <div class="fact"><span>异步重叠节省 / 噪声下限</span><strong>${fmt(cost.async_overlap_saved_s||0,1)}s / +${fmt(doc.adaptive_gain_floor_pct||0.15,2)}%</strong></div>` : '';
   $('factGrid').innerHTML = `
     <div class="fact"><span>有效通过 / 总节点</span><strong>${s.passed} / ${s.total_nodes}</strong></div>
     <div class="fact"><span>刷新最优次数</span><strong>${s.improved} 次</strong></div>
     <div class="fact"><span>自修复成功 / 尝试</span><strong>${s.repairs_ok} / ${s.repairs}</strong></div>
     <div class="fact"><span>含 Triton 算子节点</span><strong>${s.triton_nodes} 个</strong></div>
-    <div class="fact"><span>总 Token 消耗</span><strong>${fmt(s.total_tokens,0)}</strong></div>`;
+    <div class="fact"><span>总 Token 消耗</span><strong>${fmt(s.total_tokens,0)}</strong></div>${extra}`;
 }
 
 function renderTable(c) {
@@ -506,6 +514,20 @@ function renderVerify(c) {
       <div class="tbl-wrap"><table><thead><tr><th class="num">Step</th><th class="num">基线 Loss</th><th class="num">候选 Loss</th><th class="num">相对差</th><th class="num">基线 ms</th><th class="num">候选 ms</th><th class="num">峰值 GiB</th></tr></thead><tbody>${ckRows}</tbody></table></div>`;
   } else {
     $('longCard').style.display = 'none';
+  }
+  const cg = c.checkpoint_gate;
+  if (cg) {
+    $('ckptCard').style.display = 'block';
+    $('ckptCard').innerHTML = `
+      <div class="card-head"><div><h2>Checkpoint 保存恢复与 HF 权重兼容门禁</h2><p class="sub">${esc(cg.code)} · Step ${cg.save_step} 保存 → 新进程 Step ${cg.resume_step} 续训 · 结论：<b>${cg.passed?'通过':'未通过'}</b></p></div></div>
+      <div class="v-grid">
+        <div class="v-box"><span>标准 HF strict 加载</span><strong style="color:${cg.canonical_hf_strict_load?'var(--green)':'var(--red)'}">${cg.canonical_hf_strict_load?'通过':'失败'}</strong><em>反合并: ${esc((cg.unmerge_rules||[]).join(', ')||'无')}</em></div>
+        <div class="v-box"><span>续训步 Loss 相对差</span><strong>${Number(cg.loss_rel_diff||0).toExponential(2)}</strong><em>${fmt(cg.ref_next_loss,5)} vs ${fmt(cg.resumed_next_loss,5)}</em></div>
+        <div class="v-box"><span>续训步梯度范数差</span><strong>${Number(cg.grad_norm_rel_diff||0).toExponential(2)}</strong><em>${fmt(cg.ref_next_grad_norm,4)} vs ${fmt(cg.resumed_next_grad_norm,4)}</em></div>
+        <div class="v-box"><span>续训后全量参数余弦</span><strong>${Number(cg.post_resume_param_cosine||0).toFixed(8)}</strong><em>L2_rel=${Number(cg.post_resume_param_l2_rel||0).toExponential(2)}</em></div>
+      </div>`;
+  } else {
+    $('ckptCard').style.display = 'none';
   }
   $('winCodeTitle').textContent = `最优候选完整源码（${c.winner.id} · ${c.winner.code_file}）`;
   $('winCodePre').textContent = c.winner_code || '（未找到源码文件）';

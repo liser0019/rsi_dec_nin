@@ -1,0 +1,53 @@
+{
+  "version": "rsi-v3-delivery-bundle-1",
+  "source_campaign": "rsi-v3-code",
+  "winner_node": {
+    "id": "r08",
+    "mfu_pct": 50.445,
+    "step_ms": 887.567,
+    "tokens_s": 9229.72,
+    "peak_gib": 70.046,
+    "triton_kernels": [
+      "_adamw_1d_kernel",
+      "_adamw_1d_multi_kernel"
+    ],
+    "rationale": "r06_fix1 的 1D 参数逐张量 Triton 启动（300+ 小张量 × 4 次 contiguous/data_ptr 检查）与 2D 参数逐张量 npu_apply_adam_w 调用是 clip_step 62.8ms 的主要来源；本次改为：1) 用 torch._foreach_norm 一次拿到所有梯度范数并融合裁剪（已具备），2) 对 1D 参数按 dtype 分组，用单次 Triton 融合核以「多段偏移表」方式在一条 kernel 内更新全部 1D 参数（避免逐张量 launch 与 host 同步，且不引入任何额外全量 buffer，零显存增量），3) 2D 参数仍走原生 npu_apply_adam_w 但按 dtype 批量组织、跳过无 grad 参数，4) 用 torch._foreach_add_ 批量推进 step 计数，消除逐张量 state['step'].add_(1) 的碎片算子。"
+  },
+  "environment": {},
+  "config": {
+    "rounds": 8,
+    "meta_stages": 2,
+    "batch": 2,
+    "grad_accum": 1,
+    "seq": 2048,
+    "dataset": "corpus",
+    "model": "volcengine/deepseek-v4.1-flash",
+    "thinking": false,
+    "scope": "auto",
+    "probe": true,
+    "microbench": true,
+    "seed_code": "/data/h30085347/rsi_v3_runs/track3_frontier/candidates/r06.py",
+    "memory_limit_gib": 91.75
+  },
+  "cost_accounting": {},
+  "verifications": {
+    "holdout_confirmed": false,
+    "long_converge_passed": true,
+    "checkpoint_gate_passed": true,
+    "canonical_hf_strict_load": true
+  },
+  "artifacts": {
+    "optimization.patch": {
+      "sha256": "4abf3901c5bb1d67e183aa635833aaacef7f03287aedec2c82dcc1714b169c17",
+      "bytes": 21046
+    },
+    "ascend_rsi_plugin.py": {
+      "sha256": "4690545b0b199c155812c444363b0d532582153a1007a689179eaf80ddee3e14",
+      "bytes": 21170
+    },
+    "reproduce.sh": {
+      "sha256": "efa1c9003831524cdd578948a540e432b98f9e70fad8ebf20f5852839dbf2403",
+      "bytes": 651
+    }
+  }
+}

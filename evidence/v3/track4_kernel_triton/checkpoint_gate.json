@@ -1,0 +1,25 @@
+{
+  "version": "rsi-v3-checkpoint-gate-1",
+  "code": "r08.py",
+  "seed": 8123,
+  "save_step": 4,
+  "resume_step": 5,
+  "canonical_hf_strict_load": true,
+  "canonical_hf_nparams": 8190735360,
+  "unmerge_rules": [
+    "qkv_proj->q_proj+k_proj+v_proj",
+    "gate_up_proj->gate_proj+up_proj"
+  ],
+  "ref_next_loss": 28.720798,
+  "resumed_next_loss": 28.720798,
+  "loss_rel_diff": 2e-08,
+  "ref_next_grad_norm": 63.257572,
+  "resumed_next_grad_norm": 63.257572,
+  "grad_norm_rel_diff": 0.0,
+  "post_resume_param_cosine": 1.0,
+  "post_resume_param_l2_rel": 0.0,
+  "post_resume_exp_avg_cosine": 1.0,
+  "passed": true,
+  "save_wall_s": 161.88,
+  "resume_wall_s": 81.66
+}

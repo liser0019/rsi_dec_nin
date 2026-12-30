@@ -25,11 +25,7 @@ import traceback
 from pathlib import Path
 from typing import Any
 
-from ascend.task import AUDIT, SPLIT
-from ascend.worker import model_config
-from evolve import read, write
-from rsi_v2.dyn_profile import DYN_ACTIVE, DYN_WARMUP, lightweight_trace_ctx
-from rsi_v2.worker import build_batches, make_workload
+from rsi_v3.io_utils import read_json as read, write_json as write
 from rsi_v3.judge import (
     compare_audit_v3,
     compute_state_fingerprint_v3,
@@ -38,7 +34,10 @@ from rsi_v3.judge import (
     verify_model_and_optimizer_contract,
 )
 from rsi_v3.microbench import run_kernel_microbench, run_perturbed_weight_probe
+from rsi_v3.profiler import DYN_ACTIVE, DYN_WARMUP, lightweight_trace_ctx
 from rsi_v3.sandbox import load_candidate_module
+from rsi_v3.task_spec import AUDIT_STEPS as AUDIT, EARLY_GATE_SPLIT as SPLIT, TaskSpec, build_hf_model_config, load_task_spec
+from rsi_v3.workload import build_batches
 
 V3_STAGES = ("forward_ms", "backward_ms", "clip_step_ms")
 
@@ -127,6 +126,7 @@ def _run_one_candidate(
         network.load_state_dict(initial_weights, strict=True, assign=True)
         expected_nparams = sum(p.numel() for p in network.parameters())
 
+        ws = int(work.get("world_size", 2))
         plan_cfg = FSDPPlanConfig(
             apply_modules={"model.layers.{*}": {}},
             param_dtype="bf16",
@@ -135,13 +135,13 @@ def _run_one_candidate(
             num_to_backward_prefetch=0,
             fsdp_implementation="native",
         )
-        fsdp_cfg = FSDPTurboConfig(distributed=DistributedConfig(fully_shard_parallel_size=2, fsdp_plan=plan_cfg))
+        fsdp_cfg = FSDPTurboConfig(distributed=DistributedConfig(fully_shard_parallel_size=ws, fsdp_plan=plan_cfg))
 
         # 3. Delegate model wrapping, operator patching, Triton registration & optimizer creation
         dist.barrier()
         set_seed(seed, set_deterministic=True)
         model, opt = cand.setup_model(network, fsdp_cfg, device, rank)
-        shard_size = verify_model_and_optimizer_contract(model, opt, expected_nparams=expected_nparams)
+        shard_size = verify_model_and_optimizer_contract(model, opt, expected_nparams=expected_nparams, world_size=ws)
         points = list(coordinates_v3(model))
         dist.barrier()
 
@@ -207,7 +207,7 @@ def _run_one_candidate(
                 "step": step,
                 "batch_hash": step_hashes.hexdigest(),
                 "tokens": tokens_count,
-                "loss": avg.item() / 2.0,
+                "loss": avg.item() / float(ws),
                 "grad_norm": float(norm),
                 "samples": [dict(name=k, **before[k], **after[k]) for k in before],
             }
@@ -238,10 +238,10 @@ def _run_one_candidate(
                 vpath = out_dir / "verdict.json"
                 if rank == 0:
                     actual = []
-                    for rr in (0, 1):
+                    for rr in range(ws):
                         actual.extend(read(out_dir / f"prefix{rr}.json")["audit"])
                     try:
-                        diff = compare_audit_v3(ref_prefix, actual)
+                        diff = compare_audit_v3(ref_prefix, actual, world_size=ws)
                         write(vpath, {"stop": False, "diff": diff})
                     except ValueError as exc:
                         write(vpath, {"stop": True, "reason": str(exc)})
@@ -301,14 +301,14 @@ def _run_one_candidate(
                 "e2e_ms": e2e,
                 "peak_gib": peak,
                 "reserved_gib": round(peak_res, 3),
-                "loss": mean_loss.item() / 2.0,
+                "loss": mean_loss.item() / float(ws),
                 "norm": float(norm),
                 "step_ms": step_samples,
             })
             if rank == 0:
                 print(
                     f"[v3] win {window} steady={steady:.3f}ms peak={peak:.2f}/{peak_res:.2f}GiB "
-                    f"mean_loss={mean_loss.item()/2:.5f}",
+                    f"mean_loss={mean_loss.item()/float(ws):.5f}",
                     flush=True,
                 )
 
@@ -362,6 +362,7 @@ def main() -> None:
     parser.add_argument("--code", type=Path, default=None)
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--serve-queue", type=Path, default=None)
+    parser.add_argument("--task", type=Path, default=None)
     parser.add_argument("--initial", type=Path, required=True)
     parser.add_argument("--prefix-file", type=Path, default=None)
     parser.add_argument("--seed", type=int, default=7123)
@@ -377,8 +378,9 @@ def main() -> None:
     parser.add_argument("--inline-dyn-profile-raw", type=Path, default=None)
     args = parser.parse_args()
 
-    if not os.getenv("NPU_POOL_LEASE") or int(os.environ.get("WORLD_SIZE", "0")) != 2:
-        raise RuntimeError("rsi_v3.harness requires a two-card npu-run lease and torchrun")
+    world_size = int(os.environ.get("WORLD_SIZE", "0"))
+    if not os.getenv("NPU_POOL_LEASE") or world_size < 1:
+        raise RuntimeError("rsi_v3.harness requires an active npu-run lease and torchrun")
     if os.environ.get("RSI_DENSE_ONLY", "1") == "1":
         sys.modules["cann_ops_transformer"] = None
     for cand_root in (
@@ -409,23 +411,24 @@ def main() -> None:
         _probe = torch.ones(1, device=device, dtype=torch.float32)
         dist.all_reduce(_probe)
         torch.accelerator.synchronize()
-        if int(round(_probe.item())) != 2:
-            raise RuntimeError(f"HCCL warmup verification failed: got {_probe.item()}")
+        if int(round(_probe.item())) != world_size:
+            raise RuntimeError(f"HCCL warmup verification failed: got {_probe.item()} != {world_size}")
         del _probe
         if rank == 0:
-            print("[v3] HCCL communicator warmed up", flush=True)
+            print(f"[v3] HCCL communicator warmed up (world_size={world_size})", flush=True)
 
-        work = make_workload(
-            batch=args.batch,
-            grad_accum=args.grad_accum,
-            seq=args.seq,
-            seed=args.seed,
-            steps=args.steps,
-            warmup=args.warmup,
-            dataset=args.dataset,
-        )
+        spec = load_task_spec(args.task)
+        spec.world_size = world_size
+        spec.batch = args.batch
+        spec.grad_accum = args.grad_accum
+        spec.seq = args.seq
+        spec.seed = args.seed
+        spec.steps = args.steps
+        spec.warmup = args.warmup
+        spec.dataset = args.dataset
+        work = spec.to_work_dict()
         set_seed(args.seed, set_deterministic=True)
-        cfg_model = model_config(work, large=True)
+        cfg_model = build_hf_model_config(work)
         initial = torch.load(args.initial, weights_only=True, mmap=True, map_location="cpu")
         initial_weights = initial["weights"]
         # Reserve enough batches for audit + windows + optional inline 5-step dynamic profiler
