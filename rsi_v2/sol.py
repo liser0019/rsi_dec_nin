@@ -121,13 +121,26 @@ def parse_profiler_dir(trace_arm_dir: Path, top_k_ops: int = 8) -> dict[str, Any
         "free_host_bubble_pct": round(100.0 * free_ms / denom, 2),
     }
 
-    top_ops = sorted(
+    all_ops = sorted(
         [(op, round(mean(vals), 3)) for op, vals in op_totals.items()],
         key=lambda item: -item[1],
-    )[:top_k_ops]
+    )
+    top_ops = all_ops[:top_k_ops]
+    top_non_matmul = [
+        {"op": op, "ms": ms}
+        for op, ms in all_ops
+        if "matmul" not in op.lower() and "gemm" not in op.lower()
+    ][:top_k_ops]
+    comm_ops = [
+        {"op": op, "ms": ms}
+        for op, ms in all_ops
+        if any(tok in op.lower() for tok in ("hcom", "hccl", "allgather", "reducescatter", "allreduce"))
+    ][:6]
 
     return {
         "step_trace_ms": avg_steps,
         "wall_shares_pct": shares,
         "top_ops_ms": [{"op": op, "ms": ms} for op, ms in top_ops],
+        "top_non_matmul_ops_ms": top_non_matmul,
+        "comm_ops_ms": comm_ops,
     }

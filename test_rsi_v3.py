@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 
 from rsi_v3.archive import CodeArchive, CodeNode, code_sha256, compute_unified_diff
+from rsi_v3.harness import _classify_exception, _is_fatal_for_resident
+from rsi_v3.memory import ExperienceMemory, platform_bucket_key, workload_bucket_key
 from rsi_v3.meta_agent import (
     MetaStrategy,
     compute_stage_telemetry,
@@ -14,9 +16,8 @@ from rsi_v3.meta_agent import (
     pareto_judge_meta,
 )
 from rsi_v3.report_v3 import parse_v3_dir, render_v3_html
-from rsi_v3.run_v3 import _build_harness_env, extract_code_proposal
-from rsi_v3.harness import _classify_exception, _is_fatal_for_resident
-from rsi_v3.sandbox import validate_candidate_source
+from rsi_v3.run_v3 import _build_harness_env, build_platform_api_card, extract_code_proposal
+from rsi_v3.sandbox import extract_scope_view, splice_scoped_patch, validate_candidate_source
 
 
 class TestRSIv3Core(unittest.TestCase):
@@ -187,6 +188,116 @@ def clip_and_step(model, opt, max_norm=1.0, return_norm=True):
         rat, code = extract_code_proposal("RATIONALE: merge qkv\n```python\ndef setup_model(): return 1\n```")
         self.assertEqual(rat, "merge qkv")
         self.assertIn("return 1", code)
+
+    def test_ast_kernel_scoped_extract_and_splice(self):
+        r06_path = Path(__file__).resolve().parent / "evidence/v3/track3_frontier/candidates/r06.py"
+        if not r06_path.is_file():
+            self.skipTest("r06.py fixture not present")
+        parent_src = r06_path.read_text(encoding="utf-8")
+
+        view = extract_scope_view(parent_src, "loss")
+        self.assertIn("compute_loss", view["editable_names"])
+        self.assertIn("def setup_model(network, fsdp_cfg, device, rank)", view["frozen_signatures"])
+
+        patch_src = """
+import triton
+import triton.language as tl
+
+@triton.jit
+def _my_ce_kernel(x_ptr, out_ptr, n, BLOCK: tl.constexpr):
+    pid = tl.program_id(0)
+    offs = pid * BLOCK + tl.arange(0, BLOCK)
+    m = offs < n
+    tl.store(out_ptr + offs, tl.load(x_ptr + offs, mask=m), mask=m)
+
+def lm_head_loss(hidden_states, weight, targets):
+    return F.cross_entropy(F.linear(hidden_states.reshape(-1, hidden_states.size(-1)), weight).float(), targets.reshape(-1))
+
+def compute_loss(model, x, y):
+    lm_head = model.model.lm_head
+    if not getattr(lm_head, "_v3_scoped_bound", False):
+        orig = lm_head.forward
+        def _fwd(h):
+            t = getattr(lm_head, "_targets", None)
+            return orig(h) if t is None else lm_head_loss(h, lm_head.weight, t)
+        lm_head.forward = _fwd
+        lm_head._v3_scoped_bound = True
+    lm_head._targets = y
+    try:
+        return model(input_ids=x).logits
+    finally:
+        if hasattr(lm_head, "_targets"):
+            del lm_head._targets
+"""
+        merged = splice_scoped_patch(parent_src, patch_src, scope="loss")
+        meta = validate_candidate_source(merged)
+        self.assertEqual(meta["triton_kernels"], ["_my_ce_kernel"])
+        self.assertIn("triton", meta["imports"])
+        self.assertIn("def setup_model(", merged)
+        self.assertIn("def lm_head_loss(", merged)
+        self.assertEqual(merged.count("def compute_loss("), 1)
+
+    def test_two_tier_bucketed_experience_memory_and_dynamic_card(self):
+        with tempfile.TemporaryDirectory() as td:
+            mpath = Path(td) / "exp.json"
+            mem = ExperienceMemory(mpath)
+            camp = {
+                "config": {"batch": 2, "grad_accum": 1, "seq": 2048},
+                "strategy_final": {"version": 1, "crossover_prob": 0.3, "max_repairs": 2, "temperature": 0.25, "playbook": "p1", "diagnosis": "d1"},
+                "nodes": [
+                    {"id": "seed", "parent_ids": [], "op_type": "seed", "status": "baseline", "mfu_pct": 30.0, "step_ms": 1500.0},
+                    {"id": "r01", "parent_ids": ["seed"], "op_type": "mutate", "status": "runtime_error", "error": {"kind": "runtime_error", "message": "aclnnRotaryPositionEmbeddingV2 shape error"}},
+                    {"id": "r01_fix1", "parent_ids": ["r01"], "op_type": "repair", "status": "improved", "mfu_pct": 50.4, "step_ms": 888.0, "peak_gib": 69.8, "reserved_gib": 89.2, "rationale": "transpose to BNSD before RoPE"},
+                ],
+            }
+            ing = mem.ingest_campaign(camp, source_name="demo", device="Ascend950DT", cann="9.2.1", torch_ver="2.10.0")
+            self.assertEqual(ing["added_lessons"], 1)
+            self.assertEqual(ing["updated_frontier"], 1)
+            mem.save()
+
+            mem2 = ExperienceMemory(mpath)
+            p_key = platform_bucket_key(device="Ascend950DT", cann="9.2.1", torch_ver="2.10.0")
+            w_same = workload_bucket_key(device="Ascend950DT", cann="9.2.1", model="qwen3-8b", batch=2, grad_accum=1, seq=2048)
+            w_other = workload_bucket_key(device="Ascend950DT", cann="9.2.1", model="qwen3-8b", batch=1, grad_accum=2, seq=4096)
+
+            q_same = mem2.query(p_key=p_key, w_key=w_same)
+            self.assertEqual(len(q_same["platform_lessons"]), 1)
+            self.assertIsNotNone(q_same["same_workload_frontier"])
+
+            # Cross-workload query reuses platform lessons but NEVER leaks wrong-shape strategy!
+            q_other = mem2.query(p_key=p_key, w_key=w_other)
+            self.assertEqual(len(q_other["platform_lessons"]), 1)
+            self.assertIsNone(q_other["same_workload_frontier"])
+
+        card = build_platform_api_card(batch=1, grad_accum=2, seq=4096)
+        self.assertIn("batch=1, grad_accum=2, seq=4096 (每步双卡 16,384 tokens)", card)
+        self.assertIn("禁止在反向中途提前执行", card)
+
+    def test_probe_exception_classification_and_long_converge_report(self):
+        p_exc = ValueError("[probe] perturbed-weight q/k norm grad cosine 0.61 < 0.990")
+        self.assertEqual(_classify_exception(p_exc), "probe_failed")
+        self.assertFalse(_is_fatal_for_resident(p_exc, "probe_failed"))
+
+        with tempfile.TemporaryDirectory() as td:
+            cdir = Path(td) / "v3_lc"
+            (cdir / "candidates").mkdir(parents=True)
+            (cdir / "candidates/seed.py").write_text("def setup_model(): pass\n", encoding="utf-8")
+            (cdir / "campaign_v3.json").write_text(json.dumps({
+                "version": "rsi-v3-code",
+                "config": {"batch": 2, "seq": 2048, "dataset": "corpus", "model": "deepseek", "seed_code": "seed.py"},
+                "nodes": [{"id": "seed", "parent_ids": [], "op_type": "seed", "code_file": "candidates/seed.py", "ast_meta": {}, "status": "baseline", "score": 1.0, "step_ms": 1500.0, "tokens_s": 5461.0, "mfu_pct": 30.0, "peak_gib": 67.8}],
+            }), encoding="utf-8")
+            (cdir / "long_converge.json").write_text(json.dumps({
+                "steps": 200, "seed": 8123, "base_code": "seed.py", "cand_code": "r06.py",
+                "converged": True, "speedup_pct": 68.5, "base_steady_ms": 1495.0, "cand_steady_ms": 887.0,
+                "base_mfu_pct": 29.9, "cand_mfu_pct": 50.4, "final_loss_rel_pct": 0.42, "mean_loss_rel_pct": 1.15,
+                "cand_final_loss": 3.45, "final_param_cosine": 0.999995, "final_param_l2_rel": 7.1e-5,
+                "checkpoints": [{"step": 200, "base_loss": 3.44, "cand_loss": 3.45, "loss_rel_pct": 0.42, "base_ms": 1495.0, "cand_ms": 887.0, "cand_peak_gib": 69.8}],
+            }), encoding="utf-8")
+            parsed = parse_v3_dir(cdir)
+            self.assertIsNotNone(parsed["long_converge"])
+            html = render_v3_html([parsed])
+            self.assertIn("真实语料长程收敛复核", html)
 
 
 if __name__ == "__main__":

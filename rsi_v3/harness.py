@@ -37,6 +37,7 @@ from rsi_v3.judge import (
     observe_v3,
     verify_model_and_optimizer_contract,
 )
+from rsi_v3.microbench import run_kernel_microbench, run_perturbed_weight_probe
 from rsi_v3.sandbox import load_candidate_module
 
 V3_STAGES = ("forward_ms", "backward_ms", "clip_step_ms")
@@ -44,6 +45,10 @@ V3_STAGES = ("forward_ms", "backward_ms", "clip_step_ms")
 
 def _classify_exception(exc: BaseException) -> str:
     txt = f"{type(exc).__name__}: {exc}".lower()
+    if "[probe]" in txt:
+        return "probe_failed"
+    if "microbench" in txt:
+        return "microbench_failed"
     if "outofmemory" in txt or "out of memory" in txt or "memory_allocation_failure" in txt or "err00006" in txt:
         return "npu_oom"
     if "triton" in txt or "compilationerror" in txt or "mlir" in txt or "bisheng" in txt:
@@ -59,6 +64,8 @@ def _is_fatal_for_resident(exc: BaseException, kind: str) -> bool:
     txt = f"{type(exc).__name__}: {exc}".lower()
     if any(k in txt for k in ("hccl", "err00100", "acl api failed", "ei0006", "timeout", "broken pipe")):
         return True
+    if kind in ("probe_failed", "microbench_failed", "triton_compile_error", "contract_error", "import_or_syntax_error"):
+        return False
     # OOM or unexpected NPU runtime exceptions may leave allocator/streams dirty -> safer to respawn cleanly
     return kind in ("npu_oom", "runtime_error")
 
@@ -456,6 +463,7 @@ def main() -> None:
         # Resident queue mode: snapshot global hooks before job 0
         orig_rope = modeling_qwen3.apply_rotary_pos_emb
         orig_attn_keys = set(ALL_ATTENTION_FUNCTIONS.keys())
+        probe_cache: dict[str, Any] = {}
         qdir = args.serve_queue
         qdir.mkdir(parents=True, exist_ok=True)
         if rank == 0:
@@ -489,10 +497,55 @@ def main() -> None:
             dyn_raw = Path(job["dyn_profile_raw"]) if job.get("dyn_profile_raw") else None
             inline_dyn_raw = Path(job["inline_dyn_profile_raw"]) if job.get("inline_dyn_profile_raw") else None
             job_windows = int(job.get("windows", args.windows))
+            mb_scope = job.get("microbench_scope")
+            mb_only = bool(job.get("microbench_only", False))
+            want_probe = bool(job.get("run_probe", False))
 
             failed_flag = 0
             fatal_flag = 0
             try:
+                # Optional 3-5s micro-bench pre-gate (runs before 8B model load)
+                if mb_scope:
+                    mb_scope_s = str(mb_scope)
+                    if mb_scope_s == "optim":
+                        # optim clip_and_step invokes dist.all_reduce -> run lockstep on both ranks
+                        dist.barrier()
+                        mb_res = run_kernel_microbench(code_path, scope=mb_scope_s, device=device)
+                        if rank == 0:
+                            out_dir.mkdir(parents=True, exist_ok=True)
+                            write(out_dir / "microbench.json", mb_res)
+                    else:
+                        if rank == 0:
+                            mb_res = run_kernel_microbench(code_path, scope=mb_scope_s, device=device)
+                            out_dir.mkdir(parents=True, exist_ok=True)
+                            write(out_dir / "microbench.json", mb_res)
+                    dist.barrier()
+                    mb_res = read(out_dir / "microbench.json")
+                    if not mb_res.get("ok"):
+                        kind_mb = mb_res.get("kind", "microbench_failed")
+                        raise RuntimeError(f"microbench ({kind_mb}): {mb_res.get('message', '')}")
+                    if mb_only:
+                        if rank == 0:
+                            write(qdir / f"done{idx}.json", {"ok": True, "fatal": False, "microbench": mb_res})
+                        dist.barrier()
+                        continue
+
+                # Optional 2-3s 36-layer perturbed-weight probe (catches q_norm/RoPE order & grad bugs)
+                if want_probe and dyn_raw is None:
+                    probe_res = run_perturbed_weight_probe(
+                        code_path,
+                        device=device,
+                        rank=rank,
+                        seed=args.seed,
+                        probe_cache=probe_cache,
+                        orig_rope=orig_rope,
+                        orig_attn_keys=orig_attn_keys,
+                    )
+                    if rank == 0:
+                        out_dir.mkdir(parents=True, exist_ok=True)
+                        write(out_dir / "probe.json", probe_res)
+                    dist.barrier()
+
                 _run_one_candidate(
                     code_path=code_path,
                     out_dir=out_dir,

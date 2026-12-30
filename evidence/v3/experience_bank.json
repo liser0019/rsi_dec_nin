@@ -1,0 +1,126 @@
+{
+  "platform_lessons": {
+    "Ascend950DT_9582|cann9.2.1|torch2.10": [
+      {
+        "hits": 1,
+        "kind": "contract_error",
+        "resolution": "",
+        "sig": "contract_error:contract violation: sharded params #*# != expected #",
+        "source": "track1_scratch:r01",
+        "symptom": "contract violation: sharded params 3189398016*2 != expected 8190735360"
+      },
+      {
+        "hits": 2,
+        "kind": "contract_error",
+        "resolution": "",
+        "sig": "contract_error:contract violation: missing gradient on model.model.layers.#.post_attention_layer",
+        "source": "track1_scratch:r02_fix1",
+        "symptom": "contract violation: missing gradient on model.model.layers.7.post_attention_layernorm.weight"
+      },
+      {
+        "hits": 7,
+        "kind": "verify_failed",
+        "resolution": "根因是 _FusedAddRMSNorm 反向把 grad_summed 直接加到 dx 上，但该 autograd.Function 返回的 summed 同时被用作下一段残差（residual + mlp_out 路径），导致残差梯度被重复计入、梯度范数偏差 21%。修复为：summed 只作为残差载体返回（不参与求导，用 detach 语义），反向仅对 x 与 residual 各返回一次 dx，并保留原 gate/up 分离权重（DTensor 安全）与其余融合优化。",
+        "sig": "verify_failed:[v#-judge] rank=# step=#: grad_norm differs by abs=# rel=# (limits rel=#, abs=#)",
+        "source": "track1_scratch:r04",
+        "symptom": "[v3-judge] rank=0 step=1: grad_norm differs by abs=5.4138 rel=0.21468 (limits rel=0.05, abs=0.05)"
+      },
+      {
+        "hits": 3,
+        "kind": "verify_failed",
+        "resolution": "",
+        "sig": "verify_failed:rank=# step=# model.model.layers.#.self_attn.o_proj.weight[#]: adamw after error #",
+        "source": "track1_scratch:r05",
+        "symptom": "rank=0 step=2 model.model.layers.0.self_attn.o_proj.weight[0]: AdamW after error 4.9621e-05 > 4.3119e-09"
+      },
+      {
+        "hits": 2,
+        "kind": "verify_failed",
+        "resolution": "根因是 _patch_layer_residual 中把 post_attention_layernorm 的输入误写成 attn_out（漏掉了 residual 相加），导致每层残差流断裂、loss 与参考实现偏差 6%。修复为：先做 residual+attn_out 的加法，再对和做 RMSNorm（等价于原 Qwen3 语义），并保留 gate_up_proj 物理合并、融合 RoPE/SwiGLU/AdamW 等全部优化。",
+        "sig": "verify_failed:[v#-judge] rank=# step=#: loss differs by abs=# rel=# (limits rel=#, abs=#)",
+        "source": "track2_from_r09:r02->r02_fix1",
+        "symptom": "[v3-judge] rank=0 step=5: loss differs by abs=1.4818 rel=0.061289 (limits rel=0.05, abs=0.05)"
+      },
+      {
+        "hits": 2,
+        "kind": "npu_oom",
+        "resolution": "OOM 根因是 _build_bucket_plan 为每个 dtype 桶额外分配了 w/g/m/v 四份全量连续 buffer（BF16 参数 15.26GiB 级别），在 76GiB 已占用下直接爆显存。修复：彻底移除分桶拷贝方案，回退为逐参数原地 npu_apply_adam_w（零额外显存），并保留 foreach 梯度裁剪与全部融合算子优化。",
+        "sig": "npu_oom:npu out of memory. tried to allocate # gib (npu #; # gib total capacity; # gib already a",
+        "source": "track2_from_r09:r08->r08_fix1",
+        "symptom": "NPU out of memory. Tried to allocate 15.26 GiB (NPU 0; 91.75 GiB total capacity; 76.29 GiB already allocated; 76.29 GiB current active; 13.52 GiB free; 76.68 GiB reserved in total by PyTorch).If reserved memory is >> all"
+      },
+      {
+        "hits": 1,
+        "kind": "runtime_error",
+        "resolution": "报错根因是 1D norm 参数批量融合 AdamW 时对 DTensor 的 to_local() 视图做原地 copy_，触发 autograd 的 view+inplace 保护。修复方式：批量更新改为在独立连续 buffer 上计算后，用 torch._foreach_copy_ 写回（或直接对每个 1D 参数单独调用 npu_apply_adam_w），并确保写回时使用 no_grad 且不修改 autograd 视图；同时保留 gate/up 合并、原生融合反向、FSDP2 预取与 foreach 全局",
+        "sig": "runtime_error:output # of _totorchtensorbackward is a view and is being modified inplace. this v",
+        "source": "track3_frontier:r01->r01_fix1",
+        "symptom": "Output 0 of _ToTorchTensorBackward is a view and is being modified inplace. This view was created inside a custom Function (or because an input was returned as-is) and the autograd logic to handle view+inplace would over"
+      },
+      {
+        "hits": 3,
+        "kind": "runtime_error",
+        "resolution": "根因是 qkv 合并后 q/k 的 shape 为 (B,S,H,D) 而 RoPE 的 cos/sin 在 Qwen3 中为 (B,S,D)（unsqueeze_dim=1 后为 (B,1,S,D)），与 q 的 (B,S,H,D) 维度顺序不匹配，导致 aclnnRotaryPositionEmbeddingV2 报错；修复为在 RoPE 前将 q/k 转置为 (B,H,S,D) 再应用 RoPE（cos/sin 用 unsqueeze_dim=1 广播到 head 维），随后直接送入 FA，保持先 q_nor",
+        "sig": "runtime_error:the inner error is reported as above. the process exits for this inner error, and ",
+        "source": "track3_frontier:r02->r02_fix1",
+        "symptom": "The Inner error is reported as above. The process exits for this inner error, and the current working operator name is aclnnRotaryPositionEmbeddingV2.\nSince the operator is called asynchronously, the stacktrace may be in"
+      },
+      {
+        "hits": 1,
+        "kind": "runtime_error",
+        "resolution": "Always cache a fixed (2048, 2048) upper-triangular bool mask for torch_npu.npu_fusion_attention(..., sparse_mode=3) regardless of input seq_len (e.g. 64, 2048, 4096).",
+        "sig": "runtime_error:aclnnflashattentionscorev# ez#: atten_mask shape must be [#, #] under sparse_mode=",
+        "source": "probe_validation",
+        "symptom": "aclnnFlashAttentionScoreV4 EZ0010: atten_mask shape must be [2048, 2048] under sparse_mode=3 compression mode"
+      },
+      {
+        "hits": 1,
+        "kind": "probe_failed",
+        "resolution": "探针报 o_proj.weight 缺失梯度，根因是自定义 _attn_forward 用 qkv_proj 输出直接走 npu_fusion_attention，绕过了 o_proj 的调用（原 Qwen3Attention 中 o_proj 在 FA 之后），导致 o_proj 参数未参与计算图。修复：在 _attn_forward 末尾显式调用 attn.o_proj(out)，并保留 qkv 融合、原生融合反向算子、FSDP 预取、分块在线 CE 与 foreach 裁剪等全部优化。",
+        "sig": "probe_failed:[probe] missing gradient on anchor parameter model.model.layers.#.self_attn.o_proj.",
+        "source": "track5_ga2_16k:r01->r01_fix1",
+        "symptom": "[probe] missing gradient on anchor parameter model.model.layers.0.self_attn.o_proj.weight"
+      }
+    ]
+  },
+  "version": "rsi-v3-memory-1",
+  "workload_buckets": {
+    "Ascend950DT_9582|cann9.2.1|qwen3-8b|b2_ga1_s2048": {
+      "best_mfu_pct": 50.445,
+      "best_step_ms": 887.567,
+      "peak_gib": 70.046,
+      "reserved_gib": 89.594,
+      "runs": 4,
+      "source": "track4_kernel_triton:r08",
+      "strategy": {
+        "crossover_prob": 0.2,
+        "diagnosis": "上一阶段有效改进率仅20%，主要因微基准校验反复失败（lm_head_loss反向精度不一致）消耗大量Token，且未掩盖通信占比18.5%与ApplyAdamW/ForeachCopy等非矩阵算子仍是主要瓶颈。",
+        "max_repairs": 2,
+        "playbook": "1. 针对lm_head_loss反向校验失败，统一前向logits与反向重算的精度路径：前向用BF16 matmul后转FP32做softmax差分，反向直接以FP32 dlogits参与dhidden/dweight的matmul，避免bf16截断引入1e-3误差；\n2. 继续优化ApplyAdamW(49ms)与ForeachCopy(42ms)：在r02的Triton融合核基础上，将1D参数更新与梯度裁剪融合，消除每步cat 4份buffer的ChunkCat/SplitV(48ms)开销；\n3. 针对未掩盖通信164ms（18.5%），尝试将HcclLaunchAicpuKernel与相邻MatMulV3异步重叠，使用通信-计算双流调度；\n4. 控制单次改动复杂度，每次只引入一个可独立验证的优化点，并先通过微基准校验再进入全量训练，避免r01/r04类反复失败；\n5. 监控reserved_gib（当前89.6GiB，距91.75GiB余量仅2.1GiB），在引入融合核或双流时优先评估显存峰值，必要时启用激活重计算。",
+        "temperature": 0.25,
+        "version": 1
+      },
+      "triton_kernels": [
+        "_adamw_1d_kernel",
+        "_adamw_1d_multi_kernel"
+      ]
+    },
+    "Ascend950DT_9582|cann9.2.1|qwen3-8b|b2_ga2_s2048": {
+      "best_mfu_pct": 46.325,
+      "best_step_ms": 1933.009,
+      "peak_gib": 79.996,
+      "reserved_gib": 86.133,
+      "runs": 1,
+      "source": "track5_ga2_16k:r01_fix1",
+      "strategy": {
+        "crossover_prob": 0.25,
+        "diagnosis": "initial_strategy",
+        "max_repairs": 2,
+        "playbook": "1. 优先解决 Profiler 占比最高的前两大瓶颈（如未掩盖通信与算子发射碎片）；\n2. 每次改动保持代码清晰、可验证，避免一次性叠加过多未经验证的复杂自定义 kernel；\n3. 密切关注 reserved_gib 距离 91.75 GiB 的余量，合理平衡激活重计算与显存占用。",
+        "temperature": 0.3,
+        "version": 0
+      },
+      "triton_kernels": []
+    }
+  }
+}

@@ -26,6 +26,7 @@ from rsi_v2.llm import DEFAULT_MODEL, chat_completion
 from rsi_v2.sol import parse_profiler_dir
 from rsi_v3.archive import CodeArchive, CodeNode, code_sha256, compute_unified_diff
 from rsi_v3.judge import evaluate_code_run
+from rsi_v3.memory import ExperienceMemory, platform_bucket_key, workload_bucket_key
 from rsi_v3.meta_agent import (
     MetaStrategy,
     compute_stage_telemetry,
@@ -33,14 +34,16 @@ from rsi_v3.meta_agent import (
     pareto_judge_meta,
     save_meta_ledger,
 )
-from rsi_v3.sandbox import validate_candidate_source
+from rsi_v3.sandbox import extract_scope_view, splice_scoped_patch, validate_candidate_source
 
 
-PLATFORM_API_CARD = """=== 目标平台与硬约束 ===
+def build_platform_api_card(*, batch: int = 2, grad_accum: int = 1, seq: int = 2048) -> str:
+    global_tokens = 2 * int(batch) * int(grad_accum) * int(seq)
+    return f"""=== 目标平台与硬约束 ===
 1. 硬件: 2 × Ascend 950DT (Ascend950DT_9582), 每卡 32 Cube 核 (432 TFLOPS BF16), 单卡物理 HBM 91.75 GiB。
-2. 软件栈: CANN 9.2.1, PyTorch 2.10.0, torch_npu 2.10.0, Triton-Ascend (支持 @triton.jit), transformers 5.19.0, FSDPTurbo (native FSDP2)。
+2. 软件栈: CANN 9.2.1, PyTorch 2.10.0, torch_npu 2.10.0, Triton-Ascend 3.6.0 (支持 @triton.jit), transformers 5.19.0, FSDPTurbo (native FSDP2)。
 3. 模型: Qwen3-8B (36 层, hidden=4096, intermediate=12288, 32 Q-heads / 8 KV-heads, head_dim=128, vocab=151936, total_params=8,190,735,360)。
-4. 负载: batch=2, seq=2048 (每步双卡 8,192 tokens), BF16 参数 / FP32 梯度规约, 标准解耦 AdamW (lr=3e-4, betas=(0.9,0.95), eps=1e-8, wd=0.1, max_norm=1.0)。
+4. 负载: batch={batch}, grad_accum={grad_accum}, seq={seq} (每步双卡 {global_tokens:,} tokens), BF16 参数 / FP32 梯度规约, 标准解耦 AdamW (lr=3e-4, betas=(0.9,0.95), eps=1e-8, wd=0.1, max_norm=1.0)。
 
 === 可用底层接口速查（无现成封装开关，需自行编写正确实现与反向） ===
 - 模型结构路径说明:
@@ -48,30 +51,32 @@ PLATFORM_API_CARD = """=== 目标平台与硬约束 ===
   - FSDPTurbo 包装后 (`model = FSDPTurbo(fsdp_cfg, network)`): `model.model.model.layers[0..35]`, `model.model.model.norm`, `model.model.lm_head`
   - `transformers 5.19.0` 中 `Qwen3DecoderLayer.forward` 直接返回单个 tensor `hidden_states`（非 tuple）；`Qwen3Attention` 使用 `self.config.num_attention_heads` / `self.config.num_key_value_heads` / `self.head_dim`（无 `self.num_heads` 属性）
 - FSDP2 调度 (包装后的 `layers = model.model.model.layers` 及 `model.model`):
-  - `layer.set_modules_to_forward_prefetch([layers[j], ...])`
-  - `layer.set_modules_to_backward_prefetch([layers[j], ...])`
+  - `layer.set_modules_to_forward_prefetch([layers[j], ...])`（支持逐层非对称窗口）
+  - `layer.set_modules_to_backward_prefetch([layers[j], ...])`（支持逐层非对称窗口）
   - `layer.set_reshard_after_forward(bool, recurse=False)`
   - `model.model.set_force_sum_reduction_for_comms(True)` 与 `layer.set_force_sum_reduction_for_comms(True)`
-- torch_npu 融合算子 (禁止 import fsdp_turbo.ops.*，避免权限报错):
+- torch_npu 融合算子与异步流 (禁止 import fsdp_turbo.ops.*，避免权限报错):
   - 重要性能提示：`npu_fusion_attention`、`npu_rms_norm`、`npu_swiglu` 在 `torch_npu 2.10` 中**已内置原生 C++ NPU 反向**，直接调用即可获得融合反向；切勿用自定义 Python `torch.autograd.Function` 包裹它们（手写 Python 反向会退化为大量 Mul/Add/Cast/SplitV 碎片算子，损失 >150ms）。仅 `npu_add_rms_norm` 与 `npu_rotary_mul` 需自定义 `torch.autograd.Function` 反向。
+  - 异步多流重叠: 可用 `torch.npu.Stream(device=device)` 或 `torch.accelerator.Stream(device=device)`（按 device 缓存，勿每步新建）配合 `torch.npu.Event()` 在 `lm_head` 分块矩阵乘（Cube 流）与 Triton 在线 Softmax 向量流（Vector 流）之间重叠；注意遵守全局梯度裁剪契约——`max_norm=1.0` 要求全参数梯度就绪后统一缩放，禁止在反向中途提前执行 `opt.step()`。
   - FlashAttention: 通过 `transformers.modeling_utils.ALL_ATTENTION_FUNCTIONS.register(name, fn)` 注册后设 `network.config._attn_implementation = name`；
     `fn(module, query, key, value, attention_mask=None, *, scaling=None, dropout=0.0, is_causal=True, **kwargs) -> (out, None)`，内部调用:
-    `mask = torch.triu(torch.ones((2048, 2048), device=query.device), diagonal=1).bool()` (按 device 缓存),
+    `mask = torch.triu(torch.ones((2048, 2048), device=query.device), diagonal=1).bool()` (按 device 缓存；**CANN 9.2.1 硬性要求**：`sparse_mode=3` 压缩因果模式下，无论实际序列长度 `s` 是 64、2048 还是 4096，`atten_mask` 形状都必须固定为 `(2048, 2048)`，否则报 `EZ0010`),
     `out = torch_npu.npu_fusion_attention(query, key, value, query.shape[1], "BNSD", pse=None, padding_mask=None, atten_mask=mask if is_causal else None, actual_seq_qlen=None, actual_seq_kvlen=None, scale=scaling, keep_prob=1.0-dropout, inner_precise=0, sparse_mode=3 if is_causal else 0)[0].transpose(1, 2)`
-    [注意: `npu_fusion_attention` 原生支持 GQA（直接传 32 头 Q 与 8 头 K/V，无需 `repeat_interleave`）；若重写 `Qwen3Attention.forward`，必须严格保持 Qwen3 原顺序：**先对 Q/K 执行 `q_norm`/`k_norm`，再执行 RoPE**]
-  - RMSNorm: 直接调用 `torch_npu.npu_rms_norm(x, layer.weight, epsilon=layer.variance_epsilon)[0]`（自带原生融合反向；可用于 input_layernorm, post_attention_layernorm, self_attn.q_norm, self_attn.k_norm, model.norm）
-  - Fused Add+RMSNorm: `output, rstd, summed = torch_npu.npu_add_rms_norm(x, residual, weight, eps)`（需自定义 `torch.autograd.Function` 在 FP32 中计算精确反向，返回 `(output, summed)`，反向对 `summed` 的梯度 `grad_sum` 加上 `norm` 反向后同时传给 `x` 和 `residual`）
+    [注意: `npu_fusion_attention` 原生支持 GQA（直接传 Q 与 KV 头，无需 `repeat_interleave`）；若重写 `Qwen3Attention.forward`，必须严格保持 Qwen3 原顺序：**先对 Q/K 执行 `q_norm`/`k_norm`，再转 BNSD 执行 RoPE**]
+  - RMSNorm: 直接调用 `torch_npu.npu_rms_norm(x, layer.weight, epsilon=layer.variance_epsilon)[0]`（自带原生融合反向）
+  - Fused Add+RMSNorm: `output, rstd, summed = torch_npu.npu_add_rms_norm(x, residual, weight, eps)`（需自定义 `torch.autograd.Function` 在 FP32 中计算精确反向，返回 `(output, summed)`，反向把 `grad_sum + dx_norm` 同时传给 `x` 和 `residual`）
   - Fused RoPE: 替换 `transformers.models.qwen3.modeling_qwen3.apply_rotary_pos_emb(q, k, cos, sin, position_ids=None, unsqueeze_dim=1)`，先做 `c = cos.unsqueeze(unsqueeze_dim).to(q.dtype).contiguous()`, `s = sin.unsqueeze(unsqueeze_dim).to(q.dtype).contiguous()`，前向 `torch_npu.npu_rotary_mul(x.contiguous(), c, s, rotary_mode="half")`，反向用 `-s`
   - SwiGLU: 直接调用 `torch_npu.npu_swiglu(gate_up_cat, dim=-1)`（自带原生融合反向；输入最后一维为 `[gate, up]`）
   - 融合 AdamW: `torch_npu.npu_apply_adam_w(beta1**(t-1), beta2**(t-1), lr, wd, beta1, beta2, eps, g, None, False, False, out=(w, m, v))`
-    [注意: 传入 `beta^(t-1)` 而非 `beta^t`；需先在首次 step 调一次 `opt.step()` 初始化所有 DTensor 状态，后续步原地更新 `p.to_local()`, `exp_avg.to_local()`, `exp_avg_sq.to_local()` 并将 `s["step"].add_(1)`；1D 向量参数（norm 权重）可拼成单块连续 buffer 做一次内核更新后再 `torch._foreach_copy_` 写回，避免 145 次零碎小核启动]
-- 权重结构级优化 (必须在 `FSDPTurbo(fsdp_cfg, network)` 之前执行，且严格保持总参数量 8,190,735,360 不变):
-  - 可将每层 `mlp.gate_proj` 与 `mlp.up_proj` 物理合并为单个 `gate_up_proj = nn.Linear(4096, 24576, bias=False)`，前向单 GEMM + 直接 `torch_npu.npu_swiglu` 零拷贝
-  - 也可探索将 `q_proj/k_proj/v_proj` 合并为单 GEMM（严格保持先 `q_norm/k_norm` 后 RoPE + 原生 GQA 传参），并将最后若干层设 `set_reshard_after_forward(False, recurse=False)` 减少反向前重复 AllGather
-- 自定义 Triton-Ascend 算子:
-  - 允许 `import triton`, `import triton.language as tl` 编写 `@triton.jit` 算子（Triton 3.6.0 原生运行于 Ascend 950DT AI Vector 核，例如实现分块在线 Softmax / Cut Cross-Entropy 替代 `lm_head` 的 `grad_checkpoint` 重算循环，或融合逐元素算子；Ascend UB 每核有限，tile 宜控制在 1024–4096 且输入 `.contiguous()`）
+    [注意: 传入 `beta^(t-1)` 而非 `beta^t`；首次 step 调一次 `opt.step()` 初始化所有 DTensor 状态，后续步在 `with torch.no_grad():` 下原地更新 `p.to_local()`, `exp_avg.to_local()`, `exp_avg_sq.to_local()` 并将 `s["step"].add_(1)`；1D 向量参数可拼成连续 buffer 更新后再 `torch._foreach_copy_` 写回]
+- 权重结构级优化 (必须在 `FSDPTurbo(fsdp_cfg, network)` 之前执行，严格保持总参数量 8,190,735,360 且动态读取模块维度以兼容同构小模型探针):
+  - `mlp.gate_proj` + `mlp.up_proj` -> 单 `gate_up_proj` GEMM + 直接 `torch_npu.npu_swiglu`
+  - `q_proj/k_proj/v_proj` -> 单 `qkv_proj` GEMM（严格先 `q_norm/k_norm` 后转 BNSD 执行 RoPE + 原生 GQA）
+- 自定义 Triton-Ascend 算子 (`triton 3.6.0` 原生运行于 Ascend 950DT AI Vector 核):
+  - 允许 `import triton`, `import triton.language as tl` 编写 `@triton.jit` 算子（标准 `tl.program_id`, `tl.arange`, `tl.load`, `tl.store`, `tl.max`, `tl.sum`, `tl.exp`, `tl.where`, `tl.constexpr`）
+  - 典型高收益方向：(1) 词表分块在线 Softmax / Cut Cross-Entropy（Cube 算 `h @ W_tile.T`，`@triton.jit` 在 Vector 核做在线 logsumexp 合并与反向梯度 `softmax - one_hot`，彻底省掉 `grad_checkpoint` 重算与全量 FP32 logits 峰值）；(2) 自定义 `@triton.jit` 融合多张量 AdamW 或元素级算子（注意 Ascend 单核 UB 有限，每块 tile 宜控制在 `BR=32..64, BV=256..1024` 或 1D `BLOCK=1024..4096`，且张量 `.contiguous()`）
 - 同步消除的批量梯度裁剪:
-  - 对本地 FP32 梯度分片用 `torch._foreach_norm(grads)` + `dist.all_reduce(local_sq, SUM)` + `clip_coeff = torch.clamp(max_norm / (total_norm + 1e-6), max=1.0)` + `torch._foreach_mul_(grads, clip_coeff)`；仅当 `return_norm=True` 时调用 `.item()` 避免稳态步 D2H 停顿
+  - 对本地 FP32 梯度分片用 `torch._foreach_norm(grads)` + `dist.all_reduce(local_sq, SUM)` + `clip_coeff = torch.clamp(max_norm / (total_norm + 1e-6), max=1.0)` + `torch._foreach_mul_(grads, clip_coeff)`；仅当 `return_norm=True` 时调用 `.item()`
 
 === 不可绕过的评测契约 ===
 1. 必须导出三个顶层函数:
@@ -79,13 +84,19 @@ PLATFORM_API_CARD = """=== 目标平台与硬约束 ===
    - compute_loss(model, x, y) -> scalar_loss_tensor (requires_grad=True)
    - clip_and_step(model, opt, max_norm=1.0, return_norm=True) -> float
 2. 禁止修改 lr/betas/wd/eps/参数量/batch，禁止文件 I/O、网络、subprocess 或 time 模块。
-3. 评测器将做: (a) AST 安全检查; (b) 第 1–6 步双卡审计 + CPU 双精度 AdamW 逐坐标复演; (c) 全量 8.19B 参数全局同构 L2 与余弦校验 (>=0.9999); (d) 稳态窗口均值 loss 与 P95 校验。"""
+3. 评测器将做: (a) AST 安全检查; (b) 可选 5 秒单算子微基准预检与非平凡随机权重探针（打破初始 norm=1 退化）; (c) 第 1–6 步双卡审计 + CPU 双精度 AdamW 逐坐标复演; (d) 全量 8.19B 参数全局同构 L2 与余弦校验 (>=0.9999); (e) 稳态窗口均值 loss 与 P95 校验。"""
 
 
-CODE_SYSTEM_PROMPT = f"""你是昇腾 950DT 分布式大模型训练系统与 NPU 算子专家。
+PLATFORM_API_CARD = build_platform_api_card()
+
+
+def build_code_system_prompt(*, batch: int = 2, grad_accum: int = 1, seq: int = 2048, scope: str = "full") -> str:
+    card = build_platform_api_card(batch=batch, grad_accum=grad_accum, seq=seq)
+    if scope == "full":
+        return f"""你是昇腾 950DT 分布式大模型训练系统与 NPU 算子专家。
 你要通过直接改写真实 Python / torch_npu / Triton-Ascend 代码，持续提升 Qwen3-8B 在 2×Ascend 950DT 上的稳态训练速度与 MFU。
 
-{PLATFORM_API_CARD}
+{card}
 
 === 输出格式要求（严格遵守） ===
 返回一个 JSON 对象（可用 ```json 包裹，或直接输出纯 JSON）：
@@ -94,6 +105,39 @@ CODE_SYSTEM_PROMPT = f"""你是昇腾 950DT 分布式大模型训练系统与 NP
   "code": "完整的、可直接独立运行的候选模块 Python 源码（必须包含完整的 setup_model, compute_loss, clip_and_step）"
 }}
 注意：code 必须是完整文件源码，不得省略任何已有有效优化或用 `...` 占位。"""
+
+    scope_hint = {
+        "loss": (
+            "本次为局部算子聚焦模式（scope=loss）：主干 400+ 行（Attention/MLP/FSDP2/AdamW）已冻结不变，"
+            "你只需编写更高效的 `lm_head_loss(hidden_states, weight, targets) -> scalar_loss`（鼓励使用 `@triton.jit` "
+            "实现词表分块在线 Softmax / Cut Cross-Entropy + 自定义 `torch.autograd.Function` 精确反向，或配合异步流重叠）"
+            "以及新的 `compute_loss(model, x, y)`（在首次调用时将 `model.model.lm_head.forward` 绑定到 `lm_head_loss`）。"
+            "系统将先用 5 秒单卡微基准直接验算 `lm_head_loss` 的前反向精度与延迟，通过后再跑双卡 8B。"
+        ),
+        "optim": (
+            "本次为局部算子聚焦模式（scope=optim）：模型前反向主干已冻结不变，"
+            "你只需重写 `_FUSED_STATE`、`_fused_adamw_step`、`clip_and_step` 及其配套辅助函数或 `@triton.jit` 融合优化器核函数，"
+            "重点压低 Profiler 中的 `ApplyAdamW` 与 `ForeachCopy` 耗时，并严格满足 PyTorch AdamW 数值精度（`max_abs <= 1e-6`）与全局 L2 裁剪。"
+        ),
+        "attn": (
+            "本次为局部算子聚焦模式（scope=attn）：只需重写注意力与 RoPE 相关函数，严格保持先 `q_norm/k_norm` 后转 BNSD 再执行 RoPE 与原生 GQA。"
+        ),
+    }[scope]
+
+    return f"""你是昇腾 950DT NPU 底层算子与 Triton-Ascend 专家。
+{scope_hint}
+
+{card}
+
+=== 局部补丁输出格式要求（严格遵守） ===
+返回一个 JSON 对象（可用 ```json 包裹），或先写 `RATIONALE: ...` 再跟 ```python 代码块：
+{{
+  "rationale": "简明阐述本次局部算子改动的瓶颈依据与核心思路（1-3句中文）",
+  "code": "仅包含所需新增 import（如 import triton, import triton.language as tl）、新 @triton.jit 核函数 / autograd.Function 辅助类，以及要替换的目标顶层函数源码（不要重复输出未修改的主干函数）"
+}}"""
+
+
+CODE_SYSTEM_PROMPT = build_code_system_prompt()
 
 
 def extract_code_proposal(reply_text: str) -> tuple[str, str]:
@@ -249,6 +293,9 @@ class ResidentHarnessPool:
         dyn_profile_raw: Path | None = None,
         inline_dyn_profile_raw: Path | None = None,
         windows: int | None = None,
+        microbench_scope: str | None = None,
+        microbench_only: bool = False,
+        run_probe: bool = False,
         timeout_s: int = 360,
     ) -> tuple[int, float, str, dict[str, Any] | None]:
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -268,6 +315,12 @@ class ResidentHarnessPool:
             payload["dyn_profile_raw"] = str(dyn_profile_raw)
         if inline_dyn_profile_raw is not None:
             payload["inline_dyn_profile_raw"] = str(inline_dyn_profile_raw)
+        if microbench_scope:
+            payload["microbench_scope"] = str(microbench_scope)
+        if microbench_only:
+            payload["microbench_only"] = True
+        if run_probe:
+            payload["run_probe"] = True
 
         t0 = time.monotonic()
         write(self._qdir / f"job{idx}.json", payload)
@@ -625,10 +678,53 @@ def run_v3_campaign(args: argparse.Namespace) -> dict[str, Any]:
             max_captures=args.max_dyn_profiles,
         ) if args.dyn_profile else None
 
+        # Two-tier bucketed ExperienceMemory (cross-workload platform lessons + same-workload strategy)
+        memory_bank: ExperienceMemory | None = None
+        memory_ctx: dict[str, Any] = {}
+        p_bucket = platform_bucket_key(device=str(ev0["info"].get("device", "Ascend950DT")), cann="9.2.1", torch_ver=str(ev0["info"].get("torch", "2.10")))
+        w_bucket = workload_bucket_key(
+            device=str(ev0["info"].get("device", "Ascend950DT")),
+            cann="9.2.1",
+            model="qwen3-8b",
+            batch=args.batch,
+            grad_accum=args.grad_accum,
+            seq=args.seq,
+        )
         strategy = MetaStrategy(max_repairs=args.max_repairs)
+        if args.memory_file:
+            memory_bank = ExperienceMemory(Path(args.memory_file))
+            memory_ctx = memory_bank.query(p_key=p_bucket, w_key=w_bucket, max_lessons=8)
+            sw = memory_ctx.get("same_workload_frontier") or {}
+            if sw.get("strategy"):
+                loaded_s = MetaStrategy.from_dict(sw["strategy"])
+                strategy = MetaStrategy(
+                    version=loaded_s.version,
+                    crossover_prob=loaded_s.crossover_prob,
+                    max_repairs=max(args.max_repairs, loaded_s.max_repairs),
+                    temperature=loaded_s.temperature,
+                    playbook=loaded_s.playbook,
+                    diagnosis=f"warm_from_same_bucket({sw.get('source', '')})",
+                )
+            print(
+                f"[v3:memory] loaded platform_lessons={len(memory_ctx.get('platform_lessons', []))} "
+                f"same_workload_hit={bool(sw)} bucket={w_bucket}",
+                flush=True,
+            )
+
         meta_records: list[dict[str, Any]] = []
         n_stages = max(1, int(args.meta_stages))
         rounds_per_stage = max(1, args.rounds // n_stages)
+
+        def _choose_round_scope(round_idx: int) -> str:
+            sc = getattr(args, "scope", "full")
+            if sc != "auto":
+                return sc
+            # Auto-scope: once frontier >= 48% MFU, alternate loss/optim kernel focus with full rounds
+            cur_best_mfu = float(archive.best_node().mfu_pct or base_mfu)
+            if cur_best_mfu < 48.0:
+                return "full"
+            cycle = ("loss", "optim", "full")
+            return cycle[(round_idx - 1) % len(cycle)]
 
         def _call_llm(messages: list[dict[str, str]], *, temperature: float, thinking: bool) -> tuple[str, dict[str, Any]]:
             return chat_completion(
@@ -640,18 +736,45 @@ def run_v3_campaign(args: argparse.Namespace) -> dict[str, Any]:
                 disable_thinking=not thinking,
             )
 
-        def _build_propose_messages(op_type: str, parents: list[CodeNode]) -> list[dict[str, str]]:
+        def _build_propose_messages(op_type: str, parents: list[CodeNode], active_scope: str) -> list[dict[str, str]]:
             p1 = parents[0]
             p1_code = (out_dir / p1.code_file).read_text(encoding="utf-8")
+            sys_prompt = build_code_system_prompt(
+                batch=args.batch,
+                grad_accum=args.grad_accum,
+                seq=args.seq,
+                scope=active_scope,
+            )
             ctx: dict[str, Any] = {
                 "operation": op_type,
+                "edit_scope": active_scope,
                 "meta_strategy_version": strategy.version,
                 "engineering_playbook": strategy.playbook,
                 "baseline_metrics": {"step_ms": base_ms, "mfu_pct": base_mfu},
                 "leaderboard": archive.leaderboard(top_k=4),
                 "failure_lessons": archive.failure_lessons(max_items=6),
+                "platform_memory_lessons": memory_ctx.get("platform_lessons", []),
                 "profiler_bottlenecks": profile_summary,
-                "parent_1": {
+            }
+            if active_scope != "full":
+                view = extract_scope_view(p1_code, active_scope)
+                ctx["parent_1"] = {
+                    "id": p1.id,
+                    "mfu_pct": p1.mfu_pct,
+                    "step_ms": p1.step_ms,
+                    "peak_gib": p1.peak_gib,
+                    "reserved_gib": p1.reserved_gib,
+                    "stage_ms": p1.stage_ms,
+                    "editable_symbols": view["editable_names"],
+                    "editable_code": view["editable_code"],
+                    "frozen_backbone_signatures": view["frozen_signatures"],
+                }
+                ctx["instruction"] = (
+                    f"请仅针对 scope={active_scope} 输出新的局部实现代码（强烈鼓励探索 @triton.jit 融合算子或异步流重叠），"
+                    "无需重复未修改的主干函数。框架将通过 AST 自动拼装回完整文件，并先运行 5 秒微基准精度与耗时预检。"
+                )
+            else:
+                ctx["parent_1"] = {
                     "id": p1.id,
                     "mfu_pct": p1.mfu_pct,
                     "step_ms": p1.step_ms,
@@ -659,41 +782,66 @@ def run_v3_campaign(args: argparse.Namespace) -> dict[str, Any]:
                     "reserved_gib": p1.reserved_gib,
                     "stage_ms": p1.stage_ms,
                     "code": p1_code,
-                },
-            }
-            if op_type == "crossover" and len(parents) >= 2:
-                p2 = parents[1]
-                ctx["parent_2"] = {
-                    "id": p2.id,
-                    "mfu_pct": p2.mfu_pct,
-                    "step_ms": p2.step_ms,
-                    "diff_vs_its_parent": p2.diff_vs_parent,
-                    "code": (out_dir / p2.code_file).read_text(encoding="utf-8"),
                 }
-                ctx["instruction"] = "请融合 parent_1 与 parent_2 中互补的高效代码改动，输出一份干净、完整的新源码。"
-            else:
-                ctx["instruction"] = "请在 parent_1 的源码基础上做出有明确性能收益的代码/算子级优化，避免重复 failure_lessons 中的错误。"
+                if op_type == "crossover" and len(parents) >= 2:
+                    p2 = parents[1]
+                    ctx["parent_2"] = {
+                        "id": p2.id,
+                        "mfu_pct": p2.mfu_pct,
+                        "step_ms": p2.step_ms,
+                        "diff_vs_its_parent": p2.diff_vs_parent,
+                        "code": (out_dir / p2.code_file).read_text(encoding="utf-8"),
+                    }
+                    ctx["instruction"] = "请融合 parent_1 与 parent_2 中互补的高效代码改动，输出一份干净、完整的新源码。"
+                else:
+                    ctx["instruction"] = "请在 parent_1 的源码基础上做出有明确性能收益的代码/算子级优化，避免重复 failure_lessons 中的错误。"
 
             return [
-                {"role": "system", "content": CODE_SYSTEM_PROMPT},
+                {"role": "system", "content": sys_prompt},
                 {"role": "user", "content": json.dumps(ctx, ensure_ascii=False)},
             ]
 
-        def _build_repair_messages(buggy_code: str, parent_code: str, err: dict[str, Any], rationale: str) -> list[dict[str, str]]:
-            ctx = {
-                "operation": "repair",
-                "original_rationale": rationale,
-                "error": err,
-                "buggy_code": buggy_code,
-                "fallback_parent_code": parent_code,
-                "instruction": (
-                    "上述候选代码在沙箱或双卡实机运行/验证失败。请依据 error 中的精确堆栈或校验偏差，"
-                    "定位根因并修复 buggy_code（尽量保留原优化意图；若是显存 OOM 请适当提高 recompute 或改用更省显存实现）。"
-                    "返回完整的修复后 JSON {rationale, code}。"
-                ),
-            }
+        def _build_repair_messages(
+            buggy_code: str,
+            parent_code: str,
+            err: dict[str, Any],
+            rationale: str,
+            active_scope: str,
+        ) -> list[dict[str, str]]:
+            sys_prompt = build_code_system_prompt(
+                batch=args.batch,
+                grad_accum=args.grad_accum,
+                seq=args.seq,
+                scope=active_scope,
+            )
+            if active_scope != "full":
+                ctx = {
+                    "operation": "scoped_repair",
+                    "edit_scope": active_scope,
+                    "original_rationale": rationale,
+                    "error": err,
+                    "buggy_scoped_patch": buggy_code,
+                    "fallback_parent_scope": extract_scope_view(parent_code, active_scope)["editable_code"],
+                    "instruction": (
+                        "上述局部算子补丁在 AST 拼接、微基准预检、探针或双卡评测中失败。请依据 error 中的精确报错堆栈与数值偏差，"
+                        "修复局部补丁代码（仅返回该局部作用域的新增 import、@triton.jit 核函数与目标函数，不要输出无关主干）。"
+                    ),
+                }
+            else:
+                ctx = {
+                    "operation": "repair",
+                    "original_rationale": rationale,
+                    "error": err,
+                    "buggy_code": buggy_code,
+                    "fallback_parent_code": parent_code,
+                    "instruction": (
+                        "上述候选代码在沙箱、非平凡权重探针或双卡实机运行/验证失败。请依据 error 中的精确堆栈或校验偏差，"
+                        "定位根因并修复 buggy_code（尽量保留原优化意图；若是显存 OOM 请适当提高 recompute 或改用更省显存实现）。"
+                        "返回完整的修复后 JSON {rationale, code}。"
+                    ),
+                }
             return [
-                {"role": "system", "content": CODE_SYSTEM_PROMPT},
+                {"role": "system", "content": sys_prompt},
                 {"role": "user", "content": json.dumps(ctx, ensure_ascii=False)},
             ]
 
@@ -704,6 +852,8 @@ def run_v3_campaign(args: argparse.Namespace) -> dict[str, Any]:
             rationale: str,
             code_text: str,
             tokens_used: int,
+            *,
+            mb_scope: str | None = None,
         ) -> CodeNode:
             cpath = cand_dir / f"{node_id}.py"
             cpath.write_text(code_text, encoding="utf-8")
@@ -737,6 +887,8 @@ def run_v3_campaign(args: argparse.Namespace) -> dict[str, Any]:
                 code_path=cpath,
                 out_dir=out_dir / node_id,
                 prefix_file=prefix_path,
+                microbench_scope=mb_scope,
+                run_probe=bool(args.probe),
                 timeout_s=300,
             )
 
@@ -914,12 +1066,14 @@ def run_v3_campaign(args: argparse.Namespace) -> dict[str, Any]:
                     deadline_hit = True
                     break
                 rid = f"r{cur_round:02d}"
+                active_scope = _choose_round_scope(cur_round)
                 cur_round += 1
-                op_type, parents = archive.select_parents(crossover_prob=strategy.crossover_prob)
-                msgs = _build_propose_messages(op_type, parents)
+                op_type, parents = archive.select_parents(crossover_prob=0.0 if active_scope != "full" else strategy.crossover_prob)
+                p0_code = (out_dir / parents[0].code_file).read_text(encoding="utf-8")
+                msgs = _build_propose_messages(op_type, parents, active_scope)
 
-                # Generate valid, non-duplicate code (re-prompt once if JSON parse or duplicate code)
-                rationale, code_text, tok_used = "", "", 0
+                # Generate valid, non-duplicate code (splicing scoped patch via AST when active_scope != 'full')
+                rationale, raw_patch_or_code, code_text, tok_used = "", "", "", 0
                 for gen_try in range(2):
                     try:
                         reply, usage = _call_llm(msgs, temperature=strategy.temperature, thinking=args.thinking)
@@ -928,7 +1082,11 @@ def run_v3_campaign(args: argparse.Namespace) -> dict[str, Any]:
                         continue
                     tok_used += int(usage.get("total_tokens", 0))
                     try:
-                        rationale, code_text = extract_code_proposal(reply)
+                        rationale, raw_patch_or_code = extract_code_proposal(reply)
+                        if active_scope != "full":
+                            code_text = splice_scoped_patch(p0_code, raw_patch_or_code, scope=active_scope)
+                        else:
+                            code_text = raw_patch_or_code
                         if archive.has_code(code_text):
                             msgs.append({"role": "assistant", "content": reply[:1500]})
                             msgs.append({"role": "user", "content": "该代码与历史节点完全重复，请提出一个不同的实质性优化代码改动。"})
@@ -939,7 +1097,7 @@ def run_v3_campaign(args: argparse.Namespace) -> dict[str, Any]:
                         msgs.append({
                             "role": "user",
                             "content": (
-                                f"回复格式解析失败（{exc}）。请严格返回合法 JSON {{\"rationale\": \"...\", \"code\": \"...\"}}，"
+                                f"回复解析或 AST 拼装失败（{exc}）。请严格返回合法 JSON {{\"rationale\": \"...\", \"code\": \"...\"}}，"
                                 "或先写一行 `RATIONALE: 一句话说明` 再紧跟一个完整的 ```python ... ``` 代码块。"
                             ),
                         })
@@ -947,9 +1105,67 @@ def run_v3_campaign(args: argparse.Namespace) -> dict[str, Any]:
                     print(f"[v3] {rid} skipped: unable to get unique parseable code", flush=True)
                     continue
 
-                node = _eval_and_record(rid, op_type, parents, rationale, code_text, tok_used)
+                # Optional rapid 5-second single-kernel micro-bench pre-gate + fast self-repair loop
+                mb_scope = active_scope if (args.microbench and active_scope in ("loss", "optim")) else None
+                if mb_scope is not None:
+                    mb_fix = 0
+                    while mb_fix <= args.max_mb_repairs:
+                        tmp_path = cand_dir / f"_{rid}_mb{mb_fix}.py"
+                        tmp_path.write_text(code_text, encoding="utf-8")
+                        mb_rc, mb_dt, _log_mb, mb_err = pool.run_job(
+                            code_path=tmp_path,
+                            out_dir=out_dir / f"_{rid}_mb{mb_fix}",
+                            microbench_scope=mb_scope,
+                            microbench_only=True,
+                            timeout_s=90,
+                        )
+                        if mb_rc == 0:
+                            mb_info = read(out_dir / f"_{rid}_mb{mb_fix}" / "microbench.json") or {}
+                            print(
+                                f"[v3:microbench] {rid} PASS (try {mb_fix}, {mb_dt:.1f}s) "
+                                f"scope={mb_scope} info={ {k: v for k, v in mb_info.items() if k in ('cand_ms','ref_ms','loss_rel','grad_h_cos','max_p_err')} }",
+                                flush=True,
+                            )
+                            break
+                        print(
+                            f"[v3:microbench] {rid} FAIL (try {mb_fix}, {mb_dt:.1f}s): "
+                            f"{(mb_err or {}).get('message', '')[:160]}",
+                            flush=True,
+                        )
+                        if mb_fix >= args.max_mb_repairs:
+                            break
+                        mb_fix += 1
+                        rep_msgs = _build_repair_messages(
+                            raw_patch_or_code if active_scope != "full" else code_text,
+                            p0_code,
+                            mb_err or {"kind": "microbench_failed", "message": f"rc={mb_rc}"},
+                            rationale,
+                            active_scope,
+                        )
+                        try:
+                            rep_reply, rep_usage = _call_llm(rep_msgs, temperature=0.2, thinking=args.thinking)
+                            tok_used += int(rep_usage.get("total_tokens", 0))
+                            rationale, raw_patch_or_code = extract_code_proposal(rep_reply)
+                            code_text = (
+                                splice_scoped_patch(p0_code, raw_patch_or_code, scope=active_scope)
+                                if active_scope != "full"
+                                else raw_patch_or_code
+                            )
+                        except Exception as exc:
+                            print(f"[v3:microbench] {rid} repair parse error: {exc}", flush=True)
+                            break
 
-                # Execution-Feedback Self-Repair Loop if candidate failed compile / OOM / runtime / verify
+                node = _eval_and_record(
+                    rid,
+                    f"scoped_{active_scope}" if active_scope != "full" else op_type,
+                    parents,
+                    rationale,
+                    code_text,
+                    tok_used,
+                    mb_scope=mb_scope,
+                )
+
+                # Execution-Feedback Self-Repair Loop if candidate failed compile / OOM / runtime / probe / verify
                 repair_k = 0
                 while node.status not in ("improved", "passed", "p95_warn") and repair_k < strategy.max_repairs:
                     if max_wall_s > 0.0 and (time.monotonic() - t_campaign_start) >= max_wall_s:
@@ -957,17 +1173,36 @@ def run_v3_campaign(args: argparse.Namespace) -> dict[str, Any]:
                         break
                     repair_k += 1
                     fix_id = f"{rid}_fix{repair_k}"
-                    p0_code = (out_dir / parents[0].code_file).read_text(encoding="utf-8")
-                    rep_msgs = _build_repair_messages(code_text, p0_code, node.error, rationale)
+                    rep_msgs = _build_repair_messages(
+                        raw_patch_or_code if active_scope != "full" else code_text,
+                        p0_code,
+                        node.error,
+                        rationale,
+                        active_scope,
+                    )
                     try:
                         rep_reply, rep_usage = _call_llm(rep_msgs, temperature=0.2, thinking=args.thinking)
                         fix_tok = int(rep_usage.get("total_tokens", 0))
-                        fix_rat, fix_code = extract_code_proposal(rep_reply)
+                        fix_rat, fix_raw = extract_code_proposal(rep_reply)
+                        fix_code = (
+                            splice_scoped_patch(p0_code, fix_raw, scope=active_scope)
+                            if active_scope != "full"
+                            else fix_raw
+                        )
                         if archive.has_code(fix_code):
                             break
+                        raw_patch_or_code = fix_raw
                         code_text = fix_code
                         rationale = fix_rat
-                        node = _eval_and_record(fix_id, "repair", [node], fix_rat, fix_code, fix_tok)
+                        node = _eval_and_record(
+                            fix_id,
+                            "repair",
+                            [node],
+                            fix_rat,
+                            fix_code,
+                            fix_tok,
+                            mb_scope=mb_scope,
+                        )
                     except Exception as exc:
                         print(f"[v3] {fix_id} repair generation error: {exc}", flush=True)
                         break
@@ -1055,6 +1290,9 @@ def run_v3_campaign(args: argparse.Namespace) -> dict[str, Any]:
             "dataset": args.dataset,
             "model": args.model,
             "thinking": args.thinking,
+            "scope": args.scope,
+            "probe": bool(args.probe),
+            "microbench": bool(args.microbench),
             "seed_code": str(args.seed_code),
             "memory_limit_gib": round(ev0["info"]["memory_bytes"] / (2**30), 2),
         },
@@ -1064,6 +1302,17 @@ def run_v3_campaign(args: argparse.Namespace) -> dict[str, Any]:
         "nodes": archive.to_list(),
     }
     write(out_dir / "campaign_v3.json", result)
+
+    if memory_bank is not None:
+        ing = memory_bank.ingest_campaign(
+            result,
+            source_name=out_dir.name,
+            device=str(ev0["info"].get("device", "Ascend950DT")),
+            cann="9.2.1",
+            torch_ver=str(ev0["info"].get("torch", "2.10")),
+        )
+        memory_bank.save()
+        print(f"[v3:memory] persisted {ing} to {args.memory_file}", flush=True)
 
     # Optional independent seed-8123 AB/BA Holdout confirmation
     best = archive.best_node()
@@ -1122,6 +1371,11 @@ def main() -> None:
     parser.add_argument("--trace-tmp-dir", type=Path, default=None)
     parser.add_argument("--max-dyn-profiles", type=int, default=2)
     parser.add_argument("--max-wall-minutes", type=float, default=0.0)
+    parser.add_argument("--scope", choices=["full", "loss", "optim", "attn", "auto"], default="full")
+    parser.add_argument("--microbench", action="store_true")
+    parser.add_argument("--max-mb-repairs", type=int, default=3)
+    parser.add_argument("--probe", action="store_true")
+    parser.add_argument("--memory-file", type=Path, default=None)
     parser.add_argument("--holdout-only", action="store_true")
     parser.add_argument("--best-code", type=Path, default=None)
     parser.add_argument("--no-dyn-profile", action="store_true")

@@ -265,6 +265,7 @@ tr.detail-row td{background:var(--soft);padding:16px}
 
   <section class="view" id="tab-verify">
     <div class="card" id="holdoutCard"></div>
+    <div class="card" id="longCard" style="display:none"></div>
     <div class="card">
       <div class="card-head">
         <div>
@@ -328,17 +329,20 @@ function initUI() {
 }
 
 function renderKPIs(c) {
-  const b = c.base, w = c.winner, conf = c.confirmation;
+  const b = c.base, w = c.winner, conf = c.confirmation, lc = c.long_converge;
   const mfuAdd = (w.mfu_pct != null && b.mfu_pct != null) ? (w.mfu_pct - b.mfu_pct) : null;
   const gainPct = w.score ? (w.score - 1) * 100 : 0;
   const msPct = (w.step_ms && b.step_ms) ? ((w.step_ms / b.step_ms - 1) * 100) : null;
-  const holdTxt = conf ? (conf.confirmed ? `复测通过 (+${fmt(conf.combined_gain_pct,2)}%)` : '复测未通过') : '待独立复测';
+  const verifiedOk = Boolean((conf && conf.confirmed) || (lc && lc.converged));
+  const holdTxt = conf
+    ? (conf.confirmed ? `复测通过 (+${fmt(conf.combined_gain_pct,2)}%)` : '复测未通过')
+    : (lc ? (lc.converged ? `${lc.steps}步长程通过 (+${fmt(lc.speedup_pct,2)}%)` : `${lc.steps}步长程未通过`) : '待独立复测');
   const sName = c.seed_name || 'seed.py';
   $('kpiRow').innerHTML = `
     <div class="kpi"><div class="kpi-lbl">初筛最优 MFU（${esc(w.id)}）</div><div class="kpi-val">${fmt(w.mfu_pct,2)}<small>%</small></div><div class="kpi-sub">起点 ${esc(sName)} ${fmt(b.mfu_pct,2)}% <span class="delta">${mfuAdd!=null?'+'+fmt(mfuAdd,2)+' pp':'—'}</span></div></div>
     <div class="kpi"><div class="kpi-lbl">初筛稳态步时</div><div class="kpi-val">${fmt(w.step_ms,2)}<small>ms</small></div><div class="kpi-sub">起点 ${fmt(b.step_ms,2)} ms <span class="delta">${msPct!=null?fmt(msPct,1)+'%':'—'}</span></div></div>
     <div class="kpi"><div class="kpi-lbl">双卡吞吐</div><div class="kpi-val">${fmt(w.tokens_s,0)}<small>tok/s</small></div><div class="kpi-sub">起点 ${fmt(b.tokens_s,0)} <span class="delta">+${fmt(gainPct,2)}%</span></div></div>
-    <div class="kpi"><div class="kpi-lbl">峰值显存与复测</div><div class="kpi-val">${fmt(w.peak_gib,2)}<small>/ ${fmt(c.config.memory_limit_gib||91.75,1)} GiB</small></div><div class="kpi-sub"><span class="delta ${conf&&conf.confirmed?'':'warn'}" style="margin-left:0">${esc(holdTxt)}</span></div></div>`;
+    <div class="kpi"><div class="kpi-lbl">峰值显存与复测</div><div class="kpi-val">${fmt(w.peak_gib,2)}<small>/ ${fmt(c.config.memory_limit_gib||91.75,1)} GiB</small></div><div class="kpi-sub"><span class="delta ${verifiedOk?'':'warn'}" style="margin-left:0">${esc(holdTxt)}</span></div></div>`;
 }
 
 function renderChart(c) {
@@ -473,7 +477,8 @@ function renderProfilerAndMeta(c) {
 }
 
 function renderVerify(c) {
-  const conf = c.confirmation;
+  const conf = c.confirmation, lc = c.long_converge;
+  $('holdoutCard').style.display = (!conf && lc && lc.checkpoints) ? 'none' : 'block';
   if (conf) {
     const fs = (conf.cand_verdicts || {}).final_state || {};
     $('holdoutCard').innerHTML = `
@@ -487,6 +492,21 @@ function renderVerify(c) {
   } else {
     $('holdoutCard').innerHTML = `<h2>独立种子 AB/BA 复测</h2><div class="empty">该实验目录未包含 confirmation.json</div>`;
   }
+  if (lc && lc.checkpoints) {
+    $('longCard').style.display = 'block';
+    const ckRows = lc.checkpoints.map(k => `<tr><td class="num">${k.step}</td><td class="num">${fmt(k.base_loss,5)}</td><td class="num">${fmt(k.cand_loss,5)}</td><td class="num">${fmt(k.loss_rel_pct,2)}%</td><td class="num">${fmt(k.base_ms,1)}</td><td class="num">${fmt(k.cand_ms,1)}</td><td class="num">${fmt(k.cand_peak_gib,2)}</td></tr>`).join('');
+    $('longCard').innerHTML = `
+      <div class="card-head"><div><h2>${lc.steps} 步真实语料长程收敛复核（Seed ${esc(lc.seed)}）</h2><p class="sub">${esc(lc.base_code)} vs ${esc(lc.cand_code)} · 结论：<b>${lc.converged?'通过':'未通过'}</b></p></div></div>
+      <div class="v-grid">
+        <div class="v-box"><span>${lc.steps} 步持续提速</span><strong style="color:var(--green)">+${fmt(lc.speedup_pct,2)}%</strong><em>${fmt(lc.base_steady_ms,1)} → ${fmt(lc.cand_steady_ms,1)} ms</em></div>
+        <div class="v-box"><span>长程稳态 MFU</span><strong>${fmt(lc.cand_mfu_pct,2)}%</strong><em>基线 ${fmt(lc.base_mfu_pct,2)}%</em></div>
+        <div class="v-box"><span>末步 Loss 对齐</span><strong>${fmt(lc.final_loss_rel_pct,2)}%</strong><em>均差 ${fmt(lc.mean_loss_rel_pct,2)}% (${fmt(lc.cand_final_loss,4)})</em></div>
+        <div class="v-box"><span>Step-${lc.steps} 参数对齐</span><strong>${Number(lc.final_param_cosine).toFixed(8)}</strong><em>L2_rel=${Number(lc.final_param_l2_rel).toExponential(2)}</em></div>
+      </div>
+      <div class="tbl-wrap"><table><thead><tr><th class="num">Step</th><th class="num">基线 Loss</th><th class="num">候选 Loss</th><th class="num">相对差</th><th class="num">基线 ms</th><th class="num">候选 ms</th><th class="num">峰值 GiB</th></tr></thead><tbody>${ckRows}</tbody></table></div>`;
+  } else {
+    $('longCard').style.display = 'none';
+  }
   $('winCodeTitle').textContent = `最优候选完整源码（${c.winner.id} · ${c.winner.code_file}）`;
   $('winCodePre').textContent = c.winner_code || '（未找到源码文件）';
 }
@@ -494,7 +514,7 @@ function renderVerify(c) {
 function render() {
   const c = cur(); if (!c) return;
   $('title').textContent = `RSI v3 代码级自演化验收报告 · ${c.id}`;
-  $('metaLine').textContent = `起点=${c.seed_name||'seed.py'} · Batch=${c.config.batch} · Seq=${c.config.seq} · 数据=${c.config.dataset} · 节点数=${c.stats.total_nodes} · 模型=${c.config.model}`;
+  $('metaLine').textContent = `起点=${c.seed_name||'seed.py'} · Batch=${c.config.batch} · GA=${c.config.grad_accum||1} · Seq=${c.config.seq} · 数据=${c.config.dataset} · 节点数=${c.stats.total_nodes} · 模型=${c.config.model}`;
   renderKPIs(c); renderChart(c); renderFacts(c); renderTable(c); renderProfilerAndMeta(c); renderVerify(c);
 }
 initUI(); render();

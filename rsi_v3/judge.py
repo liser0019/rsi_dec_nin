@@ -19,7 +19,7 @@ from typing import Any
 from ascend import checks
 from evolve import read
 from rsi_v2.gates import L2_BOUNDS, compare_windows_tiered, cosine_similarity
-from rsi_v2.sol import compute_mfu_and_sol
+from rsi_v2.sol import compute_mfu_and_sol, qwen3_flops_per_token
 
 EXPECTED_LR = 3e-4
 EXPECTED_BETAS = (0.9, 0.95)
@@ -318,7 +318,13 @@ def evaluate_code_run(run_dir: Path, *, reference: dict[str, Any] | None = None)
 
     work = ranks[0]["work"]
     global_tokens = 2 * int(work["batch"]) * int(work.get("grad_accum", 1)) * int(work["seq"])
-    sol = compute_mfu_and_sol(step_ms=steady_ms, global_tokens_per_step=global_tokens, world_size=2)
+    fpt = qwen3_flops_per_token(work=work, nparams=ranks[0]["nparams"])
+    sol = compute_mfu_and_sol(
+        step_ms=steady_ms,
+        global_tokens_per_step=global_tokens,
+        world_size=2,
+        flops_per_token=fpt,
+    )
 
     stage_ms = {}
     if ranks[0].get("profile"):
